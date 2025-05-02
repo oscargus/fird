@@ -23,7 +23,7 @@ Repository = "https://gitlab.liu.se/oscgu95/fird"
 
 [project.optional-dependencies]
 test = ["pytest"]
-docs = ["sphinx"]
+docs = ["sphinx", "furo", "numpydoc",  "sphinx-copybutton",]
 
 [build-system]
 requires = ["setuptools >= 77.0.3", "setuptools_scm>=8.1"]
