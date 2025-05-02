@@ -220,3 +220,42 @@ class CoefficientBoundConstraint(Constraint):
         self,
     ) -> "Objective":
         raise TypeError(f"Cannot convert {self.__name__} to Objective")
+
+
+class MaxNonzeroCoefficientsConstraint(Constraint):
+    def __init__(
+        self,
+        max_nonzero_coefficients: int,
+        upper: npt.ArrayLike | None = None,
+        lower: npt.ArrayLike | None = None,
+    ):
+        self._upper = upper
+        self._lower = lower
+        self._max_nonzero = max_nonzero_coefficients
+
+    @abstractmethod
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        _odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        if fractional_bits is None:
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += lower <= coefficient <= upper
+        else:
+            frac_scale = 2**fractional_bits
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+
+    @abstractmethod
+    def to_objective(
+        self,
+    ) -> "Objective":
+        raise TypeError(f"Cannot convert {self.__name__} to Objective")
