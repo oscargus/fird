@@ -1,0 +1,194 @@
+from abc import ABC, abstractmethod
+from collections.abc import Sequence, Callable
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+import numpy.typing as npt
+import pulp
+
+if TYPE_CHECKING:
+    from fird.objective import Objective
+
+import numpy as np
+
+
+class Constraint(ABC):
+    def __init__(self):  # type: ignore
+        ...
+
+    # @abstractmethod
+    # def get_frequencies(self):
+    #    ...
+
+    # @abstractmethod
+    # def get_desired_values(self):
+    #    ...
+
+    # @abstractmethod
+    # def get_deviation(self):
+    #    ...
+
+    # @abstractmethod
+    # def get_desired_value(self, frequency: float):
+    #    ...
+
+    @abstractmethod
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        variables: list[pulp.LpVariable],
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ): ...
+
+
+class LinearConstraint(Constraint):
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike,
+        deviations: npt.ArrayLike,
+    ):
+        self._frequencies = frequencies
+        self._desired_value_points = desired_values
+        self._deviation_points = deviations
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        variables: list[pulp.LpVariable],
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        if odd_order:
+            for freq, des, dev in zip(
+                self._frequencies,
+                self._desired_value_points,
+                self._deviation_points,
+                strict=True,
+            ):
+                Hr = pulp.LpSum(
+                    2 * v * np.cos(i * freq * np.pi) for i, v in enumerate(variables)
+                ) / 2 ** (fractional_bits or 0)
+                problem += Hr - des <= dev
+                problem += des - Hr <= dev
+
+
+class PiecewiseLinearConstraint(LinearConstraint):
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: Sequence[float],
+        deviations: Sequence[float],
+        points: Sequence[int] | int | None = None,
+    ):
+        print(len(bounds), len(bounds) % 2)
+        if len(bounds) % 2:
+            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
+        self._bounds = bounds
+        self._number_of_bands = len(bounds) // 2
+        if len(bounds) != len(desired_values):
+            raise ValueError(
+                f"Length of bounds ({len(bounds)}) must be the same as length of desired_values ({len(desired_values)})"
+            )
+        self._desired_values = desired_values
+        if len(deviations) != self._number_of_bands:
+            raise ValueError(
+                f"Length of deviations ({len(deviations)}) must be the same as number of bands ({self._number_of_bands})"
+            )
+        self._deviations = deviations
+        if points is None:
+            points = 100
+        if isinstance(points, int):
+            self._points = [points] * self._number_of_bands
+        else:
+            if len(points) != self._number_of_bands:
+                raise ValueError(
+                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
+                )
+            else:
+                self._points = points
+
+        self._bound_pairs = [
+            tuple(self._bounds[2 * i : 2 * (i + 1)])
+            for i in range(self._number_of_bands)
+        ]
+        self._desired_values_pairs = [
+            tuple(self._desired_values[2 * i : 2 * (i + 1)])
+            for i in range(self._number_of_bands)
+        ]
+        super().__init__(*self._generate_values())
+
+    def _generate_values(self):
+        freqs = np.empty(0)
+        des = np.empty(0)
+        dev = np.empty(0)
+        for (lbound, ubound), (ldesired, udesired), deviation, points in zip(
+            self._bound_pairs,
+            self._desired_values_pairs,
+            self._deviations,
+            self._points,
+            strict=True,
+        ):
+            freqs = np.hstack(
+                (freqs, np.linspace(lbound, ubound, points, endpoint=True))
+            )
+            des = np.hstack(
+                (des, np.linspace(ldesired, udesired, points, endpoint=True))
+            )
+            dev = np.hstack((dev, deviation * np.ones(points)))
+        return freqs, des, dev
+
+
+class FunctionLinearConstraint(LinearConstraint):
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        function: Callable[[float], tuple[float, float]],
+        points: Sequence[int] | int | None = None,
+    ):
+        print(len(bounds), len(bounds) % 2)
+        if len(bounds) % 2:
+            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
+        self._bounds = bounds
+        self._number_of_bands = len(bounds) // 2
+        if points is None:
+            points = 100
+        if isinstance(points, int):
+            self._points = [points] * self._number_of_bands
+        else:
+            if len(points) != self._number_of_bands:
+                raise ValueError(
+                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
+                )
+            else:
+                self._points = points
+        self._function = function
+        self._bound_pairs = [
+            tuple(self._bounds[2 * i : 2 * (i + 1)])
+            for i in range(self._number_of_bands)
+        ]
+        super().__init__(*self._generate_values())
+
+    def _generate_values(self):
+        freqs = np.empty(0)
+        des = np.empty(0)
+        dev = np.empty(0)
+        for (lbound, ubound), points in zip(
+            self._bound_pairs, self._points, strict=True
+        ):
+            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
+            des_tmp = np.empty(points)
+            dev_tmp = np.empty(points)
+            for i, freq in enumerate(freqs):
+                ds, dv = self._function(freq)
+                des_tmp[i] = ds
+                dev_tmp[i] = dv
+
+            freqs = np.hstack(
+                (freqs, freqs_tmp)
+            )
+            des = np.hstack((des, des_tmp))
+            dev = np.hstack((dev, dev_tmp))
+        return freqs, des, dev
