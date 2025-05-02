@@ -4,6 +4,7 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
+import shutil
 
 project = "fird"
 copyright = "2025, Oscar Gustafsson"
@@ -41,6 +42,8 @@ numpydoc_validation_checks = {
     "RT03",
 }
 inheritance_node_attrs = {"fontsize": 16}
+
+graphviz_dot = shutil.which("dot")
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 html_theme = "furo"
