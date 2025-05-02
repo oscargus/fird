@@ -16,7 +16,6 @@ extensions = [
     "sphinx.ext.autosummary",
     "sphinx.ext.inheritance_diagram",
     "sphinx.ext.intersphinx",
-    "sphinx_gallery.gen_gallery",
     "numpydoc",  # Needs to be loaded *after* autodoc.
     "sphinx_copybutton",
 ]
