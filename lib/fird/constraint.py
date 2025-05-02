@@ -19,7 +19,8 @@ class Constraint(ABC):
     def add_to_problem(
         self,
         problem: pulp.LpProblem,
-        coefficients: list[pulp.LpVariable],
+        coefficients: dict[int, pulp.LpVariable],
+        *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ): ...
@@ -27,7 +28,8 @@ class Constraint(ABC):
     @abstractmethod
     def to_objective(
         self,
-    ) -> "Objective": ...
+    ) -> "Objective":
+        raise TypeError(f"Cannot convert {self.__name__} to Objective")
 
 
 class LinearConstraint(Constraint):
@@ -45,6 +47,7 @@ class LinearConstraint(Constraint):
         self,
         problem: pulp.LpProblem,
         coefficients: list[pulp.LpVariable],
+        *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ):
@@ -79,7 +82,6 @@ class PiecewiseLinearConstraint(LinearConstraint):
         deviations: Sequence[float],
         points: Sequence[int] | int | None = None,
     ):
-        print(len(bounds), len(bounds) % 2)
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -144,7 +146,6 @@ class FunctionLinearConstraint(LinearConstraint):
         function: Callable[[float], tuple[float, float]],
         points: Sequence[int] | int | None = None,
     ):
-        print(len(bounds), len(bounds) % 2)
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -186,3 +187,36 @@ class FunctionLinearConstraint(LinearConstraint):
             des = np.hstack((des, des_tmp))
             dev = np.hstack((dev, dev_tmp))
         return freqs, des, dev
+
+
+class CoefficientBoundConstraint(Constraint):
+    def __init__(self, upper: npt.ArrayLike, lower: npt.ArrayLike):
+        self._upper = upper
+        self._lower = lower
+
+    @abstractmethod
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        _odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        if fractional_bits is None:
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += lower <= coefficient <= upper
+        else:
+            frac_scale = 2**fractional_bits
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+
+    @abstractmethod
+    def to_objective(
+        self,
+    ) -> "Objective":
+        raise TypeError(f"Cannot convert {self.__name__} to Objective")
