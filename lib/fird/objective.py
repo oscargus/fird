@@ -3,36 +3,60 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
+import numpy.typing as npt
+import pulp
 
 if TYPE_CHECKING:
-    from fird.constraint import Constraint
+    from fird.constraint import Constraint, LinearConstraint
 
 
 class Objective(ABC):
     def __init__(self): ...
 
-    # @abstractmethod
-    # def get_frequencies(self):
-    #    ...
+    @abstractmethod
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: list[pulp.LpVariable],
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ): ...
 
-    # @abstractmethod
-    # def get_desired_values(self):
-    #    ...
-
-    # @abstractmethod
-    # def get_weights(self):
-    #    ...
-
-    # @abstractmethod
-    # def get_desired_value(self, frequency: float):
-    #    ...
-
-    # @abstractmethod
-    # def to_constraint(self, error: float) -> "Constraint":
-    #    ...
+    @abstractmethod
+    def to_constraint(self, min_error: float) -> "Constraint": ...
 
 
-class PiecewiseLinearObjective(Objective):
+class LinearObjective(Objective):
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike,
+        weight_points: npt.ArrayLike,
+    ):
+        self._frequencies = frequencies
+        self._desired_value_points = desired_values
+        self._weight_points = weight_points
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: list[pulp.LpVariable],
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        pass
+
+    def to_constraint(self, min_error: float) -> "LinearConstraint":
+        from fird.constraint import LinearConstraint
+
+        return LinearConstraint(
+            self._frequencies,
+            self._desired_value_points,
+            self._weight_points * min_error,
+        )
+
+
+class PiecewiseLinearObjective(LinearObjective):
     def __init__(
         self,
         bounds: Sequence[float],
@@ -74,7 +98,7 @@ class PiecewiseLinearObjective(Objective):
             tuple(self._desired_values[2 * i : 2 * (i + 1)])
             for i in range(self._number_of_bands)
         ]
-        self._generate_values()
+        super().__init__(*self._generate_values())
 
     def _generate_values(self):
         freqs = np.empty(0)
@@ -94,6 +118,4 @@ class PiecewiseLinearObjective(Objective):
                 (des, np.linspace(ldesired, udesired, points, endpoint=True))
             )
             wts = np.hstack((wts, weight * np.ones(points)))
-        self._frequencies = freqs
-        self._desired_value_points = des
-        self._weight_points = wts
+        return freqs, des, wts

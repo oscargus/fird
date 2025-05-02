@@ -8,39 +8,26 @@ import numpy.typing as npt
 import pulp
 
 if TYPE_CHECKING:
-    from fird.objective import Objective
-
-import numpy as np
+    from fird.objective import LinearObjective, Objective
 
 
 class Constraint(ABC):
     def __init__(self):  # type: ignore
         ...
 
-    # @abstractmethod
-    # def get_frequencies(self):
-    #    ...
-
-    # @abstractmethod
-    # def get_desired_values(self):
-    #    ...
-
-    # @abstractmethod
-    # def get_deviation(self):
-    #    ...
-
-    # @abstractmethod
-    # def get_desired_value(self, frequency: float):
-    #    ...
-
     @abstractmethod
     def add_to_problem(
         self,
         problem: pulp.LpProblem,
-        variables: list[pulp.LpVariable],
+        coefficients: list[pulp.LpVariable],
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ): ...
+
+    @abstractmethod
+    def to_objective(
+        self,
+    ) -> "Objective": ...
 
 
 class LinearConstraint(Constraint):
@@ -57,7 +44,7 @@ class LinearConstraint(Constraint):
     def add_to_problem(
         self,
         problem: pulp.LpProblem,
-        variables: list[pulp.LpVariable],
+        coefficients: list[pulp.LpVariable],
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ):
@@ -69,10 +56,19 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.LpSum(
-                    2 * v * np.cos(i * freq * np.pi) for i, v in enumerate(variables)
+                    2 * v * np.cos(i * freq * np.pi) for i, v in enumerate(coefficients)
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
                 problem += des - Hr <= dev
+
+    def to_objective(self) -> "LinearObjective":
+        from fird.objective import LinearObjective
+
+        return LinearObjective(
+            self._frequencies,
+            self._desired_value_points,
+            self._deviation_points / np.min(self._deviation_points),
+        )
 
 
 class PiecewiseLinearConstraint(LinearConstraint):
@@ -186,9 +182,7 @@ class FunctionLinearConstraint(LinearConstraint):
                 des_tmp[i] = ds
                 dev_tmp[i] = dv
 
-            freqs = np.hstack(
-                (freqs, freqs_tmp)
-            )
+            freqs = np.hstack((freqs, freqs_tmp))
             des = np.hstack((des, des_tmp))
             dev = np.hstack((dev, dev_tmp))
         return freqs, des, dev
