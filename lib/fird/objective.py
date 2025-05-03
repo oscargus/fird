@@ -21,7 +21,32 @@ class Objective(ABC):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-    ): ...
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
+    ):
+        """
+        Add constraint to an FIR filter optimization problem.
+
+        Parameters
+        ----------
+        problem : :class:`~pulp.LpProblem`
+            Problem instance to add constraint to.
+        coefficients : dict[int, pulp.LpVariable]
+            Coefficient variables.
+        odd_order : bool, default: True
+            If the filter order is odd or even.
+        fractional_bits : int, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        even_symmetry: bool, default: True
+            If the filter to be designed is of odd or even symmetry.
+        cascade_filter: 1D array, optional
+            The optional filter in cascade with the designed.
+        remaining_upsampling: int, default: 1
+            The remaining upsampling if the filter is in a multi-rate cascade.
+        """
+        ...
 
     def to_constraint(self, min_error: float) -> "Constraint":
         """
@@ -95,6 +120,9 @@ class LinearObjective(Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         delta = pulp.LpVariable("delta", lowBound=0)
         problem += delta
@@ -106,7 +134,7 @@ class LinearObjective(Objective):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * np.pi)
+                    2 * v * np.cos((i + 0.5) * freq * remaining_upsampling * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += weight * (Hr - desired) <= delta
@@ -119,7 +147,9 @@ class LinearObjective(Objective):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    (2 if i else 1) * v * np.cos(i * freq * np.pi)
+                    (2 if i else 1)
+                    * v
+                    * np.cos(i * remaining_upsampling * freq * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += weight * (Hr - desired) <= delta

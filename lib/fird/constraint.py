@@ -26,6 +26,9 @@ class Constraint(ABC):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         """
         Add constraint to an FIR filter optimization problem.
@@ -41,6 +44,12 @@ class Constraint(ABC):
         fractional_bits : int, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
+        even_symmetry: bool, default: True
+            If the filter to be designed is of odd or even symmetry.
+        cascade_filter: 1D array, optional
+            The optional filter in cascade with the designed.
+        remaining_upsampling: int, default: 1
+            The remaining upsampling if the filter is in a multi-rate cascade.
         """
         ...
 
@@ -114,6 +123,9 @@ class LinearConstraint(Constraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = True,
     ):
         # doc-string inherited
         if odd_order:
@@ -124,7 +136,7 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * np.pi)
+                    2 * v * np.cos((i + 0.5) * freq * remaining_upsampling * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
@@ -137,7 +149,9 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    (2 if i else 1) * v * np.cos(i * freq * np.pi)
+                    (2 if i else 1)
+                    * v
+                    * np.cos(i * freq * remaining_upsampling * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
@@ -286,8 +300,11 @@ class CoefficientBoundConstraint(Constraint):
         problem: pulp.LpProblem,
         coefficients: dict[int, pulp.LpVariable],
         *,
-        _odd_order: bool = True,
+        odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         # doc-string inherited
         if fractional_bits is None:
@@ -323,8 +340,11 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         problem: pulp.LpProblem,
         coefficients: dict[int, pulp.LpVariable],
         *,
-        _odd_order: bool = True,
+        odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
@@ -350,6 +370,9 @@ class L1CoefficientsConstraint(Constraint):
         *,
         _odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
@@ -387,6 +410,9 @@ class NyquistConstraint(Constraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        remaining_upsampling: int = 1,
     ):
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:
