@@ -365,6 +365,18 @@ class L1CoefficientsConstraint(Constraint):
 
 
 class NyquistConstraint(Constraint):
+    """
+    Nyquist (Mth-band) filter constraint.
+
+    In a Nyquist filter, the middle tap is of magnitude 1/*m*
+    and every *m*th coefficient is 0.
+
+    Parameters
+    ----------
+    m : int
+
+    """
+
     def __init__(self, m: int):
         self._m = m
 
@@ -381,6 +393,6 @@ class NyquistConstraint(Constraint):
                 problem += var == 0
             if i == 0:
                 if fractional_bits is None:
-                    problem += var == 0.5
+                    problem += var == 1 / self._m
                 else:
-                    problem += var == 2 ** (fractional_bits - 1)
+                    problem += var == round(2 ** (fractional_bits) / self._m)
