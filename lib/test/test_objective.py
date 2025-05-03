@@ -24,7 +24,7 @@ def test_piecewiselinearobjective():
 
 
 def test_functionlinearobjective():
-    c = FunctionLinearObjective([0, 0.3], np.cos)
+    c = FunctionLinearObjective([0, 0.3], lambda f: (np.cos(f), 1))
     assert len(c._frequencies) == 100
     assert len(c._desired_value_points) == 100
     assert len(c._weight_points) == 100
@@ -32,6 +32,6 @@ def test_functionlinearobjective():
 
 def test_functionlinear_errors():
     with pytest.raises(ValueError, match="bounds must be of even length"):
-        FunctionLinearObjective([0, 0.3, 0.5], np.cos)
+        FunctionLinearObjective([0, 0.3, 0.5], lambda f: (np.cos(f), 1))
     with pytest.raises(ValueError, match="Length of points"):
-        FunctionLinearObjective([0, 0.3], np.cos, [100, 100])
+        FunctionLinearObjective([0, 0.3], lambda f: (np.cos(f), 1), [100, 100])
