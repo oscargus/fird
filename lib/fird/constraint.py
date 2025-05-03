@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Sequence, Callable
-
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -111,7 +110,7 @@ class LinearConstraint(Constraint):
     def add_to_problem(
         self,
         problem: pulp.LpProblem,
-        coefficients: list[pulp.LpVariable],
+        coefficients: dict[int, pulp.LpVariable],
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -125,7 +124,21 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos(i * freq * np.pi) for i, v in enumerate(coefficients)
+                    2 * v * np.cos((i + 0.5) * freq * np.pi)
+                    for i, v in coefficients.items()
+                ) / 2 ** (fractional_bits or 0)
+                problem += Hr - des <= dev
+                problem += des - Hr <= dev
+        else:
+            for freq, des, dev in zip(
+                self._frequencies,
+                self._desired_value_points,
+                self._deviation_points,
+                strict=True,
+            ):
+                Hr = pulp.lpSum(
+                    (2 if i else 1) * v * np.cos(i * freq * np.pi)
+                    for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
                 problem += des - Hr <= dev

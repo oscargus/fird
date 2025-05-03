@@ -239,7 +239,7 @@ class FunctionLinearObjective(LinearObjective):
             freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
             des_tmp = np.empty(points)
             wts_tmp = np.empty(points)
-            for i, freq in enumerate(freqs):
+            for i, freq in enumerate(freqs_tmp):
                 ds, wt = self._function(freq)
                 des_tmp[i] = ds
                 wts_tmp[i] = wt

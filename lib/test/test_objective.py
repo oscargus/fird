@@ -1,8 +1,6 @@
-import pytest
-
 import numpy as np
-
-from fird.objective import PiecewiseLinearObjective, FunctionLinearObjective
+import pytest
+from fird.objective import FunctionLinearObjective, PiecewiseLinearObjective
 
 
 def test_piecewiselinear_errors():

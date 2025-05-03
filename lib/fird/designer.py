@@ -1,12 +1,11 @@
 from collections.abc import Sequence
 
-from fird.constraint import Constraint
-from fird.objective import Objective
-
-import pulp
-
 import numpy as np
 import numpy.typing as npt
+import pulp
+
+from fird.constraint import Constraint
+from fird.objective import Objective
 
 
 class FIRDesigner:
