@@ -223,7 +223,7 @@ class FunctionLinearConstraint(LinearConstraint):
     def __init__(
         self,
         bounds: Sequence[float],
-        function: Callable[[float], tuple[float, float]],
+        function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
     ):
         if len(bounds) % 2:
@@ -259,9 +259,14 @@ class FunctionLinearConstraint(LinearConstraint):
             des_tmp = np.empty(points)
             dev_tmp = np.empty(points)
             for i, freq in enumerate(freqs_tmp):
-                ds, dv = self._function(freq)
-                des_tmp[i] = ds
-                dev_tmp[i] = dv
+                val = self._function(freq)
+                if isinstance(val, tuple):
+                    ds, wt = val
+                    des_tmp[i] = ds
+                    dev_tmp[i] = wt
+                else:
+                    des_tmp[i] = val
+                    dev_tmp[i] = 1
 
             freqs = np.hstack((freqs, freqs_tmp))
             des = np.hstack((des, des_tmp))
@@ -357,3 +362,25 @@ class L1CoefficientsConstraint(Constraint):
                 coefficients, self._upper, self._lower, strict=True
             ):
                 problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+
+
+class NyquistConstraint(Constraint):
+    def __init__(self, m: int):
+        self._m = m
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        for i, var in coefficients.items():
+            if i and (i % self._m) == 0:
+                problem += var == 0
+            if i == 0:
+                if fractional_bits is None:
+                    problem += var == 0.5
+                else:
+                    problem += var == 2 ** (fractional_bits - 1)

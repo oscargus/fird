@@ -140,7 +140,7 @@ class PiecewiseLinearObjective(LinearObjective):
         self,
         bounds: Sequence[float],
         desired_values: Sequence[float],
-        weights: Sequence[float],
+        weights: Sequence[float] | None = None,
         points: Sequence[int] | int | None = None,
     ):
         if len(bounds) % 2:
@@ -152,11 +152,14 @@ class PiecewiseLinearObjective(LinearObjective):
                 f"Length of bounds ({len(bounds)}) must be the same as length of desired_values ({len(desired_values)})"
             )
         self._desired_values = desired_values
-        if len(weights) != self._number_of_bands:
-            raise ValueError(
-                f"Length of weights ({len(weights)}) must be the same as number of bands ({self._number_of_bands})"
-            )
-        self._weights = weights
+        if weights is None:
+            self._weights = [1] * self._number_of_bands
+        else:
+            if len(weights) != self._number_of_bands:
+                raise ValueError(
+                    f"Length of weights ({len(weights)}) must be the same as number of bands ({self._number_of_bands})"
+                )
+            self._weights = weights
         if points is None:
             points = 100
         if isinstance(points, int):
@@ -204,7 +207,7 @@ class FunctionLinearObjective(LinearObjective):
     def __init__(
         self,
         bounds: Sequence[float],
-        function: Callable[[float], tuple[float, float]],
+        function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
     ):
         if len(bounds) % 2:
@@ -240,11 +243,41 @@ class FunctionLinearObjective(LinearObjective):
             des_tmp = np.empty(points)
             wts_tmp = np.empty(points)
             for i, freq in enumerate(freqs_tmp):
-                ds, wt = self._function(freq)
-                des_tmp[i] = ds
-                wts_tmp[i] = wt
+                val = self._function(freq)
+                if isinstance(val, tuple):
+                    ds, wt = val
+                    des_tmp[i] = ds
+                    wts_tmp[i] = wt
+                else:
+                    des_tmp[i] = val
+                    wts_tmp[i] = 1
 
             freqs = np.hstack((freqs, freqs_tmp))
             des = np.hstack((des, des_tmp))
             wts = np.hstack((wts, wts_tmp))
         return freqs, des, wts
+
+
+class RaisedCosineLinearObjective(FunctionLinearObjective):
+    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000):
+        self._rolloff = rolloff
+        self._sps = sps
+        self._points = points
+        super().__init__([0, 1], self._rc_func, points)
+
+    def _rc_func(self, freq: float) -> float:
+        if freq <= (1 - self._rolloff) / self._sps:
+            return (1, 1)
+        elif freq <= (1 + self._rolloff) / self._sps:
+            val = (
+                1
+                + np.cos(
+                    np.pi
+                    * self._sps
+                    / (self._rolloff * 2)
+                    * (freq - ((1 - self._rolloff) / self._sps))
+                )
+            ) / 2
+            return (val, 1)
+        else:
+            return (0, 1)

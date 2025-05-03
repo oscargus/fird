@@ -19,11 +19,10 @@ d = FIRDesigner(15, o)
 d.solve()
 fig, ax = plt.subplots()
 r = np.linspace(0, 0.3 * np.pi, 1000)
+freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude")
 ax.plot(r, 1 - np.sin(r), label="Reference")
 ax.legend()
-freqz_fir(
-    d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude"
-).show()
+fig.show()
 
 # %%
 # To avoid that the magnitude becomes large in the band that we do not care about,
@@ -36,8 +35,7 @@ c = PiecewiseLinearConstraint([0.3, 1], [0, 0], [1])
 d = FIRDesigner(15, o, c)
 d.solve()
 fig, ax = plt.subplots()
+freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude")
 ax.plot(r, 1 - np.sin(r), label="Reference")
 ax.legend()
-freqz_fir(
-    d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude"
-).show()
+fig.show()
