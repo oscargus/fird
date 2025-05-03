@@ -281,3 +281,28 @@ class RaisedCosineLinearObjective(FunctionLinearObjective):
             return (val, 1)
         else:
             return (0, 1)
+
+
+class RootRaisedCosineLinearObjective(FunctionLinearObjective):
+    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000):
+        self._rolloff = rolloff
+        self._sps = sps
+        self._points = points
+        super().__init__([0, 1], self._rrc_func, points)
+
+    def _rrc_func(self, freq: float) -> float:
+        if freq <= (1 - self._rolloff) / self._sps:
+            return (1, 1)
+        elif freq <= (1 + self._rolloff) / self._sps:
+            val = (
+                1
+                + np.cos(
+                    np.pi
+                    * self._sps
+                    / (self._rolloff * 2)
+                    * (freq - ((1 - self._rolloff) / self._sps))
+                )
+            ) / 2
+            return (np.sqrt(val), 1)
+        else:
+            return (0, 1)

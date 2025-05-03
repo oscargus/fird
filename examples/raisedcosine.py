@@ -42,3 +42,27 @@ print(h)
 fig, ax = plt.subplots()
 ax.stem(range(-11, 12), h)
 fig.show()
+
+# %%
+# It is also possible to design root raised cosine filters
+
+from fird.objective import RootRaisedCosineLinearObjective  # noqa: E402
+
+o = RootRaisedCosineLinearObjective(0.3)
+d = FIRDesigner(13, o)
+d.solve()
+h = d.get_impulse_response()
+fig, ax = plt.subplots(2, 1)
+freqz_fir(h, ax=ax).show()
+
+# %%
+# Here, the filter is not a Nyquist filter, but the convolution with itself should be.
+
+import numpy as np  # noqa: E402
+
+fig, ax = plt.subplots(2, 1)
+ax[0].stem(h, label="Root-raised cosine")
+ax[0].legend()
+ax[1].stem(np.convolve(h, h), label="Convolved with itself")
+ax[1].legend()
+fig.show()
