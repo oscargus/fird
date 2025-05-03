@@ -1,3 +1,3 @@
-html[data-theme="dark"] div.graphviz > object.inheritance {
+html[data-theme="dark"] div.graphviz > object {
     filter: invert(0.82) brightness(0.8) contrast(1.2);
   }

@@ -17,6 +17,7 @@ extensions = [
     "sphinx.ext.autosummary",
     "sphinx.ext.inheritance_diagram",
     "sphinx.ext.intersphinx",
+    "sphinx_gallery.gen_gallery",
     "numpydoc",  # Needs to be loaded *after* autodoc.
     "sphinx_copybutton",
 ]
@@ -49,3 +50,15 @@ graphviz_dot = shutil.which("dot")
 html_theme = "furo"
 html_static_path = ["_static"]
 html_css_files = ["extra.css"]
+
+# -- Options for sphinx-gallery --
+sphinx_gallery_conf = {
+    "examples_dirs": "../examples",  # path to your example scripts
+    "gallery_dirs": "examples",  # path to where to save gallery generated output
+    "plot_gallery": "True",  # sphinx-gallery/913
+    "filename_pattern": ".",
+    "doc_module": ("fird",),
+    "reference_url": {"fird": None},
+    "image_scrapers": ("matplotlib",),
+    "reset_modules": ("matplotlib",),
+}
