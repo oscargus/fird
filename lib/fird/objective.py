@@ -54,9 +54,9 @@ class LinearObjective(Objective):
 
     .. math::
 
-        \mathrm{minimize}\  \delta
-
-        \mathrm{subject\ to}\ W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
+        \begin{array}\mathrm{minimize} &  \delta \\
+        \mathrm{subject\ to} & W(\omega)\left|H_R(\omega) - D(\omega)\right|  \leq \delta
+        \end{array}
 
     where :math:`H_R(\omega)` is the zero-phase magnitude response.
 
@@ -69,24 +69,24 @@ class LinearObjective(Objective):
         Array of frequencies to form constraints for.
     desired_values : 1D array-like
         Array of desired values at *frequencies*.
-    deviations : 1D array-like
-        Array of allowed deviations (ripples) at *frequencies*.
+    weights : 1D array-like
+        Array of weights at *frequencies*.
 
     See Also
     --------
-    PiecewiseLinearConstraint
-    FunctionLinearConstraint
+    PiecewiseLinearObjective
+    FunctionLinearObjective
     """
 
     def __init__(
         self,
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike,
-        weight_points: npt.ArrayLike,
+        weights: npt.ArrayLike,
     ):
         self._frequencies = np.asarray(frequencies)
         self._desired_value_points = np.asarray(desired_values)
-        self._weight_points = np.asarray(weight_points)
+        self._weight_points = np.asarray(weights)
 
     def add_to_problem(
         self,

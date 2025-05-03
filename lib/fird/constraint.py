@@ -71,11 +71,14 @@ class LinearConstraint(Constraint):
 
     .. math::
 
-        |H_R(\omega) - D(\omega)|  \leq \delta(\omega)
-
-         -\delta(\omega) \leq H_R(\omega) - D(\omega) \leq \delta(\omega)
+        \left|H_R(\omega) - D(\omega)\right|  \leq \delta(\omega)
 
     where :math:`H_R(\omega)` is the zero-phase magnitude response.
+    This can be rewritten as
+
+    .. math::
+
+         -\delta(\omega) \leq H_R(\omega) - D(\omega) \leq \delta(\omega)
 
     The values are represented as arrays with *frequencies* :math:`= \omega`,
     *desired_values* :math:`= D(\omega)`, and *deviations* :math:`= \delta(\omega)`.
