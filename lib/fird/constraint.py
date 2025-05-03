@@ -70,6 +70,9 @@ class LinearConstraint(Constraint):
     A linear constraint is on the form
 
     .. math::
+       |H_r(\omega) - D(\omega)|  \leq \delta(\omega)
+
+    .. math::
        D(\omega) - \delta(\omega) \leq H_r(\omega) \leq D(\omega) + \delta(\omega)
 
     which are represented as arrays with *frequencies* :math:`= \omega`,
@@ -92,7 +95,7 @@ class LinearConstraint(Constraint):
 
     def __init__(
         self,
-        frequencies: npt.ArrayLike[float],
+        frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
     ):

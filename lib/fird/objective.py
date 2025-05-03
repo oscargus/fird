@@ -23,12 +23,61 @@ class Objective(ABC):
         fractional_bits: int | None = None,
     ): ...
 
-    @abstractmethod
     def to_constraint(self, min_error: float) -> "Constraint":
+        """
+        Convert objective to the corresponding constraint.
+
+        A weight of 1 corresponds to *min_error*.
+
+        Parameters
+        ----------
+        min_error : float
+            The approximation error that the constraint should have for a weight of 1.
+
+        Returns
+        -------
+        Constraint
+
+        Raises
+        ------
+        TypeError
+            Not all objectives can be converted to constraints.
+        """
         raise TypeError(f"Cannot convert {self.__name__} to Constraint")
 
 
 class LinearObjective(Objective):
+    r"""
+    Base class for any linear objective.
+
+    A linear objective is based on the constraints
+
+    .. math::
+       W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
+
+    .. math::
+        -\delta \leq W(\omega)(H_r(\omega) - D(\omega)) \leq \delta
+
+    which are represented as arrays with *frequencies* :math:`= \omega`,
+    *desired_values* :math`= D(\omega)`, and *weights* :math:`= W(\omega)`.
+
+    :math:`\delta` is then minimized.
+
+    Parameters
+    ----------
+    frequencies : npt.ArrayLike
+        Array of frequencies to form constraints for.
+    desired_values : npt.ArrayLike
+        Array of desired values at *frequencies*.
+    deviations : npt.ArrayLike
+        Array of allowed deviations (ripples) at *frequencies*.
+
+    See Also
+    --------
+    PiecewiseLinearConstraint
+    FunctionLinearConstraint
+    """
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
