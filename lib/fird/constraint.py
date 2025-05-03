@@ -178,7 +178,7 @@ class FunctionLinearConstraint(LinearConstraint):
             freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
             des_tmp = np.empty(points)
             dev_tmp = np.empty(points)
-            for i, freq in enumerate(freqs):
+            for i, freq in enumerate(freqs_tmp):
                 ds, dv = self._function(freq)
                 des_tmp[i] = ds
                 dev_tmp[i] = dv
@@ -190,7 +190,9 @@ class FunctionLinearConstraint(LinearConstraint):
 
 
 class CoefficientBoundConstraint(Constraint):
-    def __init__(self, upper: npt.ArrayLike, lower: npt.ArrayLike):
+    def __init__(
+        self, upper: npt.ArrayLike | None = None, lower: npt.ArrayLike | None = None
+    ):
         self._upper = upper
         self._lower = lower
 
@@ -203,16 +205,20 @@ class CoefficientBoundConstraint(Constraint):
         fractional_bits: int | None = None,
     ):
         if fractional_bits is None:
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += lower <= coefficient <= upper
+            if self._lower is not None:
+                for coefficient, lower in zip(coefficients, self._lower, strict=True):
+                    problem += lower <= coefficient
+            if self._upper is not None:
+                for coefficient, upper in zip(coefficients, self._upper, strict=True):
+                    problem += coefficient <= upper
         else:
             frac_scale = 2**fractional_bits
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+            if self._lower is not None:
+                for coefficient, lower in zip(coefficients, self._lower, strict=True):
+                    problem += np.ceil(lower * frac_scale) <= coefficient
+            if self._upper is not None:
+                for coefficient, upper in zip(coefficients, self._upper, strict=True):
+                    problem += coefficient <= np.floor(upper)
 
     def to_objective(
         self,
