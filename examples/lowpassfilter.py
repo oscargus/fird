@@ -1,3 +1,7 @@
+"""
+Simple lowpss filter design example.
+"""
+
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
 from mplsignal import freqz_fir
