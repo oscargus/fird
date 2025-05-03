@@ -55,7 +55,8 @@ class LinearObjective(Objective):
     .. math::
 
         \mathrm{minimize}\  \delta
-        \mathrm{subject to}\ W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
+
+        \mathrm{subject\ to}\ W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
 
     where :math:`H_R(\omega)` is the zero-phase magnitude response.
 
@@ -95,7 +96,20 @@ class LinearObjective(Objective):
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ):
-        pass
+        delta = pulp.LpVariable("delta", lowBound=0)
+        problem += delta
+        if odd_order:
+            for freq, desired, weight in zip(
+                self._frequencies,
+                self._desired_value_points,
+                self._weight_points,
+                strict=True,
+            ):
+                Hr = pulp.lpSum(
+                    2 * v * np.cos(i * freq * np.pi) for i, v in coefficients.items()
+                ) / 2 ** (fractional_bits or 0)
+                problem += weight * (Hr - desired) <= delta
+                problem += weight * (desired - Hr) <= delta
 
     def to_constraint(self, min_error: float) -> "LinearConstraint":
         from fird.constraint import LinearConstraint

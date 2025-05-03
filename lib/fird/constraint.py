@@ -121,7 +121,7 @@ class LinearConstraint(Constraint):
                 self._deviation_points,
                 strict=True,
             ):
-                Hr = pulp.LpSum(
+                Hr = pulp.lpSum(
                     2 * v * np.cos(i * freq * np.pi) for i, v in enumerate(coefficients)
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
