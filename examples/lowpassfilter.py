@@ -1,5 +1,7 @@
 """
-Simple lowpss filter design example.
+===========================
+Simple lowpss filter design
+===========================
 """
 
 from fird.designer import FIRDesigner
@@ -9,4 +11,4 @@ from mplsignal import freqz_fir
 o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0], [1, 1])
 d = FIRDesigner(30, o)
 d.solve()
-freqz_fir(d.get_impulse_coefficients()).show()
+freqz_fir(d.get_impulse_response()).show()
