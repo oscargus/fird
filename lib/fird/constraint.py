@@ -70,13 +70,15 @@ class LinearConstraint(Constraint):
     A linear constraint is on the form
 
     .. math::
-       |H_r(\omega) - D(\omega)|  \leq \delta(\omega)
 
-    .. math::
-       D(\omega) - \delta(\omega) \leq H_r(\omega) \leq D(\omega) + \delta(\omega)
+        |H_R(\omega) - D(\omega)|  \leq \delta(\omega)
 
-    which are represented as arrays with *frequencies* :math:`= \omega`,
-    *desired_values* :math`= D(\omega)`, and *deviations* :math:`= \delta(\omega)`.
+         -\delta(\omega) \leq H_R(\omega) - D(\omega) \leq \delta(\omega)
+
+    where :math:`H_R(\omega)` is the zero-phase magnitude response.
+
+    The values are represented as arrays with *frequencies* :math:`= \omega`,
+    *desired_values* :math:`= D(\omega)`, and *deviations* :math:`= \delta(\omega)`.
 
     Parameters
     ----------
@@ -99,9 +101,9 @@ class LinearConstraint(Constraint):
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
     ):
-        self._frequencies = frequencies
-        self._desired_value_points = desired_values
-        self._deviation_points = deviations
+        self._frequencies = np.asarray(frequencies)
+        self._desired_value_points = np.asarray(desired_values)
+        self._deviation_points = np.asarray(deviations)
 
     def add_to_problem(
         self,
@@ -294,6 +296,31 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         self._upper = upper
         self._lower = lower
         self._max_nonzero = max_nonzero_coefficients
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        _odd_order: bool = True,
+        fractional_bits: int | None = None,
+    ):
+        if fractional_bits is None:
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += lower <= coefficient <= upper
+        else:
+            frac_scale = 2**fractional_bits
+            for coefficient, upper, lower in zip(
+                coefficients, self._upper, self._lower, strict=True
+            ):
+                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+
+
+class L1CoefficientsConstraint(Constraint):
+    def __init__(self, l1bound: float):
+        self._l1bound = l1bound
 
     def add_to_problem(
         self,

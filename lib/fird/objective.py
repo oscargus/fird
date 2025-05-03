@@ -50,26 +50,25 @@ class LinearObjective(Objective):
     r"""
     Base class for any linear objective.
 
-    A linear objective is based on the constraints
+    A linear objective is based on constraints of the form
 
     .. math::
-       W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
 
-    .. math::
-        -\delta \leq W(\omega)(H_r(\omega) - D(\omega)) \leq \delta
+        \mathrm{minimize}\  \delta
+        \mathrm{subject to}\ W(\omega)|H_r(\omega) - D(\omega)|  \leq \delta
 
-    which are represented as arrays with *frequencies* :math:`= \omega`,
-    *desired_values* :math`= D(\omega)`, and *weights* :math:`= W(\omega)`.
+    where :math:`H_R(\omega)` is the zero-phase magnitude response.
 
-    :math:`\delta` is then minimized.
+    The values are represented as arrays with *frequencies* :math:`= \omega`,
+    *desired_values* :math:`= D(\omega)`, and *weights* :math:`= W(\omega)`.
 
     Parameters
     ----------
-    frequencies : npt.ArrayLike
+    frequencies : 1D array-like
         Array of frequencies to form constraints for.
-    desired_values : npt.ArrayLike
+    desired_values : 1D array-like
         Array of desired values at *frequencies*.
-    deviations : npt.ArrayLike
+    deviations : 1D array-like
         Array of allowed deviations (ripples) at *frequencies*.
 
     See Also
@@ -84,9 +83,9 @@ class LinearObjective(Objective):
         desired_values: npt.ArrayLike,
         weight_points: npt.ArrayLike,
     ):
-        self._frequencies = frequencies
-        self._desired_value_points = desired_values
-        self._weight_points = weight_points
+        self._frequencies = np.asarray(frequencies)
+        self._desired_value_points = np.asarray(desired_values)
+        self._weight_points = np.asarray(weight_points)
 
     def add_to_problem(
         self,

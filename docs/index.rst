@@ -1,7 +1,7 @@
-FIRd
+fird
 ====
 
-FIR filter design.
+fird is a toolbox for optimizing FIR filters.
 
 
 .. toctree::
