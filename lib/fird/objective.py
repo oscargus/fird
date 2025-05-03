@@ -106,7 +106,21 @@ class LinearObjective(Objective):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos(i * freq * np.pi) for i, v in coefficients.items()
+                    2 * v * np.cos((i + 0.5) * freq * np.pi)
+                    for i, v in coefficients.items()
+                ) / 2 ** (fractional_bits or 0)
+                problem += weight * (Hr - desired) <= delta
+                problem += weight * (desired - Hr) <= delta
+        else:
+            for freq, desired, weight in zip(
+                self._frequencies,
+                self._desired_value_points,
+                self._weight_points,
+                strict=True,
+            ):
+                Hr = pulp.lpSum(
+                    (2 if i else 1) * v * np.cos(i * freq * np.pi)
+                    for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += weight * (Hr - desired) <= delta
                 problem += weight * (desired - Hr) <= delta

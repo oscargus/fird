@@ -56,3 +56,5 @@ class FIRDesigner:
         coeffs = np.asarray([pulp.value(c) for c in self._coefficients.values()])
         if self._odd_order:
             return np.hstack((np.flip(coeffs), coeffs))
+        else:
+            return np.hstack((np.flip(coeffs[1:]), coeffs))
