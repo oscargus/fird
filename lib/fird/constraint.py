@@ -12,6 +12,10 @@ if TYPE_CHECKING:
 
 
 class Constraint(ABC):
+    """
+    Abstract base class for FIR filter design constraint.
+    """
+
     def __init__(self):  # type: ignore
         ...
 
@@ -23,19 +27,72 @@ class Constraint(ABC):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-    ): ...
+    ):
+        """
+        Add constraint to an FIR filter optimization problem.
 
-    @abstractmethod
+        Parameters
+        ----------
+        problem : :class:`~pulp.LpProblem`
+            Problem instance to add constraint to.
+        coefficients : dict[int, pulp.LpVariable]
+            Coefficient variables.
+        odd_order : bool, default: True
+            If the filter order is odd or even.
+        fractional_bits : int, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        """
+        ...
+
     def to_objective(
         self,
     ) -> "Objective":
+        """
+        Convert constraint to objective.
+
+        Returns
+        -------
+        Objective
+
+        Raises
+        ------
+        TypeError
+           Not all constraints can be converted to objectives.
+        """
         raise TypeError(f"Cannot convert {self.__name__} to Objective")
 
 
 class LinearConstraint(Constraint):
+    r"""
+    Base class for any linear constraint.
+
+    A linear constraint is on the form
+
+    .. math::
+       D(\omega) - \delta(\omega) \leq H_r(\omega) \leq D(\omega) + \delta(\omega)
+
+    which are represented as arrays with *frequencies* :math:`= \omega`,
+    *desired_values* :math`= D(\omega)`, and *deviations* :math:`= \delta(\omega)`.
+
+    Parameters
+    ----------
+    frequencies : npt.ArrayLike
+        Array of frequencies to form constraints for.
+    desired_values : npt.ArrayLike
+        Array of desired values at *frequencies*.
+    deviations : npt.ArrayLike
+        Array of allowed deviations (ripples) at *frequencies*.
+
+    See Also
+    --------
+    PiecewiseLinearConstraint
+    FunctionLinearConstraint
+    """
+
     def __init__(
         self,
-        frequencies: npt.ArrayLike,
+        frequencies: npt.ArrayLike[float],
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
     ):
@@ -51,6 +108,7 @@ class LinearConstraint(Constraint):
         odd_order: bool = True,
         fractional_bits: int | None = None,
     ):
+        # doc-string inherited
         if odd_order:
             for freq, des, dev in zip(
                 self._frequencies,
@@ -65,6 +123,7 @@ class LinearConstraint(Constraint):
                 problem += des - Hr <= dev
 
     def to_objective(self) -> "LinearObjective":
+        # doc-string inherited
         from fird.objective import LinearObjective
 
         return LinearObjective(
@@ -204,6 +263,7 @@ class CoefficientBoundConstraint(Constraint):
         _odd_order: bool = True,
         fractional_bits: int | None = None,
     ):
+        # doc-string inherited
         if fractional_bits is None:
             if self._lower is not None:
                 for coefficient, lower in zip(coefficients, self._lower, strict=True):
@@ -219,11 +279,6 @@ class CoefficientBoundConstraint(Constraint):
             if self._upper is not None:
                 for coefficient, upper in zip(coefficients, self._upper, strict=True):
                     problem += coefficient <= np.floor(upper)
-
-    def to_objective(
-        self,
-    ) -> "Objective":
-        raise TypeError(f"Cannot convert {self.__name__} to Objective")
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
@@ -256,8 +311,3 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
                 coefficients, self._upper, self._lower, strict=True
             ):
                 problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
-
-    def to_objective(
-        self,
-    ) -> "Objective":
-        raise TypeError(f"Cannot convert {self.__name__} to Objective")
