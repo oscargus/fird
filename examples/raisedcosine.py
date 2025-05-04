@@ -8,9 +8,10 @@ Design a raised cosine filter with a rolloff of 0.3.
 
 import matplotlib.pyplot as plt
 import numpy as np
+from mplsignal import freqz_fir
+
 from fird.designer import FIRDesigner
 from fird.objective import RaisedCosineLinearObjective
-from mplsignal import freqz_fir
 
 o = RaisedCosineLinearObjective(0.3)
 d = FIRDesigner(23, o)

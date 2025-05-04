@@ -1,17 +1,18 @@
 """
-===========================
-Raised cosine filter design
-===========================
+=========================
+Non-negative coefficients
+=========================
 
 To illustrate how bounds can be put on coefficients,
 a filter without negative coefficients is designed.
 """
 
 import matplotlib.pyplot as plt
+from mplsignal import freqz_fir
+
 from fird.constraint import CoefficientBoundConstraint
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
-from mplsignal import freqz_fir
 
 o = PiecewiseLinearObjective([0, 0.2, 0.5, 1], [1, 1, 0, 0], [1, 10])
 c = CoefficientBoundConstraint(lower=0)

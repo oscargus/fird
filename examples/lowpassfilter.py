@@ -4,9 +4,10 @@ Simple lowpass filter design
 ============================
 """
 
+from mplsignal import freqz_fir
+
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
-from mplsignal import freqz_fir
 
 # %%
 # First, design a filter minimizing the approximation error using a filter order of 30.

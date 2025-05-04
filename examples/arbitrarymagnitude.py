@@ -8,9 +8,10 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
+from mplsignal import freqz_fir
+
 from fird.designer import FIRDesigner
 from fird.objective import FunctionLinearObjective
-from mplsignal import freqz_fir
 
 # %%
 # First, design a filter minimizing the approximation error when approximating cos in the range 0 to 0.3π.
