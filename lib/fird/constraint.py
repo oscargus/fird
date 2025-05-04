@@ -400,8 +400,25 @@ class FunctionLinearConstraint(LinearConstraint):
 
 
 class CoefficientBoundConstraint(Constraint):
+    """
+    Constraint that bounds coefficient values.
+
+    If an array is provided, it must be of same length
+    as the filter that will be designed. Use ``float(inf)`` or
+    ``float(nan)`` in an array for values that should not be bounded.
+
+    Parameters
+    ----------
+    upper : 1D-array, int, or float, optional
+        Upper bound for coefficient values.
+    lower : 1D-array, int, or float, optional
+        Lower bound for coefficient values.
+    """
+
     def __init__(
-        self, upper: npt.ArrayLike | None = None, lower: npt.ArrayLike | None = None
+        self,
+        upper: npt.ArrayLike | int | float | None = None,
+        lower: npt.ArrayLike | int | float | None = None,
     ):
         self._upper = upper
         self._lower = lower
@@ -418,21 +435,33 @@ class CoefficientBoundConstraint(Constraint):
         period: int = 1,
     ):
         # doc-string inherited
+        if isinstance(self._upper, (float, int)):
+            self._upper = np.asarray([self._upper] * len(coefficients))
+        if isinstance(self._lower, (float, int)):
+            self._lower = np.asarray([self._lower] * len(coefficients))
         if fractional_bits is None:
             if self._lower is not None:
-                for coefficient, lower in zip(coefficients, self._lower, strict=True):
-                    problem += lower <= coefficient
+                for coefficient, lower in zip(
+                    coefficients.values(), self._lower, strict=True
+                ):
+                    if np.isfinite(lower):
+                        problem += coefficient >= lower
             if self._upper is not None:
-                for coefficient, upper in zip(coefficients, self._upper, strict=True):
-                    problem += coefficient <= upper
+                for coefficient, upper in zip(
+                    coefficients.values(), self._upper, strict=True
+                ):
+                    if np.isfinite(upper):
+                        problem += coefficient <= upper
         else:
             frac_scale = 2**fractional_bits
             if self._lower is not None:
                 for coefficient, lower in zip(coefficients, self._lower, strict=True):
-                    problem += np.ceil(lower * frac_scale) <= coefficient
+                    if np.isfinite(lower):
+                        problem += coefficient >= np.ceil(lower * frac_scale)
             if self._upper is not None:
                 for coefficient, upper in zip(coefficients, self._upper, strict=True):
-                    problem += coefficient <= np.floor(upper)
+                    if np.isfinite(upper):
+                        problem += coefficient <= np.floor(upper)
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
@@ -498,12 +527,12 @@ class L1CoefficientsConstraint(Constraint):
                 problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
 
 
-class NyquistConstraint(Constraint):
+class NyquistConstraint(CoefficientBoundConstraint):
     """
     Nyquist (Mth-band) filter constraint.
 
     In a Nyquist filter, the middle tap is of magnitude 1/*m*
-    and every *m*th coefficient is 0.
+    and every *m*-th coefficient is 0.
 
     Parameters
     ----------
