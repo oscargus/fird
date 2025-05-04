@@ -6,6 +6,8 @@ import numpy as np
 import numpy.typing as npt
 import pulp
 
+from fird.util import magnitude_response
+
 if TYPE_CHECKING:
     from fird.objective import LinearObjective, Objective
 
@@ -129,31 +131,63 @@ class LinearConstraint(Constraint):
     ):
         # doc-string inherited
         if odd_order:
-            for freq, des, dev in zip(
-                self._frequencies,
-                self._desired_value_points,
-                self._deviation_points,
-                strict=True,
-            ):
-                Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                    for i, v in coefficients.items()
-                ) / 2 ** (fractional_bits or 0)
-                problem += Hr - des <= dev
-                problem += des - Hr <= dev
+            if cascade_filter is not None:
+                mag_response = magnitude_response(cascade_filter, self._frequencies)
+                for freq, des, dev, mag in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._deviation_points,
+                    mag_response,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += Hr * mag - des <= dev
+                    problem += des - Hr * mag <= dev
+            else:
+                for freq, des, dev in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._deviation_points,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += Hr - des <= dev
+                    problem += des - Hr <= dev
         else:
-            for freq, des, dev in zip(
-                self._frequencies,
-                self._desired_value_points,
-                self._deviation_points,
-                strict=True,
-            ):
-                Hr = pulp.lpSum(
-                    (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
-                    for i, v in coefficients.items()
-                ) / 2 ** (fractional_bits or 0)
-                problem += Hr - des <= dev
-                problem += des - Hr <= dev
+            if cascade_filter is not None:
+                mag_response = magnitude_response(cascade_filter, self._frequencies)
+                for freq, des, dev, mag in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._deviation_points,
+                    mag_response,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += Hr * mag - des <= dev
+                    problem += des - Hr * mag <= dev
+            else:
+                for freq, des, dev in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._deviation_points,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += Hr - des <= dev
+                    problem += des - Hr <= dev
 
     def to_objective(self) -> "LinearObjective":
         # doc-string inherited

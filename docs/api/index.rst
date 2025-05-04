@@ -9,3 +9,4 @@ API
     constraint.rst
     designer.rst
     objective.rst
+    util.rst

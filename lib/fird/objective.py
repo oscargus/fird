@@ -6,6 +6,8 @@ import numpy as np
 import numpy.typing as npt
 import pulp
 
+from fird.util import magnitude_response
+
 if TYPE_CHECKING:
     from fird.constraint import Constraint, LinearConstraint
 
@@ -128,31 +130,64 @@ class LinearObjective(Objective):
         delta = pulp.LpVariable("delta", lowBound=0)
         problem += delta
         if odd_order:
-            for freq, desired, weight in zip(
-                self._frequencies,
-                self._desired_value_points,
-                self._weight_points,
-                strict=True,
-            ):
-                Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                    for i, v in coefficients.items()
-                ) / 2 ** (fractional_bits or 0)
-                problem += weight * (Hr - desired) <= delta
-                problem += weight * (desired - Hr) <= delta
+            if cascade_filter is not None:
+                mag_response = magnitude_response(cascade_filter, self._frequencies)
+                for freq, desired, weight, mag in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._weight_points,
+                    mag_response,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += weight * (Hr * mag - desired) <= delta
+                    problem += weight * (desired - Hr * mag) <= delta
+            else:
+                for freq, desired, weight in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._weight_points,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += weight * (Hr - desired) <= delta
+                    problem += weight * (desired - Hr) <= delta
         else:
-            for freq, desired, weight in zip(
-                self._frequencies,
-                self._desired_value_points,
-                self._weight_points,
-                strict=True,
-            ):
-                Hr = pulp.lpSum(
-                    (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
-                    for i, v in coefficients.items()
-                ) / 2 ** (fractional_bits or 0)
-                problem += weight * (Hr - desired) <= delta
-                problem += weight * (desired - Hr) <= delta
+            if cascade_filter is not None:
+                mag_response = magnitude_response(cascade_filter, self._frequencies)
+                for freq, desired, weight, mag in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._weight_points,
+                    mag_response,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += weight * (Hr * mag - desired) <= delta
+                    problem += weight * (desired - Hr * mag) <= delta
+
+            else:
+                for freq, desired, weight in zip(
+                    self._frequencies,
+                    self._desired_value_points,
+                    self._weight_points,
+                    strict=True,
+                ):
+                    Hr = pulp.lpSum(
+                        (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
+                        for i, v in coefficients.items()
+                    ) / 2 ** (fractional_bits or 0)
+                    problem += weight * (Hr - desired) <= delta
+                    problem += weight * (desired - Hr) <= delta
 
     def to_constraint(self, min_error: float) -> "LinearConstraint":
         from fird.constraint import LinearConstraint
