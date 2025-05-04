@@ -52,8 +52,8 @@ html_theme = "furo"
 html_static_path = ["_static"]
 html_css_files = ["extra.css"]
 html_theme_options = {
-    "light_logo": "fird_logo.png",
-    "dark_logo": "fird_logo_white.png",
+    "light_logo": "fird_logo.svg",
+    "dark_logo": "fird_logo_white.svg",
 }
 html_favicon = "_static/fird_icon.png"
 
