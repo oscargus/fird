@@ -166,7 +166,12 @@ class LinearConstraint(Constraint):
         )
 
     def plot(
-        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str = "g",
+        deviation_line: str = "r",
     ) -> None:
         """
         Plot constraint in Matplotlib Axes.
@@ -177,6 +182,9 @@ class LinearConstraint(Constraint):
             The Axes to plot in.
         frequency_scale : float, default: pi
             Multiply the frequency values (normalized 0 to 1) when plotting.
+        zero_phase : bool, default: False
+            If plotting the zero-phase magnitude response, i.e., the magnitude
+            can take on negative values, set this to True.
         desired_line : str, default: 'g'
             Matplotlib line definition string for the desired values.
         deviation_line : str, default: 'r'
@@ -184,17 +192,23 @@ class LinearConstraint(Constraint):
         """
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points,
+            self._desired_value_points
+            if zero_phase
+            else np.abs(self._desired_value_points),
             desired_line,
         )
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points + self._deviation_points,
+            self._desired_value_points + self._deviation_points
+            if zero_phase
+            else np.abs(self._desired_value_points + self._deviation_points),
             deviation_line,
         )
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points - self._deviation_points,
+            self._desired_value_points - self._deviation_points
+            if zero_phase
+            else np.abs(self._desired_value_points - self._deviation_points),
             deviation_line,
         )
 
@@ -264,22 +278,14 @@ class PiecewiseLinearConstraint(LinearConstraint):
         return freqs, des, dev
 
     def plot(
-        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str = "g",
+        deviation_line: str = "r",
     ) -> None:
-        """
-        Plot constraint in Matplotlib Axes.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
-        frequency_scale : float, default: pi
-            Multiply the frequency values (normalized 0 to 1) when plotting.
-        desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
-        deviation_line : str, default: 'r'
-            Matplotlib line definition string for the deviation values.
-        """
+        # doc-string inherited
         for bounds, desired, deviation in zip(
             self._bound_pairs,
             self._desired_values_pairs,
@@ -288,9 +294,17 @@ class PiecewiseLinearConstraint(LinearConstraint):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d, desired_line)
-            ax.plot(b, d + deviation, deviation_line)
-            ax.plot(b, d - deviation, deviation_line)
+            ax.plot(b, d if zero_phase else np.abs(d), desired_line)
+            ax.plot(
+                b,
+                d + deviation if zero_phase else np.abs(d + deviation),
+                deviation_line,
+            )
+            ax.plot(
+                b,
+                d - deviation if zero_phase else np.abs(d - deviation),
+                deviation_line,
+            )
 
 
 class FunctionLinearConstraint(LinearConstraint):
@@ -348,22 +362,14 @@ class FunctionLinearConstraint(LinearConstraint):
         return freqs, des, dev
 
     def plot(
-        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str = "g",
+        deviation_line: str = "r",
     ) -> None:
-        """
-        Plot constraint in Matplotlib Axes.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
-        frequency_scale : float, default: pi
-            Multiply the frequency values (normalized 0 to 1) when plotting.
-        desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
-        deviation_line : str, default: 'r'
-            Matplotlib line definition string for the deviation values.
-        """
+        # doc-string inherited
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
@@ -380,9 +386,17 @@ class FunctionLinearConstraint(LinearConstraint):
                     des_tmp[i] = val
                     dev_tmp[i] = 1
             f = freqs_tmp * frequency_scale
-            ax.plot(f, des_tmp, desired_line)
-            ax.plot(f, des_tmp + dev_tmp, deviation_line)
-            ax.plot(f, des_tmp - dev_tmp, deviation_line)
+            ax.plot(f, des_tmp if zero_phase else np.abs(des_tmp), desired_line)
+            ax.plot(
+                f,
+                des_tmp + dev_tmp if zero_phase else np.abs(des_tmp + dev_tmp),
+                deviation_line,
+            )
+            ax.plot(
+                f,
+                des_tmp - dev_tmp if zero_phase else np.abs(des_tmp - dev_tmp),
+                deviation_line,
+            )
 
 
 class CoefficientBoundConstraint(Constraint):

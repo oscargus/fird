@@ -162,7 +162,14 @@ class LinearObjective(Objective):
             self._weight_points * min_error,
         )
 
-    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
+    def plot(
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str = "g",
+        **kwargs,
+    ) -> None:
         """
         Plot desired values in Matplotlib Axes.
 
@@ -172,19 +179,21 @@ class LinearObjective(Objective):
             The Axes to plot in.
         frequency_scale : float, default: pi
             Multiply the frequency values (normalized 0 to 1) when plotting.
+        zero_phase : bool, default: False
+            If plotting the zero-phase magnitude response, i.e., the magnitude can take on negative values, set this to True.
         desired_line : str, default: 'g'
             Matplotlib line definition string for the desired values.
         **kwargs : dict
             Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
         """
-        for bounds, desired, deviation, points in zip(
+        for bounds, desired in zip(
             self._bound_pairs,
             self._desired_values_pairs,
             strict=True,
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d, desired_line)
+            ax.plot(b, d if zero_phase else np.abs(d), desired_line, **kwargs)
 
 
 class PiecewiseLinearObjective(LinearObjective):
@@ -254,7 +263,14 @@ class PiecewiseLinearObjective(LinearObjective):
             wts = np.hstack((wts, weight * np.ones(points)))
         return freqs, des, wts
 
-    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
+    def plot(
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str = "g",
+        **kwargs,
+    ) -> None:
         """
         Plot desired values in Matplotlib Axes.
 
@@ -264,6 +280,9 @@ class PiecewiseLinearObjective(LinearObjective):
             The Axes to plot in.
         frequency_scale : float, default: pi
             Multiply the frequency values (normalized 0 to 1) when plotting.
+        zero_phase : bool, default: False
+            If plotting the zero-phase magnitude response, i.e., the magnitude
+            can take on negative values, set this to True.
         desired_line : str, default: 'g'
             Matplotlib line definition string for the desired values.
         **kwargs : dict
@@ -276,7 +295,7 @@ class PiecewiseLinearObjective(LinearObjective):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d, desired_line)
+            ax.plot(b, d if zero_phase else np.abs(d), desired_line)
 
 
 class FunctionLinearObjective(LinearObjective):
@@ -333,21 +352,15 @@ class FunctionLinearObjective(LinearObjective):
             wts = np.hstack((wts, wts_tmp))
         return freqs, des, wts
 
-    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
-        """
-        Plot desired values in Matplotlib Axes.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
-        frequency_scale : float, default: pi
-            Multiply the frequency values (normalized 0 to 1) when plotting.
-        desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
-        **kwargs : dict
-            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
-        """
+    def plot(
+        self,
+        ax,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = True,
+        desired_line: str = "g",
+        **kwargs,
+    ) -> None:
+        # doc-string inherited
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
@@ -361,7 +374,9 @@ class FunctionLinearObjective(LinearObjective):
                 else:
                     des_tmp[i] = val
             f = freqs_tmp * frequency_scale
-            ax.plot(f, des_tmp, desired_line, **kwargs)
+            ax.plot(
+                f, des_tmp if zero_phase else np.abs(des_tmp), desired_line, **kwargs
+            )
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):
