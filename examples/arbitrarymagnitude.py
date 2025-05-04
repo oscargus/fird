@@ -20,7 +20,7 @@ d.solve()
 fig, ax = plt.subplots()
 r = np.linspace(0, 0.3 * np.pi, 1000)
 freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude")
-o.plot(ax, label="Reference")
+o.plot(ax, label="Desired")
 ax.legend()
 fig.show()
 

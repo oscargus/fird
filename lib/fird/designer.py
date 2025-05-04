@@ -40,7 +40,7 @@ class FIRDesigner:
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        period: int = True,
+        period: int = 1,
     ):
         self._problem = pulp.LpProblem("fird")
         self._odd_order = not bool(filter_order % 2)
@@ -86,10 +86,21 @@ class FIRDesigner:
                         period=period,
                     )
 
-    def solve(self):
-        self._problem.solve()
+    def solve(self, solver: pulp.LpSolver | None = None):
+        """
+        Optimize FIR filter using *solver*.
+
+        Parameters
+        ==========
+        solver : :class:`~pulp.LpSolver`, optional
+            The solver to use.
+        """
+        self._problem.solve(solver=solver)
 
     def get_impulse_response(self) -> npt.NDArray[np.float64]:
+        """
+        Return the impulse response of the optimized FIR filter.
+        """
         coeffs = np.asarray([pulp.value(c) for c in self._coefficients.values()])
         if self._odd_order:
             return np.hstack((np.flip(coeffs), coeffs))
