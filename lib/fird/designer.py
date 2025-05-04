@@ -93,7 +93,12 @@ class FIRDesigner:
         Parameters
         ==========
         solver : :class:`~pulp.LpSolver`, optional
-            The solver to use.
+            The solver to use. To see which solvers are available:
+            .. code-block:: python
+
+                import pulp
+
+                print(pulp.listSolvers(onlyAvailable=True))
         """
         self._problem.solve(solver=solver)
 

@@ -79,7 +79,7 @@ class LinearObjective(Objective):
 
     .. math::
 
-        \begin{array}
+        \begin{array}{ll}
         \mathrm{minimize} &  \delta \\
         \mathrm{subject\ to} & W(\omega)\left|H_R(\omega) - D(\omega)\right|  \leq \delta
         \end{array}

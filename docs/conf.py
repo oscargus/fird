@@ -51,6 +51,11 @@ graphviz_dot = shutil.which("dot")
 html_theme = "furo"
 html_static_path = ["_static"]
 html_css_files = ["extra.css"]
+html_theme_options = {
+    "light_logo": "fird_logo.png",
+    "dark_logo": "fird_logo_white.png",
+}
+html_favicon = "_static/fird_icon.png"
 
 # -- Options for sphinx-gallery --
 sphinx_gallery_conf = {
