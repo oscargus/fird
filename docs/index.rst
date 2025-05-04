@@ -9,3 +9,4 @@ fird is a toolbox for optimizing FIR filters.
 
     api/index
     examples/index
+    licenses

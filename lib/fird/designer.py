@@ -94,6 +94,7 @@ class FIRDesigner:
         ==========
         solver : :class:`~pulp.LpSolver`, optional
             The solver to use. To see which solvers are available:
+
             .. code-block:: python
 
                 import pulp
