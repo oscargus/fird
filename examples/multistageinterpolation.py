@@ -45,7 +45,6 @@ fig, ax = plt.subplots()
 freqz_fir(upsampled_h1, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
 freqz_fir(np.convolve(upsampled_h1, h2), ax=ax, style="magnitude")
-ax.legend()
 fig.show()
 
 # %%
@@ -62,10 +61,11 @@ fig, ax = plt.subplots()
 freqz_fir(h1_new, ax=ax, style="magnitude")
 fig.show()
 
+# %%
+# Leading to an improved total response.
 
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
 freqz_fir(np.convolve(upsampled_h1_new, h2), ax=ax, style="magnitude")
-ax.legend()
 fig.show()
