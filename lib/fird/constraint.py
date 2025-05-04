@@ -28,7 +28,7 @@ class Constraint(ABC):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         """
         Add constraint to an FIR filter optimization problem.
@@ -44,12 +44,12 @@ class Constraint(ABC):
         fractional_bits : int, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry: bool, default: True
+        even_symmetry : bool, default: True
             If the filter to be designed is of odd or even symmetry.
-        cascade_filter: 1D array, optional
+        cascade_filter : 1D array, optional
             The optional filter in cascade with the designed.
-        remaining_upsampling: int, default: 1
-            The remaining upsampling if the filter is in a multi-rate cascade.
+        period : int, default: 1
+            The period of the designed filter in relation to the specification.
         """
         ...
 
@@ -125,7 +125,7 @@ class LinearConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = True,
+        period: int = True,
     ):
         # doc-string inherited
         if odd_order:
@@ -136,7 +136,7 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * remaining_upsampling * np.pi)
+                    2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
@@ -149,9 +149,7 @@ class LinearConstraint(Constraint):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    (2 if i else 1)
-                    * v
-                    * np.cos(i * freq * remaining_upsampling * np.pi)
+                    (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += Hr - des <= dev
@@ -165,6 +163,39 @@ class LinearConstraint(Constraint):
             self._frequencies,
             self._desired_value_points,
             self._deviation_points / np.min(self._deviation_points),
+        )
+
+    def plot(
+        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+    ) -> None:
+        """
+        Plot constraint in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        deviation_line : str, default: 'r'
+            Matplotlib line definition string for the deviation values.
+        """
+        ax.plot(
+            self._frequencies * frequency_scale,
+            self._desired_value_points,
+            desired_line,
+        )
+        ax.plot(
+            self._frequencies * frequency_scale,
+            self._desired_value_points + self._deviation_points,
+            deviation_line,
+        )
+        ax.plot(
+            self._frequencies * frequency_scale,
+            self._desired_value_points - self._deviation_points,
+            deviation_line,
         )
 
 
@@ -232,6 +263,35 @@ class PiecewiseLinearConstraint(LinearConstraint):
             dev = np.hstack((dev, deviation * np.ones(points)))
         return freqs, des, dev
 
+    def plot(
+        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+    ) -> None:
+        """
+        Plot constraint in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        deviation_line : str, default: 'r'
+            Matplotlib line definition string for the deviation values.
+        """
+        for bounds, desired, deviation in zip(
+            self._bound_pairs,
+            self._desired_values_pairs,
+            self._deviations,
+            strict=True,
+        ):
+            b = np.asarray(bounds) * frequency_scale
+            d = np.asarray(desired)
+            ax.plot(b, d, desired_line)
+            ax.plot(b, d + deviation, deviation_line)
+            ax.plot(b, d - deviation, deviation_line)
+
 
 class FunctionLinearConstraint(LinearConstraint):
     def __init__(
@@ -287,6 +347,43 @@ class FunctionLinearConstraint(LinearConstraint):
             dev = np.hstack((dev, dev_tmp))
         return freqs, des, dev
 
+    def plot(
+        self, ax, frequency_scale=np.pi, desired_line="g", deviation_line="r"
+    ) -> None:
+        """
+        Plot constraint in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        deviation_line : str, default: 'r'
+            Matplotlib line definition string for the deviation values.
+        """
+        for (lbound, ubound), points in zip(
+            self._bound_pairs, self._points, strict=True
+        ):
+            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
+            des_tmp = np.empty(points)
+            dev_tmp = np.empty(points)
+            for i, freq in enumerate(freqs_tmp):
+                val = self._function(freq)
+                if isinstance(val, tuple):
+                    ds, wt = val
+                    des_tmp[i] = ds
+                    dev_tmp[i] = wt
+                else:
+                    des_tmp[i] = val
+                    dev_tmp[i] = 1
+            f = freqs_tmp * frequency_scale
+            ax.plot(f, des_tmp, desired_line)
+            ax.plot(f, des_tmp + dev_tmp, deviation_line)
+            ax.plot(f, des_tmp - dev_tmp, deviation_line)
+
 
 class CoefficientBoundConstraint(Constraint):
     def __init__(
@@ -304,7 +401,7 @@ class CoefficientBoundConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         # doc-string inherited
         if fractional_bits is None:
@@ -344,7 +441,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
@@ -372,7 +469,7 @@ class L1CoefficientsConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
@@ -412,7 +509,7 @@ class NyquistConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:

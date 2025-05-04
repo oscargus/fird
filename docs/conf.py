@@ -30,6 +30,7 @@ intersphinx_mapping = {
     "matplotlib": ("https://matplotlib.org/stable/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
     "mplsignal": ("https://mplsignal.readthedocs.io/en/stable/", None),
+    "pulp": ("https://coin-or.github.io/pulp/", None),
 }
 numpydoc_show_class_members = False
 numpydoc_validation_checks = {

@@ -23,7 +23,7 @@ class Objective(ABC):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         """
         Add constraint to an FIR filter optimization problem.
@@ -39,12 +39,12 @@ class Objective(ABC):
         fractional_bits : int, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry: bool, default: True
+        even_symmetry : bool, default: True
             If the filter to be designed is of odd or even symmetry.
-        cascade_filter: 1D array, optional
+        cascade_filter : 1D array, optional
             The optional filter in cascade with the designed.
-        remaining_upsampling: int, default: 1
-            The remaining upsampling if the filter is in a multi-rate cascade.
+        period : int, default: 1
+            The period of the designed filter in relation to the specification.
         """
         ...
 
@@ -122,7 +122,7 @@ class LinearObjective(Objective):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = 1,
+        period: int = 1,
     ):
         delta = pulp.LpVariable("delta", lowBound=0)
         problem += delta
@@ -134,7 +134,7 @@ class LinearObjective(Objective):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    2 * v * np.cos((i + 0.5) * freq * remaining_upsampling * np.pi)
+                    2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += weight * (Hr - desired) <= delta
@@ -147,9 +147,7 @@ class LinearObjective(Objective):
                 strict=True,
             ):
                 Hr = pulp.lpSum(
-                    (2 if i else 1)
-                    * v
-                    * np.cos(i * remaining_upsampling * freq * np.pi)
+                    (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
                     for i, v in coefficients.items()
                 ) / 2 ** (fractional_bits or 0)
                 problem += weight * (Hr - desired) <= delta
@@ -163,6 +161,30 @@ class LinearObjective(Objective):
             self._desired_value_points,
             self._weight_points * min_error,
         )
+
+    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
+        """
+        Plot desired values in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        **kwargs : dict
+            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
+        """
+        for bounds, desired, deviation, points in zip(
+            self._bound_pairs,
+            self._desired_values_pairs,
+            strict=True,
+        ):
+            b = np.asarray(bounds) * frequency_scale
+            d = np.asarray(desired)
+            ax.plot(b, d, desired_line)
 
 
 class PiecewiseLinearObjective(LinearObjective):
@@ -232,6 +254,30 @@ class PiecewiseLinearObjective(LinearObjective):
             wts = np.hstack((wts, weight * np.ones(points)))
         return freqs, des, wts
 
+    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
+        """
+        Plot desired values in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        **kwargs : dict
+            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
+        """
+        for bounds, desired in zip(
+            self._bound_pairs,
+            self._desired_values_pairs,
+            strict=True,
+        ):
+            b = np.asarray(bounds) * frequency_scale
+            d = np.asarray(desired)
+            ax.plot(b, d, desired_line)
+
 
 class FunctionLinearObjective(LinearObjective):
     def __init__(
@@ -286,6 +332,36 @@ class FunctionLinearObjective(LinearObjective):
             des = np.hstack((des, des_tmp))
             wts = np.hstack((wts, wts_tmp))
         return freqs, des, wts
+
+    def plot(self, ax, frequency_scale=np.pi, desired_line="g", **kwargs) -> None:
+        """
+        Plot desired values in Matplotlib Axes.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            The Axes to plot in.
+        frequency_scale : float, default: pi
+            Multiply the frequency values (normalized 0 to 1) when plotting.
+        desired_line : str, default: 'g'
+            Matplotlib line definition string for the desired values.
+        **kwargs : dict
+            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
+        """
+        for (lbound, ubound), points in zip(
+            self._bound_pairs, self._points, strict=True
+        ):
+            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
+            des_tmp = np.empty(points)
+            for i, freq in enumerate(freqs_tmp):
+                val = self._function(freq)
+                if isinstance(val, tuple):
+                    ds, _ = val
+                    des_tmp[i] = ds
+                else:
+                    des_tmp[i] = val
+            f = freqs_tmp * frequency_scale
+            ax.plot(f, des_tmp, desired_line, **kwargs)
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):

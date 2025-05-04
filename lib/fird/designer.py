@@ -23,12 +23,12 @@ class FIRDesigner:
     fractional_bits : int | None, optional
         Number of fractional bits for fixed-point coefficients.
         If not provided, continuous (floating-point) coefficients are used.
-    even_symmetry: bool, default: True
+    even_symmetry : bool, default: True
         If the filter to be designed is of odd or even symmetry.
-    cascade_filter: 1D array, optional
+    cascade_filter : 1D array, optional
         The optional filter in cascade with the designed.
-    remaining_upsampling: int, default: 1
-        The remaining upsampling if the filter is in a multi-rate cascade.
+    period : int, default: 1
+        The period of the designed filter in relation to the specification.
     """
 
     def __init__(
@@ -40,7 +40,7 @@ class FIRDesigner:
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        remaining_upsampling: int = True,
+        period: int = True,
     ):
         self._problem = pulp.LpProblem("fird")
         self._odd_order = not bool(filter_order % 2)
@@ -53,7 +53,7 @@ class FIRDesigner:
         )
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
-        self._remaining_upsampling = remaining_upsampling
+        self._period = period
         objective.add_to_problem(
             self._problem,
             self._coefficients,
@@ -61,7 +61,7 @@ class FIRDesigner:
             fractional_bits=self._fractional_bits,
             even_symmetry=even_symmetry,
             cascade_filter=cascade_filter,
-            remaining_upsampling=remaining_upsampling,
+            period=period,
         )
         if constraints is not None:
             if isinstance(constraints, Constraint):
@@ -72,7 +72,7 @@ class FIRDesigner:
                     fractional_bits=self._fractional_bits,
                     even_symmetry=even_symmetry,
                     cascade_filter=cascade_filter,
-                    remaining_upsampling=remaining_upsampling,
+                    period=period,
                 )
             else:
                 for constraint in constraints:
@@ -83,7 +83,7 @@ class FIRDesigner:
                         fractional_bits=self._fractional_bits,
                         even_symmetry=even_symmetry,
                         cascade_filter=cascade_filter,
-                        remaining_upsampling=remaining_upsampling,
+                        period=period,
                     )
 
     def solve(self):
