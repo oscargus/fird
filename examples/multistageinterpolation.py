@@ -31,6 +31,16 @@ upsampled_h1 = insert_zeros(h1, 1)
 
 fig, ax = plt.subplots()
 freqz_fir(h1, ax=ax, style="magnitude")
+axins = ax.inset_axes(
+    [0.2, 0.6, 0.6, 0.3],
+)
+ax.set_ylim((-100, 5))
+freqz_fir(h1, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
@@ -40,12 +50,21 @@ secondstage_designer = FIRDesigner(
 )
 secondstage_designer.solve()
 h2 = secondstage_designer.get_impulse_response()
-
+combined = np.convolve(upsampled_h1, h2)
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(np.convolve(upsampled_h1, h2), ax=ax, style="magnitude")
-ax.legend()
+freqz_fir(combined, ax=ax, style="magnitude")
+ax.set_ylim((-140, 5))
+axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
+freqz_fir(upsampled_h1, ax=axins, style="magnitude")
+freqz_fir(h2, ax=axins, style="magnitude")
+freqz_fir(combined, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.2 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
@@ -60,12 +79,38 @@ upsampled_h1_new = insert_zeros(h1_new, 1)
 
 fig, ax = plt.subplots()
 freqz_fir(h1_new, ax=ax, style="magnitude")
+freqz_fir(h1, ax=ax, style="magnitude")
+ax.set_ylim((-100, 5))
+axins = ax.inset_axes(
+    [0.2, 0.6, 0.6, 0.3],
+)
+freqz_fir(h1_new, ax=axins, style="magnitude")
+freqz_fir(h1, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
+# %%
+# Leading to the total response
+combined_new = np.convolve(upsampled_h1_new, h2)
 
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(np.convolve(upsampled_h1_new, h2), ax=ax, style="magnitude")
-ax.legend()
+freqz_fir(combined_new, ax=ax, style="magnitude")
+ax.set_ylim((-140, 5))
+axins = ax.inset_axes(
+    [0.1, 0.1, 0.6, 0.3],
+)
+freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
+freqz_fir(h2, ax=axins, style="magnitude")
+freqz_fir(combined_new, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.2 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
