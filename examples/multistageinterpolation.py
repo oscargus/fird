@@ -27,45 +27,103 @@ firststage_constraint = PiecewiseLinearConstraint([0, 0.4], [1, 1], [0.01 / 2])
 firststage_designer = FIRDesigner(31, firststage_objective, firststage_constraint)
 firststage_designer.solve()
 h1 = firststage_designer.get_impulse_response()
-upsampled_h1 = insert_zeros(h1, 1)
 
+# %%
+# Plot the magnitude response of the first-stage filter.
 fig, ax = plt.subplots()
 freqz_fir(h1, ax=ax, style="magnitude")
+axins = ax.inset_axes(
+    [0.2, 0.6, 0.6, 0.3],
+)
+ax.set_ylim((-100, 5))
+freqz_fir(h1, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
-# Design second stage filter subject to the first
+# Design second-stage filter subject to an upsampled version of the first-stage filter.
+# From now on, the total objective and constraint is used.
+upsampled_h1 = insert_zeros(h1, 1)
 secondstage_designer = FIRDesigner(
     17, total_objective, total_constraint, cascade_filter=upsampled_h1
 )
 secondstage_designer.solve()
 h2 = secondstage_designer.get_impulse_response()
+combined = np.convolve(upsampled_h1, h2)
 
+# %%
+# Plot the different filters and the total response
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(np.convolve(upsampled_h1, h2), ax=ax, style="magnitude")
+freqz_fir(combined, ax=ax, style="magnitude")
+ax.set_ylim((-140, 5))
+axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
+freqz_fir(upsampled_h1, ax=axins, style="magnitude")
+freqz_fir(h2, ax=axins, style="magnitude")
+freqz_fir(combined, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.2 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
-# Now redesign the first stage subject to the second stage
+# Now redesign the first-stage filter subject to the second-stage filter. As the first-stage filter is periodic when considering the
+# the final sample rate, the *period* argument is used.
 
 firststage_redesigner = FIRDesigner(
     31, total_objective, total_constraint, cascade_filter=h2, period=2
 )
 firststage_redesigner.solve()
 h1_new = firststage_redesigner.get_impulse_response()
-upsampled_h1_new = insert_zeros(h1_new, 1)
 
+# %%
+# Plot the new and old first-stage filters.
 fig, ax = plt.subplots()
 freqz_fir(h1_new, ax=ax, style="magnitude")
+freqz_fir(h1, ax=ax, style="magnitude")
+ax.set_ylim((-100, 5))
+axins = ax.inset_axes(
+    [0.2, 0.6, 0.6, 0.3],
+)
+freqz_fir(h1_new, ax=axins, style="magnitude")
+freqz_fir(h1, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
-# Leading to an improved total response.
+# The new first-stage filter leads to an improved total response.
+upsampled_h1_new = insert_zeros(h1_new, 1)
+combined_new = np.convolve(upsampled_h1_new, h2)
 
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(np.convolve(upsampled_h1_new, h2), ax=ax, style="magnitude")
+freqz_fir(combined_new, ax=ax, style="magnitude")
+ax.set_ylim((-140, 5))
+axins = ax.inset_axes(
+    [0.1, 0.1, 0.6, 0.3],
+)
+freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
+freqz_fir(h2, ax=axins, style="magnitude")
+freqz_fir(combined_new, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.2 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
+
+# %%
+# It may now be possible to obtain a slightly better second-stage filter and so on.
+# However, as the combined filter is a non-convex problem, it may not converge to the global minimum.
