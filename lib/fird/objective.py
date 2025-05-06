@@ -205,11 +205,12 @@ class LinearObjective(Objective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
         r"""
-        Plot desired values in Matplotlib Axes.
+        Plot desired values and objective frequency ranges in Matplotlib Axes.
 
         Parameters
         ----------
@@ -223,17 +224,20 @@ class LinearObjective(Objective):
             Matplotlib line definition string for the desired values.
         plot_db : bool, default: False
             If True, plot :math:`20\log_{10}` of the desired values.
+        plot_desired : bool, default: True
+            Plot the value of the desired value.
         plot_range : bool, default: False
             Mark where the objective is active.
         **kwargs : dict
             Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
         """
-        ax.plot(
-            self._frequencies,
-            _plot_mag(self._desired_value_points, zero_phase, plot_db),
-            desired_line,
-            **kwargs,
-        )
+        if plot_desired:
+            ax.plot(
+                self._frequencies,
+                _plot_mag(self._desired_value_points, zero_phase, plot_db),
+                desired_line,
+                **kwargs,
+            )
 
 
 class PiecewiseLinearObjective(LinearObjective):
@@ -310,6 +314,7 @@ class PiecewiseLinearObjective(LinearObjective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
@@ -320,8 +325,9 @@ class PiecewiseLinearObjective(LinearObjective):
             strict=True,
         ):
             b = np.asarray(bounds) * frequency_scale
-            d = np.asarray(desired)
-            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
+            if plot_desired:
+                d = np.asarray(desired)
+                ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
             if plot_range:
                 ax.axvspan(*b, color="k", alpha=0.1)
 
@@ -387,6 +393,7 @@ class FunctionLinearObjective(LinearObjective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
@@ -394,17 +401,20 @@ class FunctionLinearObjective(LinearObjective):
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
-            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
-            des_tmp = np.empty(points)
-            for i, freq in enumerate(freqs_tmp):
-                val = self._function(freq)
-                if isinstance(val, tuple):
-                    ds, _ = val
-                    des_tmp[i] = ds
-                else:
-                    des_tmp[i] = val
-            f = freqs_tmp * frequency_scale
-            ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line, **kwargs)
+            if plot_desired:
+                freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
+                des_tmp = np.empty(points)
+                for i, freq in enumerate(freqs_tmp):
+                    val = self._function(freq)
+                    if isinstance(val, tuple):
+                        ds, _ = val
+                        des_tmp[i] = ds
+                    else:
+                        des_tmp[i] = val
+                f = freqs_tmp * frequency_scale
+                ax.plot(
+                    f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line, **kwargs
+                )
             if plot_range:
                 ax.axvspan(
                     lbound * frequency_scale,
