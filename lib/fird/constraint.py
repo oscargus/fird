@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pulp
 
-from fird.util import magnitude_response
+from fird.util import _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
     from fird.objective import LinearObjective, Objective
@@ -206,8 +206,9 @@ class LinearConstraint(Constraint):
         zero_phase: bool = False,
         desired_line: str = "g",
         deviation_line: str = "r",
+        plot_db: bool = False,
     ) -> None:
-        """
+        r"""
         Plot constraint in Matplotlib Axes.
 
         Parameters
@@ -223,26 +224,26 @@ class LinearConstraint(Constraint):
             Matplotlib line definition string for the desired values.
         deviation_line : str, default: 'r'
             Matplotlib line definition string for the deviation values.
+        plot_db : bool, optional
+            If True, plot :math:`20\log_{10}` of the constraint magnitudes.
         """
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points
-            if zero_phase
-            else np.abs(self._desired_value_points),
+            _plot_mag(self._desired_value_points, zero_phase, plot_db),
             desired_line,
         )
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points + self._deviation_points
-            if zero_phase
-            else np.abs(self._desired_value_points + self._deviation_points),
+            _plot_mag(
+                self._desired_value_points + self._deviation_points, zero_phase, plot_db
+            ),
             deviation_line,
         )
         ax.plot(
             self._frequencies * frequency_scale,
-            self._desired_value_points - self._deviation_points
-            if zero_phase
-            else np.abs(self._desired_value_points - self._deviation_points),
+            _plot_mag(
+                self._desired_value_points + self._deviation_points, zero_phase, plot_db
+            ),
             deviation_line,
         )
 
@@ -318,6 +319,7 @@ class PiecewiseLinearConstraint(LinearConstraint):
         zero_phase: bool = False,
         desired_line: str = "g",
         deviation_line: str = "r",
+        plot_db: bool = False,
     ) -> None:
         # doc-string inherited
         for bounds, desired, deviation in zip(
@@ -328,15 +330,15 @@ class PiecewiseLinearConstraint(LinearConstraint):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d if zero_phase else np.abs(d), desired_line)
+            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
             ax.plot(
                 b,
-                d + deviation if zero_phase else np.abs(d + deviation),
+                _plot_mag(d + deviation, zero_phase, plot_db),
                 deviation_line,
             )
             ax.plot(
                 b,
-                d - deviation if zero_phase else np.abs(d - deviation),
+                _plot_mag(d - deviation, zero_phase, plot_db),
                 deviation_line,
             )
 
@@ -402,6 +404,7 @@ class FunctionLinearConstraint(LinearConstraint):
         zero_phase: bool = False,
         desired_line: str = "g",
         deviation_line: str = "r",
+        plot_db: bool = False,
     ) -> None:
         # doc-string inherited
         for (lbound, ubound), points in zip(
@@ -420,15 +423,15 @@ class FunctionLinearConstraint(LinearConstraint):
                     des_tmp[i] = val
                     dev_tmp[i] = 1
             f = freqs_tmp * frequency_scale
-            ax.plot(f, des_tmp if zero_phase else np.abs(des_tmp), desired_line)
+            ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line)
             ax.plot(
                 f,
-                des_tmp + dev_tmp if zero_phase else np.abs(des_tmp + dev_tmp),
+                _plot_mag(des_tmp + dev_tmp, zero_phase, plot_db),
                 deviation_line,
             )
             ax.plot(
                 f,
-                des_tmp - dev_tmp if zero_phase else np.abs(des_tmp - dev_tmp),
+                _plot_mag(des_tmp - dev_tmp, zero_phase, plot_db),
                 deviation_line,
             )
 

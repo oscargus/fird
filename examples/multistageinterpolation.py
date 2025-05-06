@@ -47,7 +47,7 @@ fig.show()
 # %%
 # Design second-stage filter subject to an upsampled version of the first-stage filter.
 # From now on, the total objective and constraint is used.
-upsampled_h1 = expand(h1, 1)
+upsampled_h1 = expand(h1, 2)
 secondstage_designer = FIRDesigner(
     17, total_objective, total_constraint, cascade_filter=upsampled_h1
 )
@@ -66,6 +66,7 @@ axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
 freqz_fir(upsampled_h1, ax=axins, style="magnitude")
 freqz_fir(h2, ax=axins, style="magnitude")
 freqz_fir(combined, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, plot_db=True)
 axins.set_xlim(0, 0.2 * np.pi)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
@@ -103,7 +104,7 @@ fig.show()
 
 # %%
 # The new first-stage filter leads to an improved total response.
-upsampled_h1_new = expand(h1_new, 1)
+upsampled_h1_new = expand(h1_new, 2)
 combined_new = np.convolve(upsampled_h1_new, h2)
 
 fig, ax = plt.subplots()
@@ -117,6 +118,7 @@ axins = ax.inset_axes(
 freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
 freqz_fir(h2, ax=axins, style="magnitude")
 freqz_fir(combined_new, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, plot_db=True)
 axins.set_xlim(0, 0.2 * np.pi)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)

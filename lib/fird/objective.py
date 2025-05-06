@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pulp
 
-from fird.util import magnitude_response
+from fird.util import _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
     from fird.constraint import Constraint, LinearConstraint
@@ -204,9 +204,10 @@ class LinearObjective(Objective):
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str = "g",
+        plot_db: bool = False,
         **kwargs,
     ) -> None:
-        """
+        r"""
         Plot desired values in Matplotlib Axes.
 
         Parameters
@@ -219,6 +220,8 @@ class LinearObjective(Objective):
             If plotting the zero-phase magnitude response, i.e., the magnitude can take on negative values, set this to True.
         desired_line : str, default: 'g'
             Matplotlib line definition string for the desired values.
+        plot_db : bool, default: False
+            If True, plot :math:`20\log_{10}` of the desired values.
         **kwargs : dict
             Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
         """
@@ -229,7 +232,7 @@ class LinearObjective(Objective):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d if zero_phase else np.abs(d), desired_line, **kwargs)
+            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line, **kwargs)
 
 
 class PiecewiseLinearObjective(LinearObjective):
@@ -305,25 +308,10 @@ class PiecewiseLinearObjective(LinearObjective):
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str = "g",
+        plot_db: bool = False,
         **kwargs,
     ) -> None:
-        """
-        Plot desired values in Matplotlib Axes.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
-        frequency_scale : float, default: pi
-            Multiply the frequency values (normalized 0 to 1) when plotting.
-        zero_phase : bool, default: False
-            If plotting the zero-phase magnitude response, i.e., the magnitude
-            can take on negative values, set this to True.
-        desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
-        **kwargs : dict
-            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
-        """
+        # doc-string inherited
         for bounds, desired in zip(
             self._bound_pairs,
             self._desired_values_pairs,
@@ -331,7 +319,7 @@ class PiecewiseLinearObjective(LinearObjective):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, d if zero_phase else np.abs(d), desired_line)
+            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
 
 
 class FunctionLinearObjective(LinearObjective):
@@ -392,8 +380,9 @@ class FunctionLinearObjective(LinearObjective):
         self,
         ax,
         frequency_scale: float = np.pi,
-        zero_phase: bool = True,
+        zero_phase: bool = False,
         desired_line: str = "g",
+        plot_db: bool = False,
         **kwargs,
     ) -> None:
         # doc-string inherited
@@ -410,9 +399,7 @@ class FunctionLinearObjective(LinearObjective):
                 else:
                     des_tmp[i] = val
             f = freqs_tmp * frequency_scale
-            ax.plot(
-                f, des_tmp if zero_phase else np.abs(des_tmp), desired_line, **kwargs
-            )
+            ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line, **kwargs)
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):
