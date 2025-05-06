@@ -43,7 +43,7 @@ class FIRDesigner:
         period: int = 1,
     ):
         self._problem = pulp.LpProblem("fird")
-        self._odd_order = not bool(filter_order % 2)
+        self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
         self._coefficients = pulp.LpVariable.dict(

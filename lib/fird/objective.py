@@ -205,6 +205,7 @@ class LinearObjective(Objective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_range: bool = False,
         **kwargs,
     ) -> None:
         r"""
@@ -222,17 +223,17 @@ class LinearObjective(Objective):
             Matplotlib line definition string for the desired values.
         plot_db : bool, default: False
             If True, plot :math:`20\log_{10}` of the desired values.
+        plot_range : bool, default: False
+            Mark where the objective is active.
         **kwargs : dict
             Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
         """
-        for bounds, desired in zip(
-            self._bound_pairs,
-            self._desired_values_pairs,
-            strict=True,
-        ):
-            b = np.asarray(bounds) * frequency_scale
-            d = np.asarray(desired)
-            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line, **kwargs)
+        ax.plot(
+            self._frequencies,
+            _plot_mag(self._desired_value_points, zero_phase, plot_db),
+            desired_line,
+            **kwargs,
+        )
 
 
 class PiecewiseLinearObjective(LinearObjective):
@@ -309,6 +310,7 @@ class PiecewiseLinearObjective(LinearObjective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_range: bool = False,
         **kwargs,
     ) -> None:
         # doc-string inherited
@@ -320,6 +322,8 @@ class PiecewiseLinearObjective(LinearObjective):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
             ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
+            if plot_range:
+                ax.axvspan(*b, color="k", alpha=0.1)
 
 
 class FunctionLinearObjective(LinearObjective):
@@ -383,6 +387,7 @@ class FunctionLinearObjective(LinearObjective):
         zero_phase: bool = False,
         desired_line: str = "g",
         plot_db: bool = False,
+        plot_range: bool = False,
         **kwargs,
     ) -> None:
         # doc-string inherited
@@ -400,6 +405,13 @@ class FunctionLinearObjective(LinearObjective):
                     des_tmp[i] = val
             f = freqs_tmp * frequency_scale
             ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line, **kwargs)
+            if plot_range:
+                ax.axvspan(
+                    lbound * frequency_scale,
+                    ubound * frequency_scale,
+                    color="k",
+                    alpha=0.1,
+                )
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):

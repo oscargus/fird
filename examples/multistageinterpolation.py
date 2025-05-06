@@ -66,6 +66,7 @@ fig, ax = plt.subplots()
 freqz_fir(upsampled_h1, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
 freqz_fir(combined, ax=ax, style="magnitude")
+total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
 axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
 freqz_fir(upsampled_h1, ax=axins, style="magnitude")
@@ -98,9 +99,7 @@ fig, ax = plt.subplots()
 freqz_fir(h1_new, ax=ax, style="magnitude")
 freqz_fir(h1, ax=ax, style="magnitude")
 ax.set_ylim((-100, 5))
-axins = ax.inset_axes(
-    [0.2, 0.6, 0.6, 0.3],
-)
+axins = ax.inset_axes([0.2, 0.6, 0.6, 0.3])
 freqz_fir(h1_new, ax=axins, style="magnitude")
 freqz_fir(h1, ax=axins, style="magnitude")
 axins.set_xlim(0, 0.4 * math.pi)
@@ -111,7 +110,7 @@ ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
 
 # %%
-# The new first-stage filter leads to an improved total response.
+# The new first-stage filter does not lead to an improved total response.
 upsampled_h1_new = expand(h1_new, 2)
 combined_new = np.convolve(upsampled_h1_new, h2)
 
@@ -119,15 +118,46 @@ fig, ax = plt.subplots()
 freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
 freqz_fir(combined_new, ax=ax, style="magnitude")
+total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
-axins = ax.inset_axes(
-    [0.1, 0.1, 0.6, 0.3],
-)
+axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
 freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
 freqz_fir(h2, ax=axins, style="magnitude")
 freqz_fir(combined_new, ax=axins, style="magnitude")
 total_constraint.plot(ax=axins, plot_db=True)
 axins.set_xlim(0, 0.2 * np.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
+fig.show()
+
+# %%
+# Redesign second-stage filter subject to an upsampled version of the redesigned first-stage filter.
+secondstage_redesigner = FIRDesigner(
+    17, total_objective, total_constraint, cascade_filter=upsampled_h1_new
+)
+secondstage_redesigner.solve()
+h2_new = secondstage_redesigner.get_impulse_response()
+print(
+    f"Minimum stopband attenuation: {-20 * math.log10(secondstage_redesigner.objective_value)} dB"
+)
+
+# %%
+# Plot the different filters and the total response.
+combined = np.convolve(upsampled_h1_new, h2_new)
+fig, ax = plt.subplots()
+freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
+freqz_fir(h2_new, ax=ax, style="magnitude")
+freqz_fir(combined, ax=ax, style="magnitude")
+total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+ax.set_ylim((-140, 5))
+axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
+freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
+freqz_fir(h2_new, ax=axins, style="magnitude")
+freqz_fir(combined, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, plot_db=True)
+axins.set_xlim(0, 0.2 * math.pi)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)

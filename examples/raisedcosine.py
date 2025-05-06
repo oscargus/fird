@@ -14,7 +14,7 @@ from fird.designer import FIRDesigner
 from fird.objective import RaisedCosineLinearObjective
 
 o = RaisedCosineLinearObjective(0.3)
-d = FIRDesigner(23, o)
+d = FIRDesigner(22, o)
 d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()
@@ -27,7 +27,7 @@ fig.show()
 # Display the impulse response. As expected every other coefficient is close to zero and the middle coefficient is close to 0.5.
 print(h)
 fig, ax = plt.subplots()
-ax.stem(range(-11, 12), h)
+ax.stem(h)
 fig.show()
 
 # %%
@@ -36,7 +36,7 @@ fig.show()
 from fird.constraint import NyquistConstraint  # noqa: E402
 
 c = NyquistConstraint(2)
-d = FIRDesigner(23, o, c)
+d = FIRDesigner(22, o, c)
 d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()
@@ -58,7 +58,7 @@ fig.show()
 from fird.objective import RootRaisedCosineLinearObjective  # noqa: E402
 
 o = RootRaisedCosineLinearObjective(0.3)
-d = FIRDesigner(13, o)
+d = FIRDesigner(12, o)
 d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()

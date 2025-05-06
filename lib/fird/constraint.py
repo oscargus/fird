@@ -574,7 +574,6 @@ class NyquistConstraint(CoefficientBoundConstraint):
     Parameters
     ----------
     m : int
-
     """
 
     def __init__(self, m: int):

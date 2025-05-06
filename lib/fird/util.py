@@ -41,7 +41,6 @@ def magnitude_response(
     -------
     magnitude_response : ndarray
         The frequency response.
-
     """
     wexp = np.exp(-1j * frequencies * np.pi)
     magnitude_response = np.abs(
@@ -53,6 +52,9 @@ def magnitude_response(
 def _plot_mag(
     a: npt.NDArray[float], zero_phase: bool, plot_db: bool
 ) -> npt.NDArray[float]:
+    """
+    Adapt magnitude values for plotting based on the *zero_phase* and *plot_db* arguments.
+    """
     if plot_db:
         return -20 * np.log10(np.abs(a))
     if not zero_phase:
