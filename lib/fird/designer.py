@@ -112,3 +112,10 @@ class FIRDesigner:
             return np.hstack((np.flip(coeffs), coeffs))
         else:
             return np.hstack((np.flip(coeffs[1:]), coeffs))
+
+    @property
+    def objective_value(self) -> float:
+        """
+        The objective value of the optimized problem.
+        """
+        return self._problem.objective.value()

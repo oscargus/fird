@@ -6,6 +6,8 @@ Multi-stage interpolation
 Design a two-stage interpolation with a total interpolation factor of four.
 """
 
+import math
+
 import matplotlib.pyplot as plt
 import numpy as np
 from mplsignal import freqz_fir
@@ -17,12 +19,12 @@ from fird.util import expand
 
 # %%
 # Obtimize stopband attentation, while keeping passband ripple below 0.01
-total_objective = PiecewiseLinearObjective([0.3, 0.7, 0.8, 1], [0, 0, 0, 0], [1, 1])
+total_objective = PiecewiseLinearObjective([0.3, 0.7, 0.8, 1], [0, 0, 0, 0])
 total_constraint = PiecewiseLinearConstraint([0, 0.2], [1, 1], [0.01])
 
 # %%
 # Design first stage filter, keep passband ripple to half
-firststage_objective = PiecewiseLinearObjective([0.6, 1], [0, 0], [1])
+firststage_objective = PiecewiseLinearObjective([0.6, 1], [0, 0])
 firststage_constraint = PiecewiseLinearConstraint([0, 0.4], [1, 1], [0.01 / 2])
 firststage_designer = FIRDesigner(31, firststage_objective, firststage_constraint)
 firststage_designer.solve()
@@ -53,10 +55,13 @@ secondstage_designer = FIRDesigner(
 )
 secondstage_designer.solve()
 h2 = secondstage_designer.get_impulse_response()
-combined = np.convolve(upsampled_h1, h2)
+print(
+    f"Minimum stopband attenuation: {-20 * math.log10(secondstage_designer.objective_value)} dB"
+)
 
 # %%
 # Plot the different filters and the total response
+combined = np.convolve(upsampled_h1, h2)
 fig, ax = plt.subplots()
 freqz_fir(upsampled_h1, ax=ax, style="magnitude")
 freqz_fir(h2, ax=ax, style="magnitude")
@@ -67,7 +72,7 @@ freqz_fir(upsampled_h1, ax=axins, style="magnitude")
 freqz_fir(h2, ax=axins, style="magnitude")
 freqz_fir(combined, ax=axins, style="magnitude")
 total_constraint.plot(ax=axins, plot_db=True)
-axins.set_xlim(0, 0.2 * np.pi)
+axins.set_xlim(0, 0.2 * math.pi)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -83,6 +88,9 @@ firststage_redesigner = FIRDesigner(
 )
 firststage_redesigner.solve()
 h1_new = firststage_redesigner.get_impulse_response()
+print(
+    f"Minimum stopband attenuation: {-20 * math.log10(firststage_redesigner.objective_value)} dB"
+)
 
 # %%
 # Plot the new and old first-stage filters.
@@ -95,7 +103,7 @@ axins = ax.inset_axes(
 )
 freqz_fir(h1_new, ax=axins, style="magnitude")
 freqz_fir(h1, ax=axins, style="magnitude")
-axins.set_xlim(0, 0.4 * np.pi)
+axins.set_xlim(0, 0.4 * math.pi)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)

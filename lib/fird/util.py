@@ -54,7 +54,7 @@ def _plot_mag(
     a: npt.NDArray[float], zero_phase: bool, plot_db: bool
 ) -> npt.NDArray[float]:
     if plot_db:
-        return 20 * np.log10(np.abs(a))
+        return -20 * np.log10(np.abs(a))
     if not zero_phase:
         return np.abs(a)
     return a

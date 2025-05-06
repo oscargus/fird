@@ -14,7 +14,7 @@ from fird.objective import FunctionLinearObjective
 
 # %%
 # First, design a filter minimizing the approximation error when approximating cos in the range 0 to 0.3π.
-o = FunctionLinearObjective([0, 0.3], lambda f: (1 - math.sin(f * math.pi), 1))
+o = FunctionLinearObjective([0, 0.3], lambda f: (1 - math.sin(f * math.pi)))
 d = FIRDesigner(15, o)
 d.solve()
 fig, ax = plt.subplots()
@@ -25,11 +25,10 @@ fig.show()
 
 # %%
 # To avoid that the magnitude becomes large in the band that we do not care about,
-# add a constraint
+# add a constraint.
 
 from fird.constraint import PiecewiseLinearConstraint  # noqa: E402
 
-o = FunctionLinearObjective([0, 0.3], lambda f: (1 - math.sin(f * math.pi), 1))
 c = PiecewiseLinearConstraint([0.3, 1], [0, 0], [1])
 d = FIRDesigner(15, o, c)
 d.solve()

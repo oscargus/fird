@@ -11,7 +11,7 @@ from fird.objective import PiecewiseLinearObjective
 
 # %%
 # First, design a filter minimizing the approximation error using a filter order of 30.
-o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0], [1, 1])
+o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 d = FIRDesigner(30, o)
 d.solve()
 h30 = d.get_impulse_response()
