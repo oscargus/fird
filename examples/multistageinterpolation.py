@@ -13,7 +13,7 @@ from mplsignal import freqz_fir
 from fird.constraint import PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
-from fird.util import insert_zeros
+from fird.util import expand
 
 # %%
 # Obtimize stopband attentation, while keeping passband ripple below 0.01
@@ -47,7 +47,7 @@ fig.show()
 # %%
 # Design second-stage filter subject to an upsampled version of the first-stage filter.
 # From now on, the total objective and constraint is used.
-upsampled_h1 = insert_zeros(h1, 1)
+upsampled_h1 = expand(h1, 1)
 secondstage_designer = FIRDesigner(
     17, total_objective, total_constraint, cascade_filter=upsampled_h1
 )
@@ -103,7 +103,7 @@ fig.show()
 
 # %%
 # The new first-stage filter leads to an improved total response.
-upsampled_h1_new = insert_zeros(h1_new, 1)
+upsampled_h1_new = expand(h1_new, 1)
 combined_new = np.convolve(upsampled_h1_new, h2)
 
 fig, ax = plt.subplots()

@@ -2,12 +2,25 @@ import numpy as np
 import numpy.typing as npt
 
 
-def insert_zeros(a: npt.NDArray[float], number_of_zeros) -> npt.NDArray[float]:
+def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
+    """
+    Insert zeros/expand array.
+
+    Insert *m* - 1 zeros between every element of *a*.
+    Useful for upsampling impulse responses.
+
+    Parameters
+    ----------
+    a : 1D-array
+        The array to expand.
+    m : int
+        Expansion factor.
+    """
     # Create a new array with space for the original elements and the zeros
-    result = np.zeros(len(a) + number_of_zeros * len(a), dtype=a.dtype)
+    result = np.zeros(m * len(a), dtype=a.dtype)
 
     # Place the original elements at the correct positions
-    result[:: number_of_zeros + 1] = a
+    result[::m] = a
     return result
 
 
