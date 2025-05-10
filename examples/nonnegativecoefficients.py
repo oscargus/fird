@@ -1,6 +1,6 @@
 """
 =========================
-Non-negative coefficients
+Non-negative coefficients.
 =========================
 
 To illustrate how bounds can be put on coefficients,

@@ -1,6 +1,6 @@
 """
 ============================
-Simple lowpass filter design
+Simple lowpass filter design.
 ============================
 """
 

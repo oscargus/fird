@@ -91,7 +91,7 @@ class FIRDesigner:
         Optimize FIR filter using *solver*.
 
         Parameters
-        ==========
+        ----------
         solver : :class:`~pulp.LpSolver`, optional
             The solver to use. To see which solvers are available:
 

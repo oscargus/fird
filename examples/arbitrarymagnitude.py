@@ -1,6 +1,6 @@
 """
 =======================================
-FIR filter with magnitude from function
+FIR filter with magnitude from function.
 =======================================
 """
 

@@ -1,6 +1,6 @@
 """
 =========================
-Multi-stage interpolation
+Multi-stage interpolation.
 =========================
 
 Design a two-stage interpolation with a total interpolation factor of four.

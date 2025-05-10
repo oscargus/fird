@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 
 class Objective(ABC):
+    @abstractmethod
     def __init__(self): ...
 
     @abstractmethod
@@ -203,9 +204,8 @@ class LinearObjective(Objective):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
+        desired_line: str | None = "g",
         plot_db: bool = False,
-        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
@@ -220,18 +220,16 @@ class LinearObjective(Objective):
             Multiply the frequency values (normalized 0 to 1) when plotting.
         zero_phase : bool, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude can take on negative values, set this to True.
-        desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
+        desired_line : str or None, default: 'g'
+            Matplotlib line definition string for the desired values. Set to None to not plot desired line.
         plot_db : bool, default: False
             If True, plot :math:`20\log_{10}` of the desired values.
-        plot_desired : bool, default: True
-            Plot the value of the desired value.
         plot_range : bool, default: False
             Mark where the objective is active.
         **kwargs : dict
             Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
         """
-        if plot_desired:
+        if desired_line is not None:
             ax.plot(
                 self._frequencies,
                 _plot_mag(self._desired_value_points, zero_phase, plot_db),
@@ -274,8 +272,7 @@ class PiecewiseLinearObjective(LinearObjective):
                 raise ValueError(
                     f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
                 )
-            else:
-                self._points = points
+            self._points = points
 
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -312,9 +309,8 @@ class PiecewiseLinearObjective(LinearObjective):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
+        desired_line: str | None = "g",
         plot_db: bool = False,
-        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
@@ -325,7 +321,7 @@ class PiecewiseLinearObjective(LinearObjective):
             strict=True,
         ):
             b = np.asarray(bounds) * frequency_scale
-            if plot_desired:
+            if desired_line is not None:
                 d = np.asarray(desired)
                 ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
             if plot_range:
@@ -352,8 +348,7 @@ class FunctionLinearObjective(LinearObjective):
                 raise ValueError(
                     f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
                 )
-            else:
-                self._points = points
+            self._points = points
         self._function = function
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -391,9 +386,8 @@ class FunctionLinearObjective(LinearObjective):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
+        desired_line: str | None = "g",
         plot_db: bool = False,
-        plot_desired: bool = True,
         plot_range: bool = False,
         **kwargs,
     ) -> None:
@@ -401,7 +395,7 @@ class FunctionLinearObjective(LinearObjective):
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
-            if plot_desired:
+            if desired_line is not None:
                 freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
                 des_tmp = np.empty(points)
                 for i, freq in enumerate(freqs_tmp):

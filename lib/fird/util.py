@@ -43,10 +43,9 @@ def magnitude_response(
         The frequency response.
     """
     wexp = np.exp(-1j * frequencies * np.pi)
-    magnitude_response = np.abs(
+    return np.abs(
         np.polynomial.polynomial.polyval(wexp, impulse_response, tensor=False)
     )
-    return magnitude_response
 
 
 def _plot_mag(

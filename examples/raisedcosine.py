@@ -1,6 +1,6 @@
 """
 ===========================
-Raised cosine filter design
+Raised cosine filter design.
 ===========================
 
 Design a raised cosine filter with a rolloff of 0.3.

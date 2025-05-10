@@ -17,8 +17,8 @@ class Constraint(ABC):
     Abstract base class for FIR filter design constraint.
     """
 
-    def __init__(self):  # type: ignore
-        ...
+    @abstractmethod
+    def __init__(self): ...
 
     @abstractmethod
     def add_to_problem(
@@ -204,8 +204,8 @@ class LinearConstraint(Constraint):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
-        deviation_line: str = "r",
+        desired_line: str | None = "g",
+        deviation_line: str | None = "r",
         plot_db: bool = False,
     ) -> None:
         r"""
@@ -221,31 +221,37 @@ class LinearConstraint(Constraint):
             If plotting the zero-phase magnitude response, i.e., the magnitude
             can take on negative values, set this to True.
         desired_line : str, default: 'g'
-            Matplotlib line definition string for the desired values.
+            Matplotlib line definition string for the desired values. Set to None to not plot desired line.
         deviation_line : str, default: 'r'
-            Matplotlib line definition string for the deviation values.
+            Matplotlib line definition string for the deviation values. Set to None to not plot deviation line.
         plot_db : bool, optional
             If True, plot :math:`20\log_{10}` of the constraint magnitudes.
         """
-        ax.plot(
-            self._frequencies * frequency_scale,
-            _plot_mag(self._desired_value_points, zero_phase, plot_db),
-            desired_line,
-        )
-        ax.plot(
-            self._frequencies * frequency_scale,
-            _plot_mag(
-                self._desired_value_points + self._deviation_points, zero_phase, plot_db
-            ),
-            deviation_line,
-        )
-        ax.plot(
-            self._frequencies * frequency_scale,
-            _plot_mag(
-                self._desired_value_points + self._deviation_points, zero_phase, plot_db
-            ),
-            deviation_line,
-        )
+        if desired_line is not None:
+            ax.plot(
+                self._frequencies * frequency_scale,
+                _plot_mag(self._desired_value_points, zero_phase, plot_db),
+                desired_line,
+            )
+        if deviation_line is not None:
+            ax.plot(
+                self._frequencies * frequency_scale,
+                _plot_mag(
+                    self._desired_value_points + self._deviation_points,
+                    zero_phase,
+                    plot_db,
+                ),
+                deviation_line,
+            )
+            ax.plot(
+                self._frequencies * frequency_scale,
+                _plot_mag(
+                    self._desired_value_points + self._deviation_points,
+                    zero_phase,
+                    plot_db,
+                ),
+                deviation_line,
+            )
 
 
 class PiecewiseLinearConstraint(LinearConstraint):
@@ -279,8 +285,7 @@ class PiecewiseLinearConstraint(LinearConstraint):
                 raise ValueError(
                     f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
                 )
-            else:
-                self._points = points
+            self._points = points
 
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -317,8 +322,8 @@ class PiecewiseLinearConstraint(LinearConstraint):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
-        deviation_line: str = "r",
+        desired_line: str | None = "g",
+        deviation_line: str | None = "r",
         plot_db: bool = False,
     ) -> None:
         # doc-string inherited
@@ -330,17 +335,19 @@ class PiecewiseLinearConstraint(LinearConstraint):
         ):
             b = np.asarray(bounds) * frequency_scale
             d = np.asarray(desired)
-            ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
-            ax.plot(
-                b,
-                _plot_mag(d + deviation, zero_phase, plot_db),
-                deviation_line,
-            )
-            ax.plot(
-                b,
-                _plot_mag(d - deviation, zero_phase, plot_db),
-                deviation_line,
-            )
+            if desired_line is not None:
+                ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
+            if deviation_line is not None:
+                ax.plot(
+                    b,
+                    _plot_mag(d + deviation, zero_phase, plot_db),
+                    deviation_line,
+                )
+                ax.plot(
+                    b,
+                    _plot_mag(d - deviation, zero_phase, plot_db),
+                    deviation_line,
+                )
 
 
 class FunctionLinearConstraint(LinearConstraint):
@@ -363,8 +370,7 @@ class FunctionLinearConstraint(LinearConstraint):
                 raise ValueError(
                     f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
                 )
-            else:
-                self._points = points
+            self._points = points
         self._function = function
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -402,8 +408,8 @@ class FunctionLinearConstraint(LinearConstraint):
         ax,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
-        desired_line: str = "g",
-        deviation_line: str = "r",
+        desired_line: str | None = "g",
+        deviation_line: str | None = "r",
         plot_db: bool = False,
     ) -> None:
         # doc-string inherited
@@ -423,17 +429,19 @@ class FunctionLinearConstraint(LinearConstraint):
                     des_tmp[i] = val
                     dev_tmp[i] = 1
             f = freqs_tmp * frequency_scale
-            ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line)
-            ax.plot(
-                f,
-                _plot_mag(des_tmp + dev_tmp, zero_phase, plot_db),
-                deviation_line,
-            )
-            ax.plot(
-                f,
-                _plot_mag(des_tmp - dev_tmp, zero_phase, plot_db),
-                deviation_line,
-            )
+            if desired_line is not None:
+                ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line)
+            if deviation_line is not None:
+                ax.plot(
+                    f,
+                    _plot_mag(des_tmp + dev_tmp, zero_phase, plot_db),
+                    deviation_line,
+                )
+                ax.plot(
+                    f,
+                    _plot_mag(des_tmp - dev_tmp, zero_phase, plot_db),
+                    deviation_line,
+                )
 
 
 class CoefficientBoundConstraint(Constraint):
