@@ -7,7 +7,7 @@
 import shutil
 
 project = "fird"
-copyright = "2025, Oscar Gustafsson"
+copyright = "2025, Oscar Gustafsson"  # noqa: A001
 author = "Oscar Gustafsson"
 pygments_style = "sphinx"
 # -- General configuration ---------------------------------------------------

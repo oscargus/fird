@@ -67,60 +67,55 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = [
-  "A",
-  "B",
-  "C4",
-  "D",
-  "E",
-  "F",
-  "FURB",
-  "G",
-  "I",
-  "NPY",
-  "PERF",
-  "PIE",
-  "PL",
-  "PT",
-  "RET",
-  "RUF",
-  "SIM",
-  "SLOT",
-  "UP",
+    "A",
+    "ANN",
+    "B",
+    "C4",
+    "D",
+    "E",
+    "F",
+    "FURB",
+    "G",
+    "I",
+    "NPY",
+    "PERF",
+    "PIE",
+    "PT",
+    "PL",
+    "PTH",
+    "RET",
+    "RUF",
+    "SIM",
+    "SLOT",
+    "UP",
 ]
 ignore = [
-"A001",
-  "B006",
-  "B008",
-  "B021",
-  "D100",
-  "D101",
-  "D102",
-  "D103",
-  "D105",
-  "D107",
-  "D200",
-  "D203",
-  "D205",
-  "D212",
-  "D413",
-  "D418",
-  "E501", # Line too long
-  "E741",
-  "PLR0911",
-  "PLR0912",
-  "PLR0913",
-  "PLR0915",
-  "PLR2004",
-  "PLR5501",
-  "PLW2901", # Overwrite loop variable: would be good to activate
-  "RET505", # else after return: good for readability
-  "UP038",
+    "D100", # Missing doc-string in public module
+    "D101", # Missing doc-string in public class
+    "D102", # Missing doc-string in public method
+    "D107", # Missing doc-string in __init__
+    "D200", # Single line doc-string on single line
+    "D203", # One empty line before class docstring
+    "D212", # Start doc-string on first line
+    "D413", # End last section with empty line
+    "E501", # Too long lines, format handles what is possible
+    "PLR0912", # Too many branches
+    "PLR0913", # Too many arguments in function definition
+    "PLR0915", # Too many statements
+    "PLR2004", # Compare to constants
+    "PLR5501", # Use `elif` instead of `else` then `if`: good for readability
+    "RET505", # Else after return statement
+    "SIM117", # Use single with-statement
 ]
 fixable = ["ALL"]
 unfixable = []
 
 # Allow unused variables when underscore-prefixed.
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[tool.ruff.lint.per-file-ignores]
+"lib/test/*" = ["D"]
+"examples/*" = ["D"]
 
 [tool.ruff.format]
 # Like Black, use double quotes for strings.

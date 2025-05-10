@@ -41,7 +41,7 @@ class FIRDesigner:
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         self._problem = pulp.LpProblem("fird")
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
@@ -86,7 +86,7 @@ class FIRDesigner:
                         period=period,
                     )
 
-    def solve(self, solver: pulp.LpSolver | None = None):
+    def solve(self, solver: pulp.LpSolver | None = None) -> None:
         """
         Optimize FIR filter using *solver*.
 

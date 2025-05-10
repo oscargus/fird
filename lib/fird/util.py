@@ -26,7 +26,7 @@ def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
 
 def magnitude_response(
     impulse_response: npt.NDArray[float], frequencies: npt.NDArray[float]
-):
+) -> npt.NDArray[float]:
     """
     Determine magnitude response from impulse response.
 

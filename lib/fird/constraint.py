@@ -9,6 +9,8 @@ import pulp
 from fird.util import _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from fird.objective import LinearObjective, Objective
 
 
@@ -18,7 +20,7 @@ class Constraint(ABC):
     """
 
     @abstractmethod
-    def __init__(self): ...
+    def __init__(self) -> None: ...
 
     @abstractmethod
     def add_to_problem(
@@ -31,7 +33,7 @@ class Constraint(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         """
         Add constraint to an FIR filter optimization problem.
 
@@ -113,7 +115,7 @@ class LinearConstraint(Constraint):
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
-    ):
+    ) -> None:
         self._frequencies = np.asarray(frequencies)
         self._desired_value_points = np.asarray(desired_values)
         self._deviation_points = np.asarray(deviations)
@@ -128,7 +130,7 @@ class LinearConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = True,
-    ):
+    ) -> None:
         # doc-string inherited
         if odd_order:
             if cascade_filter is not None:
@@ -201,7 +203,7 @@ class LinearConstraint(Constraint):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -261,7 +263,7 @@ class PiecewiseLinearConstraint(LinearConstraint):
         desired_values: Sequence[float],
         deviations: Sequence[float],
         points: Sequence[int] | int | None = None,
-    ):
+    ) -> None:
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -297,7 +299,9 @@ class PiecewiseLinearConstraint(LinearConstraint):
         ]
         super().__init__(*self._generate_values())
 
-    def _generate_values(self):
+    def _generate_values(
+        self,
+    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
         freqs = np.empty(0)
         des = np.empty(0)
         dev = np.empty(0)
@@ -319,7 +323,7 @@ class PiecewiseLinearConstraint(LinearConstraint):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -356,7 +360,7 @@ class FunctionLinearConstraint(LinearConstraint):
         bounds: Sequence[float],
         function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
-    ):
+    ) -> None:
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -378,7 +382,9 @@ class FunctionLinearConstraint(LinearConstraint):
         ]
         super().__init__(*self._generate_values())
 
-    def _generate_values(self):
+    def _generate_values(
+        self,
+    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
         freqs = np.empty(0)
         des = np.empty(0)
         dev = np.empty(0)
@@ -405,7 +411,7 @@ class FunctionLinearConstraint(LinearConstraint):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -464,7 +470,7 @@ class CoefficientBoundConstraint(Constraint):
         self,
         upper: npt.ArrayLike | int | float | None = None,
         lower: npt.ArrayLike | int | float | None = None,
-    ):
+    ) -> None:
         self._upper = upper
         self._lower = lower
 
@@ -478,11 +484,11 @@ class CoefficientBoundConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         # doc-string inherited
-        if isinstance(self._upper, (float, int)):
+        if isinstance(self._upper, float | int):
             self._upper = np.asarray([self._upper] * len(coefficients))
-        if isinstance(self._lower, (float, int)):
+        if isinstance(self._lower, float | int):
             self._lower = np.asarray([self._lower] * len(coefficients))
         if fractional_bits is None:
             if self._lower is not None:
@@ -515,7 +521,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         max_nonzero_coefficients: int,
         upper: npt.ArrayLike | None = None,
         lower: npt.ArrayLike | None = None,
-    ):
+    ) -> None:
         self._upper = upper
         self._lower = lower
         self._max_nonzero = max_nonzero_coefficients
@@ -530,7 +536,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
                 coefficients, self._upper, self._lower, strict=True
@@ -545,7 +551,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
 
 class L1CoefficientsConstraint(Constraint):
-    def __init__(self, l1bound: float):
+    def __init__(self, l1bound: float) -> None:
         self._l1bound = l1bound
 
     def add_to_problem(
@@ -558,7 +564,7 @@ class L1CoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         if fractional_bits is None:
             for coefficient, upper, lower in zip(
                 coefficients, self._upper, self._lower, strict=True
@@ -584,7 +590,7 @@ class NyquistConstraint(CoefficientBoundConstraint):
     m : int
     """
 
-    def __init__(self, m: int):
+    def __init__(self, m: int) -> None:
         self._m = m
 
     def add_to_problem(
@@ -597,7 +603,7 @@ class NyquistConstraint(CoefficientBoundConstraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:
                 problem += var == 0

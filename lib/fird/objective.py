@@ -9,12 +9,14 @@ import pulp
 from fird.util import _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from fird.constraint import Constraint, LinearConstraint
 
 
 class Objective(ABC):
     @abstractmethod
-    def __init__(self): ...
+    def __init__(self) -> None: ...
 
     @abstractmethod
     def add_to_problem(
@@ -27,7 +29,7 @@ class Objective(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         """
         Add constraint to an FIR filter optimization problem.
 
@@ -112,7 +114,7 @@ class LinearObjective(Objective):
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike,
         weights: npt.ArrayLike,
-    ):
+    ) -> None:
         self._frequencies = np.asarray(frequencies)
         self._desired_value_points = np.asarray(desired_values)
         self._weight_points = np.asarray(weights)
@@ -127,7 +129,7 @@ class LinearObjective(Objective):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
-    ):
+    ) -> None:
         delta = pulp.LpVariable("delta", lowBound=0)
         problem += delta
         if odd_order:
@@ -201,13 +203,13 @@ class LinearObjective(Objective):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
         plot_db: bool = False,
         plot_range: bool = False,
-        **kwargs,
+        **kwargs,  # noqa: ANN003
     ) -> None:
         r"""
         Plot desired values and objective frequency ranges in Matplotlib Axes.
@@ -245,7 +247,7 @@ class PiecewiseLinearObjective(LinearObjective):
         desired_values: Sequence[float],
         weights: Sequence[float] | None = None,
         points: Sequence[int] | int | None = None,
-    ):
+    ) -> None:
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -284,7 +286,9 @@ class PiecewiseLinearObjective(LinearObjective):
         ]
         super().__init__(*self._generate_values())
 
-    def _generate_values(self):
+    def _generate_values(
+        self,
+    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
         freqs = np.empty(0)
         des = np.empty(0)
         wts = np.empty(0)
@@ -306,13 +310,13 @@ class PiecewiseLinearObjective(LinearObjective):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
         plot_db: bool = False,
         plot_range: bool = False,
-        **kwargs,
+        **kwargs,  # noqa: ANN003
     ) -> None:
         # doc-string inherited
         for bounds, desired in zip(
@@ -334,7 +338,7 @@ class FunctionLinearObjective(LinearObjective):
         bounds: Sequence[float],
         function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
-    ):
+    ) -> None:
         if len(bounds) % 2:
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
@@ -356,7 +360,9 @@ class FunctionLinearObjective(LinearObjective):
         ]
         super().__init__(*self._generate_values())
 
-    def _generate_values(self):
+    def _generate_values(
+        self,
+    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
         freqs = np.empty(0)
         des = np.empty(0)
         wts = np.empty(0)
@@ -383,13 +389,13 @@ class FunctionLinearObjective(LinearObjective):
 
     def plot(
         self,
-        ax,
+        ax: "Axes",
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
         plot_db: bool = False,
         plot_range: bool = False,
-        **kwargs,
+        **kwargs,  # noqa: ANN003
     ) -> None:
         # doc-string inherited
         for (lbound, ubound), points in zip(
@@ -419,7 +425,7 @@ class FunctionLinearObjective(LinearObjective):
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):
-    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000):
+    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
         self._rolloff = rolloff
         self._sps = sps
         self._points = points
@@ -444,7 +450,7 @@ class RaisedCosineLinearObjective(FunctionLinearObjective):
 
 
 class RootRaisedCosineLinearObjective(FunctionLinearObjective):
-    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000):
+    def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
         self._rolloff = rolloff
         self._sps = sps
         self._points = points
