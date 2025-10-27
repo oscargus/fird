@@ -49,7 +49,11 @@ pages:
   image: python:latest
   stage: deploy
   script:
-    - pip install ".[docs]"
+    - apt-get install --yes glpk-utils coinor-cbc coinor-clp # python3-highspy highs
+    - pip install pyscipopt
+    - pip install ".[docs,benchmark]"
+    - python benchmarks/run_benchmarks.py
+    - cp benchmark_solvers.png docs/static/
     - sphinx-build -b html docs public
   artifacts:
     paths:

@@ -95,4 +95,5 @@ Overview
 
     api/index
     examples/index
+    benchmarks
     licenses

@@ -40,6 +40,7 @@ docs = [
     "sphinx-gallery",
     "mplsignal",
 ]
+benchmark = ["pyscipopt", "cylp", "highspy"]
 
 [build-system]
 requires = ["setuptools >= 77.0.3", "setuptools_scm>=8.1"]
