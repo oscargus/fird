@@ -36,13 +36,13 @@ class Objective(ABC):
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         """
-        Add constraint to an FIR filter optimization problem.
+        Add objective to an FIR filter optimization problem.
 
         Parameters
         ----------
         problem : :class:`~pulp.LpProblem`
-            Problem instance to add constraint to.
-        coefficients : dict[int, pulp.LpVariable]
+            Problem instance to add objective to.
+        coefficients : dict of int, :class:`~pulp.LpVariable`
             Coefficient variables.
         odd_order : bool, default: True
             If the filter order is odd or even.
@@ -55,23 +55,21 @@ class Objective(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
-        Linf_coefficients : dict[int, pulp.LpVariable], optional
+        Linf_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Binary variables saying if a coefficient is non-zero or not.
-        L1_coefficients : dict[int, pulp.LpVariable], optional
+        L1_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Variables with absolute value of the coefficients.
         """
         ...
 
-    def to_constraint(self, min_error: float) -> "Constraint":
+    def to_constraint(self, bound: float) -> "Constraint":
         """
         Convert objective to the corresponding constraint.
 
-        A weight of 1 corresponds to *min_error*.
-
         Parameters
         ----------
-        min_error : float
-            The approximation error that the constraint should have for a weight of 1.
+        bound : float
+            The bound that the constraint should have. See specific objective documentation for details.
 
         Returns
         -------
@@ -82,7 +80,7 @@ class Objective(ABC):
         TypeError
             Not all objectives can be converted to constraints.
         """
-        raise TypeError(f"Cannot convert {self.__name__} to Constraint")
+        raise TypeError(f"Cannot convert {type(self).__name__} to Constraint")
 
 
 class LinearObjective(Objective):
@@ -205,13 +203,32 @@ class LinearObjective(Objective):
                     problem += weight * (Hr - desired) <= delta
                     problem += weight * (desired - Hr) <= delta
 
-    def to_constraint(self, min_error: float) -> "LinearConstraint":
+    def to_constraint(self, bound: float) -> "LinearConstraint":
+        """
+        Convert objective to the corresponding constraint.
+
+        Parameters
+        ----------
+        bound : float
+            The bound that the constraint should have.
+            This is the maximum allowed weighted approximation error,
+            where *bound* corresponds to error obtained with weight 1.
+
+        Returns
+        -------
+        Constraint
+
+        Raises
+        ------
+        TypeError
+            Not all objectives can be converted to constraints.
+        """
         from fird.constraint import LinearConstraint
 
         return LinearConstraint(
             self._frequencies,
             self._desired_value_points,
-            self._weight_points * min_error,
+            self._weight_points * bound,
         )
 
     def plot(
@@ -514,10 +531,29 @@ class MaxNonzeroCoefficientsObjective(Objective):
             )
         problem += pulp.lpSum(Linf_coefficients.values())
 
-    def to_constraint(self, max_nonzero: int) -> "Constraint":
+    def to_constraint(self, bound: int) -> "Constraint":
+        """
+        Convert objective to the corresponding constraint.
+
+        Parameters
+        ----------
+        bound : int
+            The bound that the constraint should have.
+            The number of non-zero coefficients allowed in the filter design,
+            taking symmetry into consideration.
+
+        Returns
+        -------
+        Constraint
+
+        Raises
+        ------
+        TypeError
+            Not all objectives can be converted to constraints.
+        """
         from fird.constraint import MaxNonzeroCoefficientsConstraint
 
-        return MaxNonzeroCoefficientsConstraint(max_nonzero)
+        return MaxNonzeroCoefficientsConstraint(bound)
 
 
 class L1CoefficientsObjective(Objective):
@@ -531,7 +567,7 @@ class L1CoefficientsObjective(Objective):
         problem: pulp.LpProblem,
         coefficients: dict[int, pulp.LpVariable],
         *,
-        _odd_order: bool = True,
+        odd_order: bool = True,
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,

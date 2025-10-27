@@ -46,7 +46,7 @@ class Constraint(ABC):
         ----------
         problem : :class:`~pulp.LpProblem`
             Problem instance to add constraint to.
-        coefficients : dict[int, pulp.LpVariable]
+        coefficients : dict of int, :class:`~pulp.LpVariable`
             Coefficient variables.
         odd_order : bool, default: True
             If the filter order is odd or even.
@@ -59,9 +59,9 @@ class Constraint(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
-        Linf_coefficients : dict[int, pulp.LpVariable], optional
+        Linf_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Binary variables saying if a coefficient is non-zero or not.
-        L1_coefficients : dict[int, pulp.LpVariable], optional
+        L1_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Variables with absolute value of the coefficients.
         """
 
@@ -80,7 +80,7 @@ class Constraint(ABC):
         TypeError
            Not all constraints can be converted to objectives.
         """
-        raise TypeError(f"Cannot convert {self.__name__} to Objective")
+        raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
 
 
 class LinearConstraint(Constraint):
@@ -621,7 +621,7 @@ class L1CoefficientsConstraint(Constraint):
         problem: pulp.LpProblem,
         coefficients: dict[int, pulp.LpVariable],
         *,
-        _odd_order: bool = True,
+        odd_order: bool = True,
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,

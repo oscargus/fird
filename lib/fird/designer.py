@@ -16,11 +16,11 @@ class FIRDesigner:
     ----------
     filter_order : int
         Order of the filter to be designed.
-    objective : Objective
+    objective : :class:`Objective`
         The objective function to optimize for.
-    constraints : Constraint | Sequence[Constraint] | None, optional
+    constraints : :class:`Constraint` or sequence of :class:`Objective`, optional
         The constraints to consider during optimization.
-    fractional_bits : int | None, optional
+    fractional_bits : int, optional
         Number of fractional bits for fixed-point coefficients.
         If not provided, continuous (floating-point) coefficients are used.
     even_symmetry : bool, default: True

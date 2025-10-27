@@ -14,7 +14,11 @@ from mplsignal import freqz_fir
 
 from fird.constraint import MaxNonzeroCoefficientsConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
-from fird.objective import MaxNonzeroCoefficientsObjective, PiecewiseLinearObjective
+from fird.objective import (
+    L1CoefficientsObjective,
+    MaxNonzeroCoefficientsObjective,
+    PiecewiseLinearObjective,
+)
 
 # %%
 #
@@ -45,7 +49,8 @@ ax.set_ylim(-60, 5)
 fig.suptitle("Sparse filter with at most $-40$ dB approximation error.")
 fig.show()
 
-# %% The impulse responses of the designed filters can be examined to see the sparsity.
+# %%
+# The impulse responses of the designed filters can be examined to see the sparsity.
 print("Non-zero filter taps in h31_10:", np.count_nonzero(h31_10))
 print("Non-zero filter taps in h31_sparse:", np.count_nonzero(h31_sparse))
 
@@ -67,3 +72,18 @@ h31_10_conv = d.get_impulse_response()
 # %%
 # The results asshould be the the same.
 np.testing.assert_allclose(h31_10, h31_10_conv)
+
+# %%
+# Finally, it is also possible to approximate a sparse design by minimizing the L1-norm of the coefficients.
+# This will avoid the potentially costly integer programming.
+o = L1CoefficientsObjective()
+d = FIRDesigner(31, o, c)
+d.solve()
+h31_l1 = d.get_impulse_response()
+fig, ax = plt.subplots(2, 1, layout="constrained")
+freqz_fir(h31_l1, ax=ax[0], style="magnitude")
+ax[0].set_ylim(-60, 5)
+ax[1].stem(h31_l1)
+fig.suptitle("L1-norm minimized filter with at most $-40$ dB approximation error.")
+fig.show()
+print("Non-zero filter taps in h31_l1:", np.count_nonzero(h31_l1))
