@@ -574,17 +574,13 @@ class CoefficientBoundConstraint(Constraint):
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
-    __slots__ = ("_lower", "_max_nonzero", "_upper")
+    __slots__ = ("_max_nonzero",)
     _need_Linf = True
 
     def __init__(
         self,
         max_nonzero_coefficients: int,
-        upper: npt.ArrayLike | None = None,
-        lower: npt.ArrayLike | None = None,
     ) -> None:
-        self._upper = upper
-        self._lower = lower
         self._max_nonzero = max_nonzero_coefficients
 
     def add_to_problem(
@@ -604,7 +600,12 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
             raise ValueError(
                 "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
             )
-        problem += (pulp.lpSum(Linf_coefficients.values()) <= self._max_nonzero,)
+        problem += pulp.lpSum(Linf_coefficients.values()) <= self._max_nonzero
+
+    def to_objective(self) -> "Objective":
+        from fird.objective import MaxNonzeroCoefficientsObjective
+
+        return MaxNonzeroCoefficientsObjective()
 
 
 class L1CoefficientsConstraint(Constraint):
@@ -632,7 +633,12 @@ class L1CoefficientsConstraint(Constraint):
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
-        problem += (pulp.lpSum(L1_coefficients.values()) <= self._l1bound,)
+        problem += pulp.lpSum(L1_coefficients.values()) <= self._l1bound
+
+    def to_objective(self) -> "Objective":
+        from fird.objective import L1CoefficientsObjective
+
+        return L1CoefficientsObjective()
 
 
 class NyquistConstraint(CoefficientBoundConstraint):

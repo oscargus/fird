@@ -78,6 +78,7 @@ class FIRDesigner:
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
+        self._bigM = bigM
 
         # Create variables
         self._coefficients = pulp.LpVariable.dict(

@@ -485,3 +485,62 @@ class RootRaisedCosineLinearObjective(FunctionLinearObjective):
             return (np.sqrt(val), 1)
         else:
             return (0, 1)
+
+
+class MaxNonzeroCoefficientsObjective(Objective):
+    _need_Linf = True
+
+    def __init__(
+        self,
+    ) -> None:
+        pass
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+    ) -> None:
+        if Linf_coefficients is None:
+            raise ValueError(
+                "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
+            )
+        problem += pulp.lpSum(Linf_coefficients.values())
+
+    def to_constraint(self, max_nonzero: int) -> "Constraint":
+        from fird.constraint import MaxNonzeroCoefficientsConstraint
+
+        return MaxNonzeroCoefficientsConstraint(max_nonzero)
+
+
+class L1CoefficientsObjective(Objective):
+    _need_L1 = True
+
+    def __init__(self) -> None:
+        pass
+
+    def add_to_problem(
+        self,
+        problem: pulp.LpProblem,
+        coefficients: dict[int, pulp.LpVariable],
+        *,
+        _odd_order: bool = True,
+        fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+    ) -> None:
+        if L1_coefficients is None:
+            raise ValueError(
+                "L1_coefficients must be provided for L1CoefficientsConstraint"
+            )
+        problem += pulp.lpSum(L1_coefficients.values())
