@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 
 
 class Objective(ABC):
+    _need_L1: bool = False
+    _need_Linf: bool = False
+
     @abstractmethod
     def __init__(self) -> None: ...
 
@@ -29,6 +32,8 @@ class Objective(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         """
         Add constraint to an FIR filter optimization problem.
@@ -50,6 +55,10 @@ class Objective(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
+        Linf_coefficients : dict[int, pulp.LpVariable], optional
+            Binary variables saying if a coefficient is non-zero or not.
+        L1_coefficients : dict[int, pulp.LpVariable], optional
+            Variables with absolute value of the coefficients.
         """
         ...
 
@@ -109,6 +118,8 @@ class LinearObjective(Objective):
     FunctionLinearObjective
     """
 
+    __slots__ = ("_desired_value_points", "_frequencies", "_weight_points")
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -129,6 +140,8 @@ class LinearObjective(Objective):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         delta = pulp.LpVariable("delta", lowBound=0)
         problem += delta

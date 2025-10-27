@@ -29,7 +29,26 @@ class FIRDesigner:
         The optional filter in cascade with the designed.
     period : int, default: 1
         The period of the designed filter in relation to the specification.
+    bigM : float, default: 100
+        The big-M value to use for Linf constraints.
+        An estimate of the maximum absolute coefficient value expected.
+        Smaller values gives tighter constraints and faster solving times,
+        but may lead to worse approximations if set too small.
     """
+
+    __slots__ = (
+        "_L1_coefficients",
+        "_Linf_coefficients",
+        "_bigM",
+        "_cascade_filter",
+        "_coefficients",
+        "_even_symmetry",
+        "_fractional_bits",
+        "_objective",
+        "_odd_order",
+        "_period",
+        "_problem",
+    )
 
     def __init__(
         self,
@@ -41,11 +60,26 @@ class FIRDesigner:
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        bigM: float = 100,
     ) -> None:
+        # Determine if L1 or Linf variables are needed
+        need_L1 = objective._need_L1
+        need_Linf = objective._need_Linf
+        if constraints is not None:
+            if isinstance(constraints, Constraint):
+                need_L1 |= constraints._need_L1
+                need_Linf |= constraints._need_Linf
+            else:
+                for constraint in constraints:
+                    need_L1 |= constraint._need_L1
+                    need_Linf |= constraint._need_Linf
+
         self._problem = pulp.LpProblem("fird")
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
+
+        # Create variables
         self._coefficients = pulp.LpVariable.dict(
             "FilterTap",
             range((filter_order + 1) // 2),
@@ -54,6 +88,25 @@ class FIRDesigner:
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
         self._period = period
+        self._L1_coefficients = (
+            pulp.LpVariable.dict(
+                "FilterTapAbs",
+                range((filter_order + 1) // 2),
+                lowBound=0,
+                cat="Continuous" if fractional_bits is None else "Integer",
+            )
+            if need_L1
+            else None
+        )
+        self._Linf_coefficients = (
+            pulp.LpVariable.dict(
+                "FilterTapNZ",
+                range((filter_order + 1) // 2),
+                cat="Binary",
+            )
+            if need_Linf
+            else None
+        )
         objective.add_to_problem(
             self._problem,
             self._coefficients,
@@ -62,6 +115,8 @@ class FIRDesigner:
             even_symmetry=even_symmetry,
             cascade_filter=cascade_filter,
             period=period,
+            L1_coefficients=self._L1_coefficients,
+            Linf_coefficients=self._Linf_coefficients,
         )
         if constraints is not None:
             if isinstance(constraints, Constraint):
@@ -73,6 +128,8 @@ class FIRDesigner:
                     even_symmetry=even_symmetry,
                     cascade_filter=cascade_filter,
                     period=period,
+                    L1_coefficients=self._L1_coefficients,
+                    Linf_coefficients=self._Linf_coefficients,
                 )
             else:
                 for constraint in constraints:
@@ -84,6 +141,38 @@ class FIRDesigner:
                         even_symmetry=even_symmetry,
                         cascade_filter=cascade_filter,
                         period=period,
+                        L1_coefficients=self._L1_coefficients,
+                        Linf_coefficients=self._Linf_coefficients,
+                    )
+        if need_L1:
+            for i in range((filter_order + 1) // 2):
+                self._problem += (
+                    self._L1_coefficients[i] >= self._coefficients[i],
+                    f"L1_pos_{i}",
+                )
+                self._problem += (
+                    self._L1_coefficients[i] >= -self._coefficients[i],
+                    f"L1_neg_{i}",
+                )
+        if need_Linf:
+            frac_scale = 2**fractional_bits if fractional_bits is not None else 1
+            for i in range((filter_order + 1) // 2):
+                if need_L1:
+                    self._problem += (
+                        self._L1_coefficients[i]
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
+                        f"Linf_pos_{i}",
+                    )
+                else:
+                    self._problem += (
+                        self._coefficients[i]
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
+                        f"Linf_pos_{i}",
+                    )
+                    self._problem += (
+                        -self._coefficients[i]
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
+                        f"Linf_neg_{i}",
                     )
 
     def solve(self, solver: pulp.LpSolver | None = None) -> None:
@@ -107,11 +196,14 @@ class FIRDesigner:
         """
         Return the impulse response of the optimized FIR filter.
         """
+        frac_scale = (
+            2**self._fractional_bits if self._fractional_bits is not None else 1
+        )
         coeffs = np.asarray([pulp.value(c) for c in self._coefficients.values()])
         if self._odd_order:
-            return np.hstack((np.flip(coeffs), coeffs))
+            return np.hstack((np.flip(coeffs), coeffs)) / frac_scale
         else:
-            return np.hstack((np.flip(coeffs[1:]), coeffs))
+            return np.hstack((np.flip(coeffs[1:]), coeffs)) / frac_scale
 
     @property
     def objective_value(self) -> float:

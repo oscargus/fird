@@ -19,6 +19,9 @@ class Constraint(ABC):
     Abstract base class for FIR filter design constraint.
     """
 
+    _need_Linf: bool = False
+    _need_L1: bool = False
+
     @abstractmethod
     def __init__(self) -> None: ...
 
@@ -33,6 +36,8 @@ class Constraint(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         """
         Add constraint to an FIR filter optimization problem.
@@ -54,8 +59,11 @@ class Constraint(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
+        Linf_coefficients : dict[int, pulp.LpVariable], optional
+            Binary variables saying if a coefficient is non-zero or not.
+        L1_coefficients : dict[int, pulp.LpVariable], optional
+            Variables with absolute value of the coefficients.
         """
-        ...
 
     def to_objective(
         self,
@@ -110,6 +118,8 @@ class LinearConstraint(Constraint):
     FunctionLinearConstraint
     """
 
+    __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -130,6 +140,8 @@ class LinearConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = True,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         # doc-string inherited
         if odd_order:
@@ -257,6 +269,8 @@ class LinearConstraint(Constraint):
 
 
 class PiecewiseLinearConstraint(LinearConstraint):
+    __slots__ = ("_bound_pairs", "_desired_values_pairs", "_deviations", "_points")
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -355,6 +369,8 @@ class PiecewiseLinearConstraint(LinearConstraint):
 
 
 class FunctionLinearConstraint(LinearConstraint):
+    __slots__ = ("_bound_pairs", "_function", "_points")
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -466,6 +482,8 @@ class CoefficientBoundConstraint(Constraint):
         Lower bound for coefficient values.
     """
 
+    __slots__ = ("_lower", "_upper")
+
     def __init__(
         self,
         upper: npt.ArrayLike | int | float | None = None,
@@ -484,6 +502,8 @@ class CoefficientBoundConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         # doc-string inherited
         if isinstance(self._upper, float | int):
@@ -512,10 +532,51 @@ class CoefficientBoundConstraint(Constraint):
             if self._upper is not None:
                 for coefficient, upper in zip(coefficients, self._upper, strict=True):
                     if np.isfinite(upper):
-                        problem += coefficient <= np.floor(upper)
+                        problem += coefficient <= np.floor(upper * frac_scale)
+        # Add tighter bounds to Linf coefficients if present
+        if Linf_coefficients is not None:
+            if self._lower is not None:
+                for coefficient, Linf_cofficient, lower in zip(
+                    coefficients.values(),
+                    Linf_coefficients.values(),
+                    self._lower,
+                    strict=True,
+                ):
+                    if np.isfinite(lower):
+                        if lower > 0:
+                            problem += Linf_cofficient == 1
+                        else:
+                            if fractional_bits is None:
+                                problem += -coefficient <= lower * Linf_cofficient
+                            else:
+                                problem += (
+                                    -coefficient
+                                    <= np.ceil(lower * frac_scale) * Linf_cofficient
+                                )
+            if self._upper is not None:
+                for coefficient, Linf_cofficient, upper in zip(
+                    coefficients.values(),
+                    Linf_coefficients.values(),
+                    self._upper,
+                    strict=True,
+                ):
+                    if np.isfinite(upper):
+                        if upper < 0:
+                            problem += Linf_cofficient == 1
+                        else:
+                            if fractional_bits is None:
+                                problem += (coefficient <= upper * Linf_cofficient,)
+                            else:
+                                problem += (
+                                    coefficient
+                                    <= np.floor(upper * frac_scale) * Linf_cofficient
+                                )
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
+    __slots__ = ("_lower", "_max_nonzero", "_upper")
+    _need_Linf = True
+
     def __init__(
         self,
         max_nonzero_coefficients: int,
@@ -536,21 +597,21 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
-        if fractional_bits is None:
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += lower <= coefficient <= upper
-        else:
-            frac_scale = 2**fractional_bits
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+        if Linf_coefficients is None:
+            raise ValueError(
+                "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
+            )
+        problem += (pulp.lpSum(Linf_coefficients.values()) <= self._max_nonzero,)
 
 
 class L1CoefficientsConstraint(Constraint):
+    __slots__ = ("_l1bound",)
+
+    _need_L1 = True
+
     def __init__(self, l1bound: float) -> None:
         self._l1bound = l1bound
 
@@ -564,18 +625,14 @@ class L1CoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
-        if fractional_bits is None:
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += lower <= coefficient <= upper
-        else:
-            frac_scale = 2**fractional_bits
-            for coefficient, upper, lower in zip(
-                coefficients, self._upper, self._lower, strict=True
-            ):
-                problem += np.ceil(lower * frac_scale) <= coefficient <= np.floor(upper)
+        if L1_coefficients is None:
+            raise ValueError(
+                "L1_coefficients must be provided for L1CoefficientsConstraint"
+            )
+        problem += (pulp.lpSum(L1_coefficients.values()) <= self._l1bound,)
 
 
 class NyquistConstraint(CoefficientBoundConstraint):
@@ -603,6 +660,8 @@ class NyquistConstraint(CoefficientBoundConstraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
+        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:
