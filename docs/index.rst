@@ -2,7 +2,61 @@ fird
 ====
 
 fird is a toolbox for optimizing FIR filters.
+The focus is currently on linear programming-based design of linear-phase FIR filters,
+but is is expected to expand in the future.
 
+The key thing to note is that fird clearly separates objectives and constraints.
+This means that some things, the constraints, will always be met, while the objective will be optimized.
+Hence, you have to decide if you want to, e.g., minimize the complexity of the filter subject to a frequency response specification (which will be met or you will get an error) or if you want to minimize the approximation error for a given implementation complexity.
+In many papers, these two things are mixed up, where statements like the following (made up, but you hopefully get the idea) make things very arbitrary:
+
+    their method reaches -80 dB with 40 multipliers, but our *much better* method reaches -70 dB with only 30 multipliers
+
+With fird, you must decide: do you want to minimize the error with 40 multipliers, or do you want to minimize the number of multipliers with a -70 dB error?
+By the way, you will get exactly what you ask for, nothing more, nothing less, and the solution will be optimal.
+And nothing prohibits you from trying both approaches and any intermediate ones and comparing the results.
+
+There are constraints and objectives for both frequency-response specifications and implementation complexity.
+And you can combine multiple constraints of different types, so no problem maximizing a filter's stopband attenuation while constraining the passband ripple and the number of non-zero multipliers.
+
+Features include:
+
+- Specify the frequency-response of filters using a function or piecewise linear approximation.
+- Design one stage of a multistage filter, taking the other filters into consideration, using the frequency-response of the cascaded filters.
+- Design filters with even or odd symmetry.
+- Finite word-length coefficients with a given number of fractional bits.
+- Control the number of non-zero coefficients (multipliers) directly.
+- Bugs and surprises.
+
+Features (do not yet) include:
+
+- Least-squares design.
+- Complex-valued filters.
+- Joint design of cascaded filters (non-convex problem).
+- Fully tested code without any issues or limitations.
+- Farrow filter design.
+- Finding minimum filter order for given constraints.
+- Bounding coefficient values.
+- Designing filters with power-of-two coefficients (except that all coefficients are powers-of-two...)
+
+Features (will probably never) include:
+
+- Multi-objective optimization.
+  If you have a valid use case for this, please open an issue to discuss it.
+- IIR filters.
+  Not that there isn't a need for it, but one should the design filters that are stable under finite word-length implementation by construction, i.e., wave digital filters and then one have to select a structure etc. So probably a completely different toolbox.
+
+References
+==========
+
+A good reference for FIR filter design using linear programming is:
+- K. Steiglitz, T. W. Parks, and J. F. Kaiser, ["METEOR: A constraint-based FIR filter design program,"](https://www.cs.princeton.edu/~ken/meteor92.pdf) *IEEE Trans. Signal Process.*, vol. 40, no. 8, pp. 1901-1909, Aug. 1992.
+
+Most of the things possible in METEOR are currently possible in fird. As well as things not possible with METEOR.
+
+
+Overview
+========
 
 .. toctree::
     :maxdepth: 1
