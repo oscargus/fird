@@ -5,7 +5,7 @@ fird is a toolbox for optimizing FIR filters.
 The focus is currently on linear programming-based design of linear-phase FIR filters,
 but is is expected to expand in the future.
 
-The key thing to note is that fird clearly separates objectives and constraints.
+The key thing to note is that fird clearly separates :doc:`api/objective` and :doc:`api/constraint`.
 This means that some things, the constraints, will always be met, while the objective will be optimized.
 Hence, you have to decide if you want to, e.g., minimize the complexity of the filter subject to a frequency response specification (which will be met or you will get an error) or if you want to minimize the approximation error for a given implementation complexity.
 In many papers, these two things are mixed up, where statements like the following (made up, but you hopefully get the idea) make things very arbitrary:
@@ -26,6 +26,7 @@ Features include:
 - Design filters with even or odd symmetry.
 - Finite word-length coefficients with a given number of fractional bits.
 - Control the number of non-zero coefficients (multipliers) directly.
+- Built-in plotting of constraints and objectives in Matplotlib figures.
 - Bugs and surprises.
 
 Features (do not yet) include:
@@ -42,15 +43,16 @@ Features (do not yet) include:
 Features (will probably never) include:
 
 - Multi-objective optimization.
-  If you have a valid use case for this, please open an issue to discuss it.
+  - If you have a valid use case for this, please open an issue to discuss it.
 - IIR filters.
-  Not that there isn't a need for it, but one should the design filters that are stable under finite word-length implementation by construction, i.e., wave digital filters and then one have to select a structure etc. So probably a completely different toolbox.
+  - Not that there isn't a need for it, but one should the design filters that are stable under finite word-length implementation by construction, i.e., wave digital filters and then one have to select a structure etc. So probably a completely different toolbox.
 
 References
 ==========
 
 A good reference for FIR filter design using linear programming is:
-- K. Steiglitz, T. W. Parks, and J. F. Kaiser, ["METEOR: A constraint-based FIR filter design program,"](https://www.cs.princeton.edu/~ken/meteor92.pdf) *IEEE Trans. Signal Process.*, vol. 40, no. 8, pp. 1901-1909, Aug. 1992.
+
+- K. Steiglitz, T. W. Parks, and J. F. Kaiser, "`METEOR: A constraint-based FIR filter design program <https://www.cs.princeton.edu/~ken/meteor92.pdf>`__," *IEEE Trans. Signal Process.*, vol. 40, no. 8, pp. 1901-1909, Aug. 1992.
 
 Most of the things possible in METEOR are currently possible in fird. As well as things not possible with METEOR.
 
