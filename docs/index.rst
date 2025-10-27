@@ -3,7 +3,7 @@ fird
 
 fird is an open-source toolbox for optimizing FIR filters.
 The focus is currently on linear programming-based design of linear-phase FIR filters,
-but is is expected to expand in the future.
+but the capabilities are expected to expand in the future.
 
 The key thing to note is that fird clearly separates :doc:`api/objective` and :doc:`api/constraint`.
 This means that some things, the constraints, will always be met, while the objective will be optimized.
@@ -18,6 +18,9 @@ And nothing prohibits you from trying both approaches and any intermediate ones 
 
 There are constraints and objectives for both frequency-response specifications and implementation complexity.
 And you can combine multiple constraints of different types, so no problem maximizing a filter's stopband attenuation while constraining the passband ripple and the number of non-zero multipliers.
+
+Features
+--------
 
 Features include
 ^^^^^^^^^^^^^^^^
