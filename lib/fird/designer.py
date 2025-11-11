@@ -215,11 +215,9 @@ class FIRDesigner:
                 [pulp.value(c) for c in self._coefficients.values()], dtype=np.int64
             )
             if self._odd_order:
-                int_coeffs = apytypes.hstack((apytypes.flip(int_coeffs), int_coeffs))
+                int_coeffs = np.hstack((np.flip(int_coeffs), int_coeffs))
             else:
-                int_coeffs = apytypes.hstack(
-                    (apytypes.flip(int_coeffs[1:]), int_coeffs)
-                )
+                int_coeffs = np.hstack((np.flip(int_coeffs[1:]), int_coeffs))
             apy_coeffs = apy.fx(int_coeffs, bits=self._fractional_bits + 1, frac_bits=0)
             apy_coeffs >>= self._fractional_bits
             return apy_coeffs
