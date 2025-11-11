@@ -4,7 +4,7 @@ description = "Optimization-based FIR filter design"
 license = "MIT"
 dynamic = ["version"]
 authors = [{ name = "Oscar Gustafsson", email = "oscar.gustafsson@liu.se" }]
-dependencies = ["numpy", "pulp"]
+dependencies = ["numpy", "pulp", "apytypes"]
 requires-python = ">= 3.10"
 keywords = [
     "FIR filter",

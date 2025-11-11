@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+import apytypes as apy
 import numpy as np
 import numpy.typing as npt
 import pulp
@@ -193,10 +194,35 @@ class FIRDesigner:
         """
         self._problem.solve(solver=solver)
 
-    def get_impulse_response(self) -> npt.NDArray[np.float64]:
+    def get_impulse_response(
+        self, apytypes: bool = False
+    ) -> npt.NDArray[np.float64] | apy.APyFixedArray:
         """
         Return the impulse response of the optimized FIR filter.
+
+        Parameters
+        ----------
+        apytypes : bool, default: False
+            If True, return the impulse response as an APyTypes array.
         """
+        if apytypes:
+            if self._fractional_bits is None:
+                raise ValueError(
+                    "APyTypes impulse response requires fixed-point coefficients."
+                )
+
+            int_coeffs = np.asarray(
+                [pulp.value(c) for c in self._coefficients.values()], dtype=np.int64
+            )
+            if self._odd_order:
+                int_coeffs = apytypes.hstack((apytypes.flip(int_coeffs), int_coeffs))
+            else:
+                int_coeffs = apytypes.hstack(
+                    (apytypes.flip(int_coeffs[1:]), int_coeffs)
+                )
+            apy_coeffs = apy.fx(int_coeffs, bits=self._fractional_bits + 1, frac_bits=0)
+            apy_coeffs >>= self._fractional_bits
+            return apy_coeffs
         frac_scale = (
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )

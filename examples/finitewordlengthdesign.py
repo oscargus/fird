@@ -51,3 +51,8 @@ axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
 fig.show()
+
+# %%
+# It is also possible to obtain the coefficients as an APyTypes fixed-point array.
+
+d.get_impulse_response(apytypes=True)

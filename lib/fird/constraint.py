@@ -648,13 +648,23 @@ class NyquistConstraint(CoefficientBoundConstraint):
     In a Nyquist filter, the middle tap is of magnitude 1/*m*
     and every *m*-th coefficient is 0.
 
+    .. note::
+
+        For fixed-point designs, the middle tap is rounded to the nearest fixed-point value.
+        Hence, for non-power-of-two *m*, the actual value may deviate slightly from 1/*m*.
+
     Parameters
     ----------
     m : int
+        The Nyquist factor.
+    interpolator : bool, default: False
+        Scale the coefficients with *m* to get unity gain for the polyphase branches.
+
     """
 
-    def __init__(self, m: int) -> None:
+    def __init__(self, m: int, interpolator: bool = False) -> None:
         self._m = m
+        self._interpolator = interpolator
 
     def add_to_problem(
         self,
@@ -673,7 +683,13 @@ class NyquistConstraint(CoefficientBoundConstraint):
             if i and (i % self._m) == 0:
                 problem += var == 0
             if i == 0:
-                if fractional_bits is None:
-                    problem += var == 1 / self._m
+                if self._interpolator:
+                    if fractional_bits is None:
+                        problem += var == 1
+                    else:
+                        problem += var == 2 ** (fractional_bits)
                 else:
-                    problem += var == round(2 ** (fractional_bits) / self._m)
+                    if fractional_bits is None:
+                        problem += var == 1
+                    else:
+                        problem += var == round(2 ** (fractional_bits) / self._m)
