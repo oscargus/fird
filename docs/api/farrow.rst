@@ -112,10 +112,14 @@ optimized on their grids, rather than quantized after optimization.
 ``gain`` scales actual coefficients while normalizing response specifications
 by that gain. Bounds and coefficient norms apply to the actual coefficients.
 
-``FarrowCoefficientBoundConstraint`` bounds selected branches, and
+``FarrowCoefficientBoundConstraint`` bounds selected branches using scalars or
+one scalar/local-tap array per selected branch, and
 ``FarrowFixedCoefficientConstraint`` fixes an individual local tap.
 ``FarrowDCConstraint`` requires unity DC gain for every delay through exact
 polynomial coefficient identities; its optional gain changes that target.
+
+Use :doc:`FarrowBounder <bounder>` to compute individual feasible coefficient
+ranges and export them as a reusable per-tap bound constraint.
 
 ``FarrowCoefficientObjective("l1")`` minimizes the sum of absolute coefficients.
 ``FarrowCoefficientObjective("nonzero")`` minimizes nonzero tap count using

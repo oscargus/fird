@@ -47,7 +47,7 @@ test-3.14:
   extends: ".run-test"
 
 pages:
-  image: python:latest
+  image: python:3.14
   stage: deploy
   script:
     - apt-get install --yes glpk-utils coinor-cbc coinor-clp # python3-highspy highs
