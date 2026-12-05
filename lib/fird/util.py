@@ -2,6 +2,24 @@ import numpy as np
 import numpy.typing as npt
 
 
+def _fir_basis(
+    indices: npt.ArrayLike,
+    frequency: float,
+    *,
+    odd_order: bool,
+    even_symmetry: bool,
+    period: int,
+) -> npt.NDArray[np.float64]:
+    """Return the real amplitude basis for a linear-phase FIR filter."""
+    indices = np.asarray(indices)
+    positions = indices + 0.5 if odd_order else indices
+    angles = positions * frequency * period * np.pi
+    basis = 2 * (np.cos(angles) if even_symmetry else np.sin(angles))
+    if not odd_order and even_symmetry:
+        basis = np.where(indices == 0, 1, basis)
+    return basis
+
+
 def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
     """
     Insert zeros/expand array.
@@ -55,7 +73,8 @@ def _plot_mag(
     Adapt magnitude values for plotting based on the *zero_phase* and *plot_db* arguments.
     """
     if plot_db:
-        return -20 * np.log10(np.abs(a))
+        with np.errstate(divide="ignore"):
+            return 20 * np.log10(np.abs(a))
     if not zero_phase:
         return np.abs(a)
     return a

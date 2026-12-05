@@ -4,7 +4,7 @@ description = "Optimization-based FIR filter design"
 license = "MIT"
 dynamic = ["version"]
 authors = [{ name = "Oscar Gustafsson", email = "oscar.gustafsson@liu.se" }]
-dependencies = ["numpy", "pulp", "apytypes"]
+dependencies = ["numpy", "pyomo>=6.10.1", "highspy>=1.8", "pyscipopt>=5.5", "apytypes"]
 requires-python = ">= 3.10"
 keywords = [
     "FIR filter",
@@ -40,7 +40,6 @@ docs = [
     "sphinx-gallery",
     "mplsignal",
 ]
-benchmark = ["pyscipopt", "cylp", "highspy"]
 
 [build-system]
 requires = ["setuptools >= 77.0.3", "setuptools_scm>=8.1"]

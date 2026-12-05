@@ -1,81 +1,171 @@
 fird
 ====
 
-fird is an open-source toolbox for optimizing FIR filters.
-The focus is currently on linear programming-based design of linear-phase FIR filters,
-but the capabilities are expected to expand in the future.
+fird is an open-source toolbox for optimizing FIR and Farrow filters with
+continuous or fixed-point coefficients. It supports linear and quadratic
+optimization, including mixed-integer designs.
 
 The key thing to note is that fird clearly separates :doc:`api/objective` and :doc:`api/constraint`.
-This means that some things, the constraints, will always be met, while the objective will be optimized.
-Hence, you have to decide if you want to, e.g., minimize the complexity of the filter subject to a frequency response specification (which will be met or you will get an error) or if you want to minimize the approximation error for a given implementation complexity.
+Constraints specify requirements, while the objective describes what to
+optimize. For example, minimize implementation complexity subject to a
+frequency-response specification, or minimize approximation error for a given
+implementation complexity. Check solver termination before using a solution.
 In many papers, these two things are mixed up, where statements like the following (made up, but you hopefully get the idea) make things very arbitrary:
 
     their method reaches -80 dB with 40 multipliers, but our *much better* method reaches -70 dB with only 30 multipliers
 
 With fird, you must decide: do you want to minimize the error with 40 multipliers, or do you want to minimize the number of multipliers with a -70 dB error?
-By the way, you will get exactly what you ask for, nothing more, nothing less, and the solution will be optimal.
+Optimality and feasibility are assessed for the specified model, within solver
+tolerances. Sampled response specifications apply at the supplied design points.
 And nothing prohibits you from trying both approaches and any intermediate ones and comparing the results.
 
 There are constraints and objectives for both frequency-response specifications and implementation complexity.
-And you can combine multiple constraints of different types, so no problem maximizing a filter's stopband attenuation while constraining the passband ripple and the number of non-zero multipliers.
+You can combine constraints of different types, for example maximizing stopband
+attenuation while bounding passband ripple and coefficient complexity.
 
 Features
 --------
 
-Features include
-^^^^^^^^^^^^^^^^
+Supported features
+^^^^^^^^^^^^^^^^^^
 
-- Specify the frequency-response of filters using a function or piecewise linear approximation.
-- Design one stage of a multistage filter, taking the other filters into consideration, using the frequency-response of the cascaded filters.
-- Design filters with even or odd symmetry.
-- Finite word-length coefficients with a given number of fractional bits.
-- Control the number of non-zero coefficients (multipliers) directly.
-- Built-in plotting of constraints and objectives in Matplotlib figures.
-- Bound coefficient values (useful to set some coefficients to zero).
-- Bugs and surprises.
+- Linear-phase FIR filters with symmetric or antisymmetric coefficients.
+- Weighted minimax objectives and response bounds specified by samples,
+  functions, or piecewise linear specifications.
+- Least-squares FIR design with analytically integrated ``W * error**2``
+  objectives, including linearly interpolated targets and weights; see
+  :class:`~fird.objective.QuadraticObjective`.
+- Continuous coefficients or direct optimization on a fixed-point coefficient
+  grid with a specified number of fractional bits.
+- Coefficient gain scaling while keeping frequency specifications normalized
+  to a unity-gain response.
+- Coefficient bounds, fixed coefficient values, L1 coefficient norms, and
+  nonzero coefficient-count objectives and constraints.
+- Nyquist coefficient constraints for interpolation filters.
+- Design of one stage of a multistage filter using the known cascade response
+  for supported frequency specifications.
+- Plotting of FIR frequency objectives and constraints in Matplotlib figures.
+- Export of fixed-point FIR coefficients as NumPy arrays or
+  `APyTypes <https://apytypes.org/>`__ fixed-point arrays.
+- Joint :doc:`Farrow filter design <api/farrow>` with different subfilter
+  lengths, integer tap offsets, optional symmetry, and per-branch fractional-bit
+  precision, including mixed continuous and fixed-point branches.
+- Farrow specifications with complex desired responses and weights varying
+  over a frequency-delay grid. Peak-error bounds use convex quadratic
+  constraints or a conservative linear polygon approximation.
+- Farrow objectives for peak complex error, sampled weighted least squares,
+  analytically integrated stopband energy, L1 coefficient norm, and nonzero
+  tap count.
+- Exact Farrow DC-gain constraints valid for every delay, together with
+  branch-specific coefficient bounds, fixed taps, and complexity limits.
+- Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
+  and access to solver settings.
 
-Features (do not yet) include
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Response bounds based on samples must be checked between design points when
+continuous-frequency or continuous-delay guarantees are required. FIR sparsity
+controls count independent coefficients; Farrow tap counts include symmetric
+copies. These measures are not universal counts of hardware multipliers.
+Analytic quadratic FIR objectives support only
+constant-magnitude cascades; general cascade responses remain available for
+the supported sampled FIR specifications.
 
-- Least-squares design.
-- Complex-valued filters.
-- Joint design of cascaded filters (non-convex problem).
-- Fully tested code without any issues or limitations.
-- Farrow filter design.
-- Minimizing the filter order.
-- Bounding coefficient values.
-- Designing filters with power-of-two coefficients (except that all coefficients are powers-of-two...)
-- Get results as `APyTypes <https://apytypes.github.io/>`__ fixed-point numbers.
+Not yet supported
+^^^^^^^^^^^^^^^^^
 
-Features (will probably never) include
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- Complex-valued coefficient vectors. Farrow desired frequency responses may
+  be complex, but the optimized coefficients are real.
+- Joint optimization of multiple cascaded filter stages.
+- Automatic minimization of FIR order or Farrow subfilter lengths.
+- Coefficient sets restricted to powers of two or signed-digit representations.
+- General nonzero-target analytic frequency-delay error integrals for Farrow
+  filters; the analytic Farrow integral objective currently targets zero
+  stopband response.
 
-- Multi-objective optimization: If you have a valid use case for this, please open an issue to discuss it.
-- IIR filters: Not that there isn't a need for it, but one should the design filters that are stable under finite word-length implementation by construction, i.e., wave digital filters and then one have to select a structure etc. So probably a completely different toolbox.
+Outside the current scope
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A note on (mixed integer) linear programming solvers
-----------------------------------------------------
+- A dedicated multi-objective optimization interface. Use hard constraints to
+  express requirements and optimize one objective; open an issue to discuss
+  use cases requiring multiple objectives.
+- IIR filter design, including stability and implementation-structure choices.
 
-fird currently uses `puLP <https://coin-or.github.io/pulp/>`__ as the interface to linear programming solvers.
-puLP supports multiple different solvers, both open-source and commercial, and you can select which one to use when you call :class:`~fird.designer.FIRDesigner.solve`.
-By default, the open-source CBC solver is used, which is installed with puLP.
+Choosing an optimization solver
+-------------------------------
 
-The choice of solver can have a significant impact on the performance (speed and memory usage) of the design process, especially for fixed-point and/or sparse designs.
-There may also be numerical difficulties, especially for significantly overdesigned filters (think reaching 400 dB stopband attenuation).
+fird uses `Pyomo <https://pyomo.readthedocs.io/>`__ to formulate optimization
+models. The solver must support the objective, constraints, and variable types
+in the model. HiGHS and SCIP are installed with fird and selected automatically
+when no solver is supplied:
 
-However, it should also be noted that while it can be annoying to have to wait for a solution, it will in most cases still only correspond to a short period of the total design and implementation time.
-Hence, arguments like
+.. list-table:: Solver choices for fird models
+   :header-rows: 1
+   :widths: 15 40 15 30
 
-    our heuristic method only takes 10 seconds instead of linear programming which takes 1 minute (although the results are not optimal)
+   * - Problem class
+     - Typical design
+     - Default
+     - Other suitable solvers
+   * - LP / MILP
+     - Sampled minimax or coefficient-complexity design with linear constraints
+     - HiGHS
+     - SCIP, CBC, GLPK, Gurobi, CPLEX
+   * - QP
+     - Least-squares objective, continuous variables, linear constraints
+     - HiGHS
+     - SCIP, Gurobi, CPLEX
+   * - MIQP
+     - Least-squares objective with fixed-point coefficients or binary sparsity indicators
+     - SCIP
+     - Gurobi, CPLEX
+   * - QCQP / MIQCP
+     - Quadratic Farrow error bounds, with continuous or integer variables
+     - SCIP
+     - Gurobi, CPLEX
 
-are not really valid.
+LP denotes linear programming; QP has a quadratic objective and linear
+constraints. QCQP additionally allows quadratic constraints. The mixed-integer
+variants are MILP, MIQP, and MIQCP. Both fixed-point coefficient grids and binary
+sparsity indicators introduce integer variables, so real-valued coefficients
+alone do not guarantee a continuous model.
 
-If you want to speed up the design process, there are tricks (to be implemented), but the easiest way is probably to
-get, e.g., `Gurobi <https://www.gurobi.com/>`__ or `CPLEX <https://www.ibm.com/products/ilog-cplex-optimization-studio>`__
-(which are both free for academic use) and significantly faster than CBC in many cases.
-If you are not in academia, you may just want to go get a coffee. Or simply work with something else for a bit.
+`HiGHS <https://ergo-code.github.io/HiGHS/stable/>`__ supports LP, MILP, and
+continuous convex QP, but not MIQP or quadratic constraints. Use the ``highs``
+Pyomo interface for QP rather than ``appsi_highs``. CBC and GLPK are options for
+LP/MILP models, not the quadratic models above. For MIQP or quadratic
+constraints, use a capable solver such as `SCIP <https://www.scipopt.org/>`__,
+`Gurobi <https://docs.gurobi.com/projects/optimizer/en/current/concepts/modeling/constraints.html>`__,
+or `CPLEX <https://www.ibm.com/docs/en/icos/22.1.1?topic=in-cplex-class>`__.
 
-Given time etc, there may be benchmarks of different solvers for typical FIR filter design problems in the future.
+Farrow minimax design uses convex quadratic constraints by default, including
+when all coefficients are continuous. Its ``method="linear"`` option instead
+uses a conservative polygon approximation, giving an LP or MILP when the other
+constraints are linear; those models can use HiGHS.
+
+The automatic solver names are ``highs`` and ``scip_direct``. The latter uses
+SCIP through PySCIPOpt; the name ``scip`` instead requires a separate SCIP
+executable. Pass a compatible solver name to ``designer.solve(...)`` to override
+automatic selection, or supply a configured solver instance, for example::
+
+    import pyomo.environ as pyo
+
+    solver = pyo.SolverFactory("scip_direct")
+    solver.options["limits/time"] = 60
+    solver.options["display/verblevel"] = 0
+    results = designer.solve(solver)
+    pyo.assert_optimal_termination(results)
+
+For HiGHS, the corresponding time-limit option is ``time_limit``. Always check
+termination before reading coefficients: a time-limited solve may have an
+incumbent without proving optimality. Solver tolerances, coefficient scaling,
+and ill-conditioned quadratic forms can affect numerical accuracy.
+
+Alternative solvers require their own installation and, where applicable, a
+license. See Pyomo's `solver installation guide
+<https://pyomo.readthedocs.io/en/stable/getting_started/solvers.html>`__.
+See :doc:`benchmarks` for measured FIR and Farrow comparisons, model definitions,
+and timing methodology. Solver speed depends on the specification, precision,
+and sparsity requirements; the benchmark page records unsupported models and
+time limits separately from successful solve times.
 
 References
 ----------

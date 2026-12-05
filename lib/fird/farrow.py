@@ -1,0 +1,802 @@
+"""
+Joint optimization of polynomial Farrow subfilters.
+
+Frequencies are normalized to Nyquist. Delays and tap offsets are in samples.
+The polynomial basis is ``mu**p``; subfilter p multiplies that power of mu.
+"""
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator, Sequence
+from numbers import Integral
+
+import numpy as np
+import numpy.typing as npt
+import pyomo.environ as pyo
+from pyomo.core.expr.numeric_expr import NumericValue
+from pyomo.opt import OptSolver, SolverResults
+
+
+def _integer(value: int, name: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
+def _vector(values: npt.ArrayLike, name: str) -> npt.NDArray[np.float64]:
+    result = np.asarray(values, dtype=float)
+    if result.ndim != 1 or not result.size or not np.all(np.isfinite(result)):
+        raise ValueError(f"{name} must be a nonempty finite 1D array")
+    return result.copy()
+
+
+class FarrowConstraint(ABC):
+    """Base for constraints on a Farrow design, separate from FIR constraints."""
+
+    @abstractmethod
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add constraints to the designer's Pyomo model."""
+
+
+class FarrowObjective(ABC):
+    """Base for Farrow objectives."""
+
+    @abstractmethod
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add an objective and any auxiliary constraints to the model."""
+
+    def value(self, designer: "FarrowDesigner") -> float:
+        """Return the reported objective in the documented physical units."""
+        return float(pyo.value(designer.problem.objective))
+
+
+class _ResponseSpecification:
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        self.frequencies = _vector(frequencies, "frequencies")
+        if np.any((self.frequencies < 0) | (self.frequencies > 1)):
+            raise ValueError("frequencies must be between 0 and 1 (Nyquist)")
+        self.delays = _vector(delays, "delays")
+        self.desired_values = desired_values
+        self.weights = self._values(weights, "weights", dtype=float)
+        if np.any(self.weights <= 0):
+            raise ValueError("weights must be strictly positive")
+        if desired_values is not None and not callable(desired_values):
+            self.desired_values = self._values(
+                desired_values, "desired_values", dtype=complex
+            )
+
+    def _values(self, values: npt.ArrayLike, name: str, *, dtype: type) -> np.ndarray:
+        try:
+            result = np.broadcast_to(
+                np.asarray(values, dtype=dtype),
+                (self.frequencies.size, self.delays.size),
+            ).copy()
+        except ValueError as exc:
+            raise ValueError(
+                f"{name} must broadcast to (number of frequencies, number of delays)"
+            ) from exc
+        if not np.all(np.isfinite(result)):
+            raise ValueError(f"{name} must be finite")
+        return result
+
+    def _errors(self, designer: "FarrowDesigner") -> list[tuple]:
+        f = self.frequencies[:, None]
+        mu = self.delays[None, :]
+        desired = self.desired_values
+        if desired is None:
+            desired = np.exp(-1j * np.pi * f * (designer.base_delay + mu))
+        elif callable(desired):
+            desired = self._values(desired(f, mu), "desired_values", dtype=complex)
+        basis = designer._basis(self.frequencies, self.delays)
+        coefficients = list(designer._normalized_coefficients())
+        errors = []
+        for row, target, weight in zip(
+            basis.reshape(-1, len(coefficients)),
+            np.asarray(desired).ravel(),
+            self.weights.ravel(),
+            strict=True,
+        ):
+            real = pyo.quicksum(
+                float(b.real) * c for b, c in zip(row, coefficients, strict=True)
+            )
+            imag = pyo.quicksum(
+                float(b.imag) * c for b, c in zip(row, coefficients, strict=True)
+            )
+            errors.append(
+                (real - float(target.real), imag - float(target.imag), weight)
+            )
+        return errors
+
+
+def _method(method: str, projection_count: int) -> None:
+    if method not in ("quadratic", "linear"):
+        raise ValueError("method must be 'quadratic' or 'linear'")
+    _integer(projection_count, "projection_count", 4)
+
+
+def _error_bounds(
+    designer: "FarrowDesigner",
+    errors: list[tuple],
+    bounds: Sequence,
+    method: str,
+    projection_count: int,
+    *,
+    squared_bound: bool = False,
+) -> None:
+    for (real, imag, weight), bound in zip(errors, bounds, strict=True):
+        if method == "quadratic":
+            rhs = bound if squared_bound else bound**2
+            designer.problem.constraints.add(
+                (weight * real) ** 2 + (weight * imag) ** 2 <= rhs
+            )
+        else:
+            # Inscribed regular polygon: satisfying it guarantees |W*E| <= bound.
+            radius = np.cos(np.pi / projection_count)
+            for theta in 2 * np.pi * np.arange(projection_count) / projection_count:
+                designer.problem.constraints.add(
+                    weight * (float(np.cos(theta)) * real + float(np.sin(theta)) * imag)
+                    <= float(radius) * bound
+                )
+
+
+class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
+    r"""
+    Minimize the peak weighted complex error on a frequency-delay grid.
+
+    Parameters
+    ----------
+    frequencies, delays : 1D array
+        Cartesian grid. Frequencies are normalized to Nyquist, delays in samples.
+    desired_values : array or callable, optional
+        Complex target broadcasting to ``(len(frequencies), len(delays))``.
+        A callable receives frequency column and delay row arrays. The default
+        is ``exp(-1j*pi*f*(base_delay + mu))``. Use ``values[:, None]`` for a
+        frequency-dependent vector; a 1D array varies along delay.
+    weights : array, default: 1
+        Positive amplitude-error weights broadcasting to the grid shape.
+    method : {"quadratic", "linear"}, default: "quadratic"
+        Quadratic constraints give exact sampled complex-error minimax via
+        ``W**2 * (Re(E)**2 + Im(E)**2) <= t``. The reported objective is sqrt(t).
+        Linear constraints use a conservative inscribed polygon approximation.
+    projection_count : int, default: 16
+        Number of polygon sides for the linear method. More sides reduce the
+        conservatism (worst radial factor ``1/cos(pi/projection_count)``).
+
+    Notes
+    -----
+    Bounds apply at the supplied grid only. Validate between grid points.
+    All polynomial branches are optimized jointly; no Lagrange restriction is
+    imposed. A Farrow design need not have exact linear phase at each delay.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+        *,
+        method: str = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(frequencies, delays, desired_values, weights)
+        _method(method, projection_count)
+        self.method = method
+        self.projection_count = projection_count
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Build a linear epigraph objective and response constraints."""
+        model = designer.problem
+        model.error = pyo.Var(domain=pyo.NonNegativeReals)
+        errors = self._errors(designer)
+        _error_bounds(
+            designer,
+            errors,
+            [model.error] * len(errors),
+            self.method,
+            self.projection_count,
+            squared_bound=self.method == "quadratic",
+        )
+        model.objective = pyo.Objective(expr=model.error)
+
+    def value(self, designer: "FarrowDesigner") -> float:
+        """Return weighted peak amplitude error (not squared error)."""
+        value = super().value(designer)
+        return float(np.sqrt(max(0, value))) if self.method == "quadratic" else value
+
+    def to_constraint(self, bound: float) -> "FarrowResponseConstraint":
+        """Bound the same weighted amplitude error by *bound*."""
+        return FarrowResponseConstraint(
+            self.frequencies,
+            self.delays,
+            bound,
+            self.desired_values,
+            self.weights,
+            method=self.method,
+            projection_count=self.projection_count,
+        )
+
+
+class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
+    """
+    Bound weighted complex error on a frequency-delay grid.
+
+    Arguments follow FarrowMinimaxObjective, with an additional ``error_bounds``
+    array of nonnegative amplitude bounds broadcasting to the grid shape.
+    Quadratic constraints are convex because the bound is a fixed constant.
+    The linear method guarantees the bounds using an inscribed polygon.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        error_bounds: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+        *,
+        method: str = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(frequencies, delays, desired_values, weights)
+        _method(method, projection_count)
+        self.method = method
+        self.projection_count = projection_count
+        self.error_bounds = self._values(error_bounds, "error_bounds", dtype=float)
+        if np.any(self.error_bounds < 0):
+            raise ValueError("error_bounds must be nonnegative")
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add hard error bounds to the model."""
+        _error_bounds(
+            designer,
+            self._errors(designer),
+            self.error_bounds.ravel(),
+            self.method,
+            self.projection_count,
+        )
+
+
+class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
+    """
+    Minimize the sampled sum ``sum(W * abs(H-D)**2)``.
+
+    Arguments follow FarrowMinimaxObjective without method/projection arguments.
+    Weights enter once, unlike amplitude weights in minimax specifications.
+    This is a sampled sum, not an analytic integral. Quadrature weights can be
+    included in ``weights`` when an approximate integral is desired.
+    """
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add a convex quadratic objective."""
+        designer.problem.objective = pyo.Objective(
+            expr=pyo.quicksum(
+                float(weight) * (real**2 + imag**2)
+                for real, imag, weight in self._errors(designer)
+            )
+        )
+
+
+class FarrowStopbandEnergyObjective(FarrowObjective):
+    r"""
+    Analytically integrate ``W * abs(H(f, mu))**2`` over frequency and delay.
+
+    Parameters
+    ----------
+    bounds : 1D array
+        Paired band endpoints normalized to Nyquist, e.g. ``[0.6, 1]``.
+        Bands must be ordered, have positive width, and not overlap.
+    delay_bounds : pair of float, default: (-0.5, 0.5)
+        Delay integration interval in samples, with positive width.
+    weights : scalar or 1D array, default: 1
+        Nonnegative constant energy weight for each frequency band.
+
+    Notes
+    -----
+    Both integrals are analytic. The target is zero. Gaps between frequency
+    bands are excluded; the result is an integral, not an average. Frequency
+    and delay intervals of length other than one scale the objective accordingly.
+    """
+
+    def __init__(
+        self,
+        bounds: npt.ArrayLike,
+        delay_bounds: tuple[float, float] = (-0.5, 0.5),
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        bounds = _vector(bounds, "bounds")
+        if (
+            bounds.size % 2
+            or np.any(bounds < 0)
+            or np.any(bounds > 1)
+            or np.any(np.diff(bounds) < 0)
+            or np.any(bounds[1::2] <= bounds[::2])
+        ):
+            raise ValueError(
+                "bounds must be ordered nonoverlapping band pairs in [0, 1]"
+            )
+        self.bounds = bounds.reshape(-1, 2)
+        self.delay_bounds = _vector(delay_bounds, "delay_bounds")
+        if self.delay_bounds.size != 2 or self.delay_bounds[0] >= self.delay_bounds[1]:
+            raise ValueError("delay_bounds must contain two increasing endpoints")
+        self.weights = np.broadcast_to(
+            np.asarray(weights, dtype=float), (len(self.bounds),)
+        ).copy()
+        if (
+            not np.all(np.isfinite(self.weights))
+            or np.any(self.weights < 0)
+            or not np.any(self.weights > 0)
+        ):
+            raise ValueError(
+                "weights must be finite and nonnegative, with a positive weight"
+            )
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Build the exact positive semidefinite Gram quadratic form."""
+        indices = list(designer.problem.coefficients)
+        powers = np.array([p for p, _ in indices])
+        positions = np.array([designer.tap_offsets[p] + n for p, n in indices])
+        differences = positions[:, None] - positions[None, :]
+        gram = np.zeros((len(indices), len(indices)))
+        for (lower, upper), weight in zip(self.bounds, self.weights, strict=True):
+            width = upper - lower
+            gram += (
+                weight
+                * width
+                * np.cos(np.pi * (upper + lower) / 2 * differences)
+                * np.sinc(width * differences / 2)
+            )
+        exponents = powers[:, None] + powers[None, :] + 1
+        lower, upper = self.delay_bounds
+        gram *= (upper**exponents - lower**exponents) / exponents
+        coefficients = list(designer._normalized_coefficients())
+        designer.problem.objective = pyo.Objective(
+            expr=pyo.quicksum(
+                float(gram[i, j] * (1 if i == j else 2))
+                * coefficients[i]
+                * coefficients[j]
+                for i in range(len(indices))
+                for j in range(i, len(indices))
+            )
+        )
+
+
+def _branches(
+    designer: "FarrowDesigner", subfilters: Sequence[int] | None
+) -> list[int]:
+    result = (
+        list(range(len(designer.lengths))) if subfilters is None else list(subfilters)
+    )
+    if not result or len(set(result)) != len(result):
+        raise ValueError("subfilters must be nonempty and contain no duplicates")
+    for p in result:
+        _integer(p, "subfilter index")
+        if p >= len(designer.lengths):
+            raise ValueError("subfilter index is out of range")
+    return result
+
+
+class FarrowCoefficientBoundConstraint(FarrowConstraint):
+    """
+    Bound actual coefficients, optionally only for selected subfilters.
+
+    ``lower`` and ``upper`` are finite scalar bounds. Use multiple constraints
+    to give different branches different bounds. Bounds also support the
+    nonzero-tap objective/constraint without an arbitrary big-M constant.
+    """
+
+    def __init__(
+        self, lower: float, upper: float, *, subfilters: Sequence[int] | None = None
+    ) -> None:
+        if not np.isfinite(lower) or not np.isfinite(upper) or lower > upper:
+            raise ValueError("coefficient bounds must be finite with lower <= upper")
+        self.lower, self.upper = float(lower), float(upper)
+        self.subfilters = subfilters
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Intersect bounds on physical coefficients, accounting for quantization."""
+        for p in _branches(designer, self.subfilters):
+            scale = designer._scales[p]
+            lower, upper = self.lower * scale, self.upper * scale
+            if designer.fractional_bits[p] is not None:
+                lower, upper = np.ceil(lower), np.floor(upper)
+            for n in range(designer.lengths[p]):
+                var = designer.problem.coefficients[p, n]
+                lb = lower if var.lb is None else max(lower, var.lb)
+                ub = upper if var.ub is None else min(upper, var.ub)
+                if lb > ub:
+                    raise ValueError("coefficient bounds have no feasible grid value")
+                var.setlb(float(lb))
+                var.setub(float(ub))
+
+
+class FarrowFixedCoefficientConstraint(FarrowConstraint):
+    """Fix a coefficient identified by ``(subfilter, local tap index)``."""
+
+    def __init__(self, subfilter: int, tap: int, value: float) -> None:
+        self.subfilter = _integer(subfilter, "subfilter")
+        self.tap = _integer(tap, "tap")
+        if not np.isfinite(value):
+            raise ValueError("value must be finite")
+        self.value = float(value)
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Require exact representability for fixed-point designs."""
+        if (self.subfilter, self.tap) not in designer.problem.coefficients:
+            raise ValueError("fixed coefficient index is out of range")
+        value = self.value * designer._scales[self.subfilter]
+        if designer.fractional_bits[self.subfilter] is not None:
+            if not np.isclose(value, round(value), rtol=0, atol=1e-10):
+                raise ValueError("fixed coefficient is not on its fractional-bit grid")
+            value = round(value)
+        designer.problem.constraints.add(
+            designer.problem.coefficients[self.subfilter, self.tap] == value
+        )
+
+
+class FarrowDCConstraint(FarrowConstraint):
+    """
+    Set normalized DC gain for every delay, exactly as a polynomial identity.
+
+    ``gain`` defaults to one: branch zero sums to designer.gain and all higher
+    branches sum to zero. This applies over the entire delay axis, not a grid.
+    """
+
+    def __init__(self, gain: float = 1) -> None:
+        if not np.isfinite(gain):
+            raise ValueError("DC gain must be finite")
+        self.gain = float(gain)
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add one coefficient-sum equality per branch."""
+        for p, length in enumerate(designer.lengths):
+            designer.problem.constraints.add(
+                pyo.quicksum(
+                    designer.problem.coefficients[p, n] / designer._scales[p]
+                    for n in range(length)
+                )
+                == (self.gain * designer.gain if p == 0 else 0)
+            )
+
+
+def _complexity_terms(
+    designer: "FarrowDesigner", norm: str, subfilters: Sequence[int] | None
+) -> list:
+    selected = _branches(designer, subfilters)
+    model = designer.problem
+    if norm == "l1":
+        if not hasattr(model, "absolute_coefficients"):
+            model.absolute_coefficients = pyo.Var(
+                model.coefficients.index_set(), domain=pyo.NonNegativeReals
+            )
+            for (p, n), var in model.coefficients.items():
+                physical = var / designer._scales[p]
+                model.constraints.add(model.absolute_coefficients[p, n] >= physical)
+                model.constraints.add(model.absolute_coefficients[p, n] >= -physical)
+        return [
+            model.absolute_coefficients[p, n]
+            for p in selected
+            for n in range(designer.lengths[p])
+        ]
+    if not hasattr(model, "nonzero_coefficients"):
+        # Create indicators lazily per selected branch, so unrelated branches
+        # do not require coefficient bounds.
+        model.nonzero_coefficients = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
+    for p in selected:
+        for n in range(designer.lengths[p]):
+            if (p, n) in model.nonzero_coefficients:
+                continue
+            var = model.coefficients[p, n]
+            if var.lb is None or var.ub is None:
+                raise ValueError(
+                    "nonzero complexity requires finite coefficient bounds on selected subfilters"
+                )
+            indicator = model.nonzero_coefficients[p, n]
+            model.constraints.add(var >= var.lb * indicator)
+            model.constraints.add(var <= var.ub * indicator)
+    return [
+        model.nonzero_coefficients[p, n]
+        for p in selected
+        for n in range(designer.lengths[p])
+    ]
+
+
+class FarrowCoefficientObjective(FarrowObjective):
+    """
+    Minimize ``'l1'`` coefficient norm or ``'nonzero'`` tap count.
+
+    All taps are counted, including symmetric copies; this is a tap count, not
+    an implementation-specific count of unique multipliers. Nonzero count uses
+    binary indicators and requires finite coefficient bounds. ``subfilters``
+    optionally selects branches. L1 is a convex surrogate for sparsity.
+    """
+
+    def __init__(
+        self, norm: str = "l1", *, subfilters: Sequence[int] | None = None
+    ) -> None:
+        if norm not in ("l1", "nonzero"):
+            raise ValueError("norm must be 'l1' or 'nonzero'")
+        self.norm, self.subfilters = norm, subfilters
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add the complexity objective."""
+        designer.problem.objective = pyo.Objective(
+            expr=pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
+        )
+
+    def to_constraint(self, bound: float) -> "FarrowCoefficientNormConstraint":
+        """Limit the same norm or tap count."""
+        return FarrowCoefficientNormConstraint(
+            bound, self.norm, subfilters=self.subfilters
+        )
+
+
+class FarrowCoefficientNormConstraint(FarrowConstraint):
+    """Limit L1 coefficient norm or nonzero tap count; see FarrowCoefficientObjective."""
+
+    def __init__(
+        self, bound: float, norm: str = "l1", *, subfilters: Sequence[int] | None = None
+    ) -> None:
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        if norm not in ("l1", "nonzero"):
+            raise ValueError("norm must be 'l1' or 'nonzero'")
+        self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        """Add the norm or tap-count bound."""
+        designer.problem.constraints.add(
+            pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
+            <= self.bound
+        )
+
+
+class FarrowDesigner:
+    r"""
+    Optimize all coefficients of ``H(z, mu) = sum(mu**p * C_p(z))`` jointly.
+
+    Parameters
+    ----------
+    lengths : sequence of int
+        Number of taps in each subfilter (not orders). Polynomial order is
+        ``len(lengths)-1``. Different lengths, including mixed parity, are valid.
+    objective : FarrowObjective
+        Peak error, sampled least squares, integrated energy, or complexity.
+    constraints : FarrowConstraint or sequence, optional
+        Hard response, coefficient, norm, tap-count, or exact DC constraints.
+    tap_offsets : sequence of int, optional
+        Nonnegative starting tap of each branch. Defaults to zero (left aligned).
+        To center lengths [9, 7, 5] on sample 4, use offsets [0, 1, 2].
+    fractional_bits : int or sequence of int or None, optional
+        Fractional bits per branch. None uses real coefficients. An integer
+        applies to all branches; a sequence allows mixed real/integer branches.
+    symmetry : {None, "alternating"} or sequence, optional
+        Default imposes no symmetry. "alternating" means even symmetry for even
+        powers and odd symmetry for odd powers. A sequence contains None,
+        "even", or "odd" for each branch. Symmetry is local to each branch;
+        use offsets to align centers when desired.
+    base_delay : float, optional
+        Fixed part of the default target delay. Defaults to half the maximum
+        occupied tap index. Actual target delay is ``base_delay + mu``.
+    gain : float, default: 1
+        Positive coefficient gain. Responses/objectives use H/gain; coefficient
+        bounds and complexity use actual coefficients on their original grids.
+
+    Notes
+    -----
+    ``problem`` exposes the Pyomo model for additional application-specific
+    constraints. Its ``coefficients[p,n]`` variables are integer grid indices
+    when fractional_bits is set; use ``coefficient(p,n)`` for actual values.
+    Quadratic constraints select SCIP by default, including continuous designs.
+    Linear models use HiGHS; integer quadratic objectives also select SCIP.
+    """
+
+    def __init__(
+        self,
+        lengths: Sequence[int],
+        objective: FarrowObjective,
+        constraints: FarrowConstraint | Sequence[FarrowConstraint] | None = None,
+        *,
+        tap_offsets: Sequence[int] | None = None,
+        fractional_bits: int | Sequence[int | None] | None = None,
+        symmetry: str | Sequence[str | None] | None = None,
+        base_delay: float | None = None,
+        gain: float = 1,
+    ) -> None:
+        self.lengths = tuple(_integer(n, "subfilter length", 1) for n in lengths)
+        if not self.lengths:
+            raise ValueError("lengths must contain at least one subfilter")
+        count = len(self.lengths)
+        self.tap_offsets = (
+            tuple(0 for _ in self.lengths)
+            if tap_offsets is None
+            else tuple(_integer(n, "tap offset") for n in tap_offsets)
+        )
+        if len(self.tap_offsets) != count:
+            raise ValueError("tap_offsets must have one entry per subfilter")
+        if fractional_bits is None or isinstance(fractional_bits, Integral):
+            fractional_bits = [fractional_bits] * count
+        self.fractional_bits = tuple(
+            None if n is None else _integer(n, "fractional_bits")
+            for n in fractional_bits
+        )
+        if len(self.fractional_bits) != count:
+            raise ValueError("fractional_bits must have one entry per subfilter")
+        self._scales = tuple(1 if n is None else 2**n for n in self.fractional_bits)
+        if not np.isfinite(gain) or gain <= 0:
+            raise ValueError("gain must be finite and positive")
+        self.gain = float(gain)
+        self._response_length = max(
+            o + n for o, n in zip(self.tap_offsets, self.lengths, strict=True)
+        )
+        self.base_delay = (
+            (self._response_length - 1) / 2 if base_delay is None else float(base_delay)
+        )
+        if not np.isfinite(self.base_delay):
+            raise ValueError("base_delay must be finite")
+        if symmetry is None:
+            symmetry = [None] * count
+        elif isinstance(symmetry, str):
+            if symmetry != "alternating":
+                raise ValueError("symmetry must be None, 'alternating', or a sequence")
+            symmetry = ["even" if p % 2 == 0 else "odd" for p in range(count)]
+        symmetry = tuple(symmetry)
+        if len(symmetry) != count or any(
+            s not in (None, "even", "odd") for s in symmetry
+        ):
+            raise ValueError(
+                "symmetry must have None, 'even', or 'odd' for each subfilter"
+            )
+        if not isinstance(objective, FarrowObjective):
+            raise TypeError("objective must be a FarrowObjective")
+        self._objective = objective
+        model = self.problem = pyo.ConcreteModel(name="Farrow")
+        indices = [
+            (p, n) for p, length in enumerate(self.lengths) for n in range(length)
+        ]
+        model.coefficients = pyo.Var(
+            indices,
+            domain=lambda _, p, n: (
+                pyo.Reals if self.fractional_bits[p] is None else pyo.Integers
+            ),
+        )
+        model.constraints = pyo.ConstraintList()
+        for p, kind in enumerate(symmetry):
+            if kind is not None:
+                sign = 1 if kind == "even" else -1
+                for n in range((self.lengths[p] + 1) // 2):
+                    mirror = self.lengths[p] - 1 - n
+                    if n != mirror or sign == -1:
+                        model.constraints.add(
+                            model.coefficients[p, n]
+                            == sign * model.coefficients[p, mirror]
+                        )
+        constraints = (
+            []
+            if constraints is None
+            else [constraints]
+            if isinstance(constraints, FarrowConstraint)
+            else list(constraints)
+        )
+        if any(not isinstance(c, FarrowConstraint) for c in constraints):
+            raise TypeError("constraints must contain FarrowConstraint instances")
+        # Bounds must be established before creating nonzero indicators.
+        for constraint in constraints:
+            if isinstance(constraint, FarrowCoefficientBoundConstraint):
+                constraint.add_to_problem(self)
+        for constraint in constraints:
+            if not isinstance(constraint, FarrowCoefficientBoundConstraint):
+                constraint.add_to_problem(self)
+        objective.add_to_problem(self)
+
+    @property
+    def polynomial_order(self) -> int:
+        """Polynomial order in the delay parameter."""
+        return len(self.lengths) - 1
+
+    def coefficient(self, subfilter: int, tap: int) -> NumericValue:
+        """Return the Pyomo expression for an actual, unnormalized coefficient."""
+        return self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
+
+    def _normalized_coefficients(self) -> Iterator[NumericValue]:
+        for p, n in self.problem.coefficients:
+            yield self.coefficient(p, n) / self.gain
+
+    def _basis(self, frequencies: npt.ArrayLike, delays: npt.ArrayLike) -> np.ndarray:
+        f = np.asarray(frequencies, dtype=float)[:, None]
+        mu = np.asarray(delays, dtype=float)[None, :]
+        return np.stack(
+            [
+                mu**p * np.exp(-1j * np.pi * f * (self.tap_offsets[p] + n))
+                for p, n in self.problem.coefficients
+            ],
+            axis=-1,
+        )
+
+    def solve(self, solver: str | OptSolver | None = None) -> SolverResults:
+        """
+        Solve using SCIP for quadratic constraints/MIQP, HiGHS otherwise.
+
+        Explicit Pyomo solver names or configured solver instances override
+        automatic selection. Return Pyomo results; inspect their termination
+        condition before reading coefficients.
+        """
+        if solver is None:
+            quadratic_constraints = any(
+                c.body.polynomial_degree() not in (0, 1)
+                for c in self.problem.component_data_objects(
+                    pyo.Constraint, active=True
+                )
+            )
+            integers = any(
+                v.is_integer() and not v.fixed
+                for v in self.problem.component_data_objects(pyo.Var, active=True)
+            )
+            solver = (
+                "scip_direct"
+                if quadratic_constraints
+                or (integers and self.problem.objective.expr.polynomial_degree() == 2)
+                else "highs"
+            )
+        if isinstance(solver, str):
+            name = solver
+            solver = pyo.SolverFactory(name)
+            if name in ("scip_direct", "scip_persistent"):
+                # Pyomo captures native SCIP output even with tee=False. Quiet
+                # output avoids Windows pipe deadlocks during longer solves.
+                solver.options.setdefault("display/verblevel", 0)
+        return solver.solve(self.problem)
+
+    @property
+    def objective_value(self) -> float:
+        """Reported objective; minimax values are weighted amplitude errors."""
+        return self._objective.value(self)
+
+    def get_subfilters(self, *, padded: bool = False) -> tuple[np.ndarray, ...]:
+        """
+        Return actual coefficients in increasing polynomial order.
+
+        Default arrays retain their different local lengths; offsets are in
+        ``tap_offsets``. With padded=True, insert leading/trailing zeros so
+        every array spans the common physical tap axis.
+        """
+        result = []
+        for p, length in enumerate(self.lengths):
+            values = np.array(
+                [pyo.value(self.coefficient(p, n)) for n in range(length)], dtype=float
+            )
+            if padded:
+                offset = self.tap_offsets[p]
+                values = np.pad(
+                    values, (offset, self._response_length - offset - length)
+                )
+            result.append(values)
+        return tuple(result)
+
+    def get_impulse_response(self, delay: float) -> np.ndarray:
+        """Evaluate the polynomial at one delay, retaining actual coefficient gain."""
+        if not np.isfinite(delay):
+            raise ValueError("delay must be finite")
+        # Horner evaluation also avoids allocating powers for large orders.
+        result = np.zeros(self._response_length)
+        for values in reversed(self.get_subfilters(padded=True)):
+            result = result * delay + values
+        return result
+
+    def frequency_response(
+        self, frequencies: npt.ArrayLike, delays: npt.ArrayLike
+    ) -> np.ndarray:
+        """Return normalized complex H with shape (frequencies, delays)."""
+        frequencies = _vector(frequencies, "frequencies")
+        delays = _vector(delays, "delays")
+        if np.any((frequencies < 0) | (frequencies > 1)):
+            raise ValueError("frequencies must be between 0 and 1")
+        values = np.array(
+            [pyo.value(c) for c in self._normalized_coefficients()], dtype=float
+        )
+        return self._basis(frequencies, delays) @ values
