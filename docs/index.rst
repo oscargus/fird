@@ -91,7 +91,8 @@ get, e.g., `Gurobi <https://www.gurobi.com/>`__ or `CPLEX <https://www.ibm.com/p
 (which are both free for academic use) and may be faster for some designs.
 If you are not in academia, you may just want to go get a coffee. Or simply work with something else for a bit.
 
-Given time etc, there may be benchmarks of different solvers for typical FIR filter design problems in the future.
+See :doc:`benchmarks` for solver comparisons covering FIR and Farrow designs,
+including continuous and fixed-point coefficients.
 
 References
 ----------
