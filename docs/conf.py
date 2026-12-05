@@ -31,6 +31,7 @@ intersphinx_mapping = {
     "numpy": ("https://numpy.org/doc/stable/", None),
     "mplsignal": ("https://mplsignal.readthedocs.io/en/stable/", None),
     "pulp": ("https://coin-or.github.io/pulp/", None),
+    "apytypes": ("https://apytypes.github.io/apytypes/", None),
 }
 numpydoc_show_class_members = False
 numpydoc_validation_checks = {

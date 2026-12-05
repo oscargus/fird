@@ -36,6 +36,7 @@ class Constraint(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -59,6 +60,9 @@ class Constraint(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
+        gain : float, default: 1
+            Coefficient gain used to normalize frequency responses. Coefficient
+            bounds and L1 limits apply to the actual, unnormalized coefficients.
         Linf_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Binary variables saying if a coefficient is non-zero or not.
         L1_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
@@ -140,6 +144,7 @@ class LinearConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = True,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -157,7 +162,7 @@ class LinearConstraint(Constraint):
                     Hr = pulp.lpSum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += Hr * mag - des <= dev
                     problem += des - Hr * mag <= dev
             else:
@@ -170,7 +175,7 @@ class LinearConstraint(Constraint):
                     Hr = pulp.lpSum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += Hr - des <= dev
                     problem += des - Hr <= dev
         else:
@@ -186,7 +191,7 @@ class LinearConstraint(Constraint):
                     Hr = pulp.lpSum(
                         (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += Hr * mag - des <= dev
                     problem += des - Hr * mag <= dev
             else:
@@ -199,7 +204,7 @@ class LinearConstraint(Constraint):
                     Hr = pulp.lpSum(
                         (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += Hr - des <= dev
                     problem += des - Hr <= dev
 
@@ -502,6 +507,7 @@ class CoefficientBoundConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -593,6 +599,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -626,6 +633,7 @@ class L1CoefficientsConstraint(Constraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -648,23 +656,25 @@ class NyquistConstraint(CoefficientBoundConstraint):
     In a Nyquist filter, the middle tap is of magnitude 1/*m*
     and every *m*-th coefficient is 0.
 
+    The middle tap is scaled by the designer's gain. Set ``gain=m`` in
+    :class:`~fird.designer.FIRDesigner` for an interpolation filter with
+    a unit middle tap and unity-normalized frequency specifications.
+
     .. note::
 
         For fixed-point designs, the middle tap is rounded to the nearest fixed-point value.
-        Hence, for non-power-of-two *m*, the actual value may deviate slightly from 1/*m*.
+        The actual value may therefore deviate slightly from gain/*m* when it
+        is not exactly representable.
 
     Parameters
     ----------
     m : int
         The Nyquist factor.
-    interpolator : bool, default: False
-        Scale the coefficients with *m* to get unity gain for the polyphase branches.
 
     """
 
-    def __init__(self, m: int, interpolator: bool = False) -> None:
+    def __init__(self, m: int) -> None:
         self._m = m
-        self._interpolator = interpolator
 
     def add_to_problem(
         self,
@@ -676,6 +686,7 @@ class NyquistConstraint(CoefficientBoundConstraint):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -683,13 +694,7 @@ class NyquistConstraint(CoefficientBoundConstraint):
             if i and (i % self._m) == 0:
                 problem += var == 0
             if i == 0:
-                if self._interpolator:
-                    if fractional_bits is None:
-                        problem += var == 1
-                    else:
-                        problem += var == 2 ** (fractional_bits)
+                if fractional_bits is None:
+                    problem += var == gain / self._m
                 else:
-                    if fractional_bits is None:
-                        problem += var == 1
-                    else:
-                        problem += var == round(2 ** (fractional_bits) / self._m)
+                    problem += var == round(gain * 2**fractional_bits / self._m)

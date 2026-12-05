@@ -17,9 +17,9 @@ class FIRDesigner:
     ----------
     filter_order : int
         Order of the filter to be designed.
-    objective : :class:`Objective`
+    objective : :class:`~objective.Objective`
         The objective function to optimize for.
-    constraints : :class:`Constraint` or sequence of :class:`Objective`, optional
+    constraints : :class:`~constraint.Constraint` or sequence of :class:`~constraint.Constraint`, optional
         The constraints to consider during optimization.
     fractional_bits : int, optional
         Number of fractional bits for fixed-point coefficients.
@@ -30,6 +30,13 @@ class FIRDesigner:
         The optional filter in cascade with the designed.
     period : int, default: 1
         The period of the designed filter in relation to the specification.
+    gain : float, default: 1
+        Positive coefficient gain. Frequency objectives and constraints are evaluated
+        using the response divided by this gain, including when a cascade filter is
+        supplied. Returned coefficients retain the gain and, for fixed-point designs,
+        are optimized directly on the specified fractional-bit grid. Coefficient
+        bounds, L1 limits, and bigM apply to the actual, unnormalized coefficients.
+        For an interpolating Nyquist filter, set gain to the Nyquist factor.
     bigM : float, default: 100
         The big-M value to use for Linf constraints.
         An estimate of the maximum absolute coefficient value expected.
@@ -45,6 +52,7 @@ class FIRDesigner:
         "_coefficients",
         "_even_symmetry",
         "_fractional_bits",
+        "_gain",
         "_objective",
         "_odd_order",
         "_period",
@@ -61,8 +69,12 @@ class FIRDesigner:
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         bigM: float = 100,
     ) -> None:
+        if not np.isfinite(gain) or gain <= 0:
+            raise ValueError("gain must be finite and positive")
+
         # Determine if L1 or Linf variables are needed
         need_L1 = objective._need_L1
         need_Linf = objective._need_Linf
@@ -79,6 +91,7 @@ class FIRDesigner:
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
+        self._gain = gain
         self._bigM = bigM
 
         # Create variables
@@ -117,6 +130,7 @@ class FIRDesigner:
             even_symmetry=even_symmetry,
             cascade_filter=cascade_filter,
             period=period,
+            gain=gain,
             L1_coefficients=self._L1_coefficients,
             Linf_coefficients=self._Linf_coefficients,
         )
@@ -130,6 +144,7 @@ class FIRDesigner:
                     even_symmetry=even_symmetry,
                     cascade_filter=cascade_filter,
                     period=period,
+                    gain=gain,
                     L1_coefficients=self._L1_coefficients,
                     Linf_coefficients=self._Linf_coefficients,
                 )
@@ -143,6 +158,7 @@ class FIRDesigner:
                         even_symmetry=even_symmetry,
                         cascade_filter=cascade_filter,
                         period=period,
+                        gain=gain,
                         L1_coefficients=self._L1_coefficients,
                         Linf_coefficients=self._Linf_coefficients,
                     )
@@ -200,6 +216,8 @@ class FIRDesigner:
         """
         Return the impulse response of the optimized FIR filter.
 
+        The coefficients include the configured gain.
+
         Parameters
         ----------
         apytypes : bool, default: False
@@ -218,7 +236,17 @@ class FIRDesigner:
                 int_coeffs = np.hstack((np.flip(int_coeffs), int_coeffs))
             else:
                 int_coeffs = np.hstack((np.flip(int_coeffs[1:]), int_coeffs))
-            apy_coeffs = apy.fx(int_coeffs, bits=self._fractional_bits + 1, frac_bits=0)
+            # Include enough signed bits for the actual coefficients, which may
+            # reach or exceed one when a coefficient gain is used.
+            required_bits = max(
+                (int(value) if value >= 0 else ~int(value)).bit_length() + 1
+                for value in int_coeffs
+            )
+            apy_coeffs = apy.fx(
+                int_coeffs,
+                bits=max(self._fractional_bits + 1, required_bits),
+                frac_bits=0,
+            )
             apy_coeffs >>= self._fractional_bits
             return apy_coeffs
         frac_scale = (
@@ -234,5 +262,7 @@ class FIRDesigner:
     def objective_value(self) -> float:
         """
         The objective value of the optimized problem.
+
+        Frequency objective values use the gain-normalized response.
         """
         return self._problem.objective.value()

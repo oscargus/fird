@@ -32,6 +32,7 @@ class Objective(ABC):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -55,6 +56,9 @@ class Objective(ABC):
             The optional filter in cascade with the designed.
         period : int, default: 1
             The period of the designed filter in relation to the specification.
+        gain : float, default: 1
+            Coefficient gain used to normalize frequency responses. Coefficient
+            bounds and L1 limits apply to the actual, unnormalized coefficients.
         Linf_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
             Binary variables saying if a coefficient is non-zero or not.
         L1_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
@@ -138,6 +142,7 @@ class LinearObjective(Objective):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -156,7 +161,7 @@ class LinearObjective(Objective):
                     Hr = pulp.lpSum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += weight * (Hr * mag - desired) <= delta
                     problem += weight * (desired - Hr * mag) <= delta
             else:
@@ -169,7 +174,7 @@ class LinearObjective(Objective):
                     Hr = pulp.lpSum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += weight * (Hr - desired) <= delta
                     problem += weight * (desired - Hr) <= delta
         else:
@@ -185,7 +190,7 @@ class LinearObjective(Objective):
                     Hr = pulp.lpSum(
                         (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += weight * (Hr * mag - desired) <= delta
                     problem += weight * (desired - Hr * mag) <= delta
 
@@ -199,7 +204,7 @@ class LinearObjective(Objective):
                     Hr = pulp.lpSum(
                         (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
                         for i, v in coefficients.items()
-                    ) / 2 ** (fractional_bits or 0)
+                    ) / (gain * 2 ** (fractional_bits or 0))
                     problem += weight * (Hr - desired) <= delta
                     problem += weight * (desired - Hr) <= delta
 
@@ -522,6 +527,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
@@ -572,6 +578,7 @@ class L1CoefficientsObjective(Objective):
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
+        gain: float = 1,
         Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
         L1_coefficients: dict[int, pulp.LpVariable] | None = None,
     ) -> None:
