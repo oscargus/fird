@@ -14,9 +14,8 @@ integral from 0.5 to 1. Combine it with a ``LinearConstraint`` on the passband;
 see :ref:`sphx_glr_examples_minimizestopbandenergy.py`.
 
 Continuous designs select ``highs`` by default. Integer coefficients or binary
-sparsity indicators select SCIP through ``scip_direct``. Install optional SCIP
-support with ``pip install "fird[scip]"``; otherwise an MIQP solve reports this
-installation command. Explicit solver choices override automatic selection.
+sparsity indicators select SCIP through ``scip_direct``. Both HiGHS and SCIP
+are installed with fird. Explicit solver choices override automatic selection.
 General cascaded responses are currently unsupported; a cascade with constant
 magnitude is supported.
 

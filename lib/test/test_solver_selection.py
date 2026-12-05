@@ -49,22 +49,6 @@ def test_automatic_solver_selection(
     assert results is solver.solve.return_value
 
 
-@pytest.mark.parametrize(
-    "solver_name", [None, "scip_direct", "scip_persistent", "scip"]
-)
-def test_missing_scip_suggests_installation(
-    monkeypatch: pytest.MonkeyPatch, solver_name: str | None
-) -> None:
-    designer = FIRDesigner(0, QuadraticObjective([0, 1], [0.3]), fractional_bits=2)
-    solver = Mock()
-    solver.available.return_value = False
-    monkeypatch.setattr(pyo, "SolverFactory", Mock(return_value=solver))
-    with pytest.raises(RuntimeError, match=r'pip install "fird\[scip\]"'):
-        designer.solve(solver_name)
-    solver.available.assert_called_once_with(exception_flag=False)
-    solver.solve.assert_not_called()
-
-
 @pytest.mark.parametrize("solver_name", ["highs", "gurobi", "cplex"])
 def test_explicit_miqp_solver_is_preserved(
     monkeypatch: pytest.MonkeyPatch, solver_name: str
@@ -99,13 +83,13 @@ def test_fixed_integer_variables_do_not_require_miqp(
 
 @pytest.mark.parametrize("kind", ["integer", "binary"])
 def test_miqp_solver_integration(kind: str) -> None:
-    # Keep ordinary test installs usable without commercial or optional solvers.
+    # Also support source-tree tests in environments without installed solvers.
     candidates = ("scip_direct", "scip", "gurobi", "cplex")
     available = check_available_solvers(
         *(name for name in candidates if name in pyo.SolverFactory)
     )
     if not available:
-        pytest.skip("No MIQP solver available; install fird[scip] to run this test")
+        pytest.skip("No MIQP solver available")
     solver = None if available[0] == "scip_direct" else available[0]
     if kind == "integer":
         designer = FIRDesigner(

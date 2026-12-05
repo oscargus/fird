@@ -8,5 +8,6 @@ API
 
     constraint.rst
     designer.rst
+    farrow.rst
     objective.rst
     util.rst

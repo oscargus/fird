@@ -23,6 +23,7 @@ before_script:
 .run-test:
   script:
     - pip install --editable ".[test]"
+    - python -c 'import pyomo.environ as pyo; assert pyo.SolverFactory("scip_direct").available(exception_flag=False)'
     - pytest
 
 test-3.10:
@@ -45,21 +46,12 @@ test-3.14:
   image: python:3.14
   extends: ".run-test"
 
-test-scip:
-  image: python:3.13
-  extends: ".run-test"
-  script:
-    - pip install --editable ".[test,scip]"
-    - python -c 'import pyomo.environ as pyo; assert pyo.SolverFactory("scip_direct").available(exception_flag=False)'
-    - pytest
-
 pages:
   image: python:latest
   stage: deploy
   script:
     - apt-get install --yes glpk-utils coinor-cbc coinor-clp # python3-highspy highs
-    - pip install pyscipopt
-    - pip install ".[docs,benchmark]"
+    - pip install ".[docs]"
     - python benchmarks/run_benchmarks.py
     - cp benchmark_solvers.png docs/
     - sphinx-build -b html docs public

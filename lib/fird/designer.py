@@ -7,6 +7,7 @@ import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
 from fird.constraint import Constraint
+from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective
 
 
@@ -202,8 +203,8 @@ class FIRDesigner:
         solver : str or Pyomo solver, optional
             A Pyomo solver name or a configured solver instance. If omitted,
             use SCIP's Python interface for mixed-integer quadratic problems
-            (MIQP), and HiGHS otherwise. Install optional SCIP support with
-            ``pip install "fird[scip]"``. Explicit solver choices are preserved.
+            (MIQP), and HiGHS otherwise. Both solvers are installed with fird.
+            Explicit solver choices are preserved.
             For example, to configure a solver:
 
             .. code-block:: python
@@ -219,11 +220,6 @@ class FIRDesigner:
         SolverResults
             Pyomo solver results, including the termination condition.
 
-        Raises
-        ------
-        RuntimeError
-            SCIP was selected for an MIQP but is unavailable. The error includes
-            the command to install the optional SCIP dependency.
         """
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed
@@ -234,17 +230,9 @@ class FIRDesigner:
         if isinstance(solver, str):
             name = solver
             solver = pyo.SolverFactory(name)
-            if (
-                is_miqp
-                and name in ("scip", "scip_direct", "scip_persistent")
-                and not solver.available(exception_flag=False)
-            ):
-                raise RuntimeError(
-                    "SCIP is required for the selected MIQP solver but is not available. "
-                    'Install SCIP support with: pip install "fird[scip]". '
-                    'Then call solve() or solve("scip_direct"), or pass another '
-                    "MIQP-capable Pyomo solver explicitly."
-                )
+            if name in ("scip_direct", "scip_persistent"):
+                # Avoid native output-capture pipe deadlocks on Windows.
+                solver.options.setdefault("display/verblevel", 0)
         return solver.solve(self._problem)
 
     def get_impulse_response(

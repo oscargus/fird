@@ -60,9 +60,9 @@ fird uses `Pyomo <https://pyomo.readthedocs.io/>`__ as the interface to linear p
 Pyomo supports multiple different solvers, both open-source and commercial, and you can select which one to use when you call :meth:`~fird.designer.FIRDesigner.solve`.
 By default, the open-source HiGHS solver is used through the highspy Python package, which is installed with fird.
 Mixed-integer quadratic designs use SCIP's Python interface (``scip_direct``)
-instead. Install it with ``pip install "fird[scip]"``. If SCIP is unavailable,
-an MIQP solve suggests this installation command. Linear mixed-integer designs
-continue to use HiGHS. These defaults apply when no solver is provided.
+instead. Both HiGHS and SCIP are installed with fird. Linear mixed-integer
+designs continue to use HiGHS. Farrow designs with quadratic constraints also
+select SCIP. These defaults apply when no solver is provided.
 
 Pass a Pyomo solver name, such as ``designer.solve("glpk")``, or a configured solver instance::
 

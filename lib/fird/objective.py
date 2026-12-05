@@ -328,8 +328,8 @@ class QuadraticObjective(Objective):
     magnitudes do not have the trigonometric-polynomial form used here.
 
     Continuous designs use HiGHS by default. Designs with integer coefficients
-    or binary sparsity indicators select SCIP automatically; install it with
-    ``pip install "fird[scip]"``. An explicit solver overrides this selection.
+    or binary sparsity indicators select SCIP automatically. Both solvers are
+    installed with fird. An explicit solver overrides this selection.
     Use the "highs" interface for continuous QPs, rather than the older
     "appsi_highs" interface.
     Band-limited quadratic forms can be ill-conditioned at high filter orders;
