@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
-from fird.util import _plot_mag, magnitude_response
+from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -98,6 +98,8 @@ class LinearConstraint(Constraint):
         \left|H_R(\omega) - D(\omega)\right|  \leq \delta(\omega)
 
     where :math:`H_R(\omega)` is the zero-phase magnitude response.
+    For antisymmetric filters, the real amplitude is defined by removing both
+    the linear phase and the factor :math:`-j` from the frequency response.
     This can be rewritten as
 
     .. math::
@@ -143,79 +145,75 @@ class LinearConstraint(Constraint):
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
-        period: int = True,
+        period: int = 1,
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
         # doc-string inherited
-        if odd_order:
-            if cascade_filter is not None:
-                mag_response = magnitude_response(cascade_filter, self._frequencies)
-                for freq, des, dev, mag in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._deviation_points,
-                    mag_response,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(Hr * mag - des <= dev)
-                    problem.constraints.add(des - Hr * mag <= dev)
-            else:
-                for freq, des, dev in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._deviation_points,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(Hr - des <= dev)
-                    problem.constraints.add(des - Hr <= dev)
-        else:
-            if cascade_filter is not None:
-                mag_response = magnitude_response(cascade_filter, self._frequencies)
-                for freq, des, dev, mag in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._deviation_points,
-                    mag_response,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(Hr * mag - des <= dev)
-                    problem.constraints.add(des - Hr * mag <= dev)
-            else:
-                for freq, des, dev in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._deviation_points,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(Hr - des <= dev)
-                    problem.constraints.add(des - Hr <= dev)
+        indices = list(coefficients)
+        scale = gain * 2 ** (fractional_bits or 0)
+        mag_response = (
+            np.ones_like(self._frequencies)
+            if cascade_filter is None
+            else magnitude_response(cascade_filter, self._frequencies)
+        )
+        for freq, desired, deviation, mag in zip(
+            self._frequencies,
+            self._desired_value_points,
+            self._deviation_points,
+            mag_response,
+            strict=True,
+        ):
+            basis = _fir_basis(
+                indices,
+                freq,
+                odd_order=odd_order,
+                even_symmetry=even_symmetry,
+                period=period,
+            )
+            response = (
+                pyo.quicksum(
+                    coefficient * value
+                    for coefficient, value in zip(
+                        coefficients.values(), basis, strict=True
+                    )
+                )
+                * mag
+                / scale
+            )
+            problem.constraints.add(
+                pyo.inequality(desired - deviation, response, desired + deviation)
+            )
 
     def to_objective(self) -> "LinearObjective":
-        # doc-string inherited
+        """
+        Convert positive deviations into inversely proportional error weights.
+
+        Returns
+        -------
+        LinearObjective
+            An objective whose largest allowed deviation has weight one.
+
+        Raises
+        ------
+        ValueError
+            Deviations must be finite and positive. Exact equalities must be
+            kept as separate constraints.
+        """
         from fird.objective import LinearObjective
 
+        if not np.all(np.isfinite(self._deviation_points)) or np.any(
+            self._deviation_points <= 0
+        ):
+            raise ValueError(
+                "Conversion to an objective requires finite, positive deviations; "
+                "keep zero-deviation equalities as separate constraints"
+            )
         return LinearObjective(
             self._frequencies,
             self._desired_value_points,
-            self._deviation_points / np.min(self._deviation_points),
+            np.max(self._deviation_points) / self._deviation_points,
         )
 
     def plot(
@@ -256,7 +254,7 @@ class LinearConstraint(Constraint):
             ax.plot(
                 self._frequencies * frequency_scale,
                 _plot_mag(
-                    self._desired_value_points + self._deviation_points,
+                    self._desired_value_points - self._deviation_points,
                     zero_phase,
                     plot_db,
                 ),
@@ -475,8 +473,8 @@ class CoefficientBoundConstraint(Constraint):
     """
     Constraint that bounds coefficient values.
 
-    If an array is provided, it must be of same length
-    as the filter that will be designed. Use ``float(inf)`` or
+    Bounds are scalar or have one value per independent coefficient, ordered
+    from the center outwards. Use ``float(inf)`` or
     ``float(nan)`` in an array for values that should not be bounded.
 
     Parameters
@@ -512,83 +510,38 @@ class CoefficientBoundConstraint(Constraint):
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
         # doc-string inherited
-        if isinstance(self._upper, float | int):
-            self._upper = np.asarray([self._upper] * len(coefficients))
-        if isinstance(self._lower, float | int):
-            self._lower = np.asarray([self._lower] * len(coefficients))
-        if fractional_bits is None:
-            if self._lower is not None:
-                for coefficient, lower in zip(
-                    coefficients.values(), self._lower, strict=True
-                ):
-                    if np.isfinite(lower):
-                        problem.constraints.add(coefficient >= lower)
-            if self._upper is not None:
-                for coefficient, upper in zip(
-                    coefficients.values(), self._upper, strict=True
-                ):
-                    if np.isfinite(upper):
-                        problem.constraints.add(coefficient <= upper)
-        else:
-            frac_scale = 2**fractional_bits
-            if self._lower is not None:
-                for coefficient, lower in zip(
-                    coefficients.values(), self._lower, strict=True
-                ):
-                    if np.isfinite(lower):
-                        problem.constraints.add(
-                            coefficient >= np.ceil(lower * frac_scale)
-                        )
-            if self._upper is not None:
-                for coefficient, upper in zip(
-                    coefficients.values(), self._upper, strict=True
-                ):
-                    if np.isfinite(upper):
-                        problem.constraints.add(
-                            coefficient <= np.floor(upper * frac_scale)
-                        )
-        # Add tighter bounds to Linf coefficients if present
-        if Linf_coefficients is not None:
-            if self._lower is not None:
-                for coefficient, Linf_cofficient, lower in zip(
-                    coefficients.values(),
-                    Linf_coefficients.values(),
-                    self._lower,
-                    strict=True,
-                ):
-                    if np.isfinite(lower):
-                        if lower > 0:
-                            problem.constraints.add(Linf_cofficient == 1)
-                        else:
-                            if fractional_bits is None:
-                                problem.constraints.add(
-                                    coefficient >= lower * Linf_cofficient
-                                )
-                            else:
-                                problem.constraints.add(
-                                    coefficient
-                                    >= np.ceil(lower * frac_scale) * Linf_cofficient
-                                )
-            if self._upper is not None:
-                for coefficient, Linf_cofficient, upper in zip(
-                    coefficients.values(),
-                    Linf_coefficients.values(),
-                    self._upper,
-                    strict=True,
-                ):
-                    if np.isfinite(upper):
-                        if upper < 0:
-                            problem.constraints.add(Linf_cofficient == 1)
-                        else:
-                            if fractional_bits is None:
-                                problem.constraints.add(
-                                    coefficient <= upper * Linf_cofficient
-                                )
-                            else:
-                                problem.constraints.add(
-                                    coefficient
-                                    <= np.floor(upper * frac_scale) * Linf_cofficient
-                                )
+        # Broadcast into local arrays so the same constraint can be reused with
+        # different filter orders without changing its scalar bounds.
+        shape = (len(coefficients),)
+        lower = np.broadcast_to(
+            np.asarray(-np.inf if self._lower is None else self._lower, dtype=float),
+            shape,
+        )
+        upper = np.broadcast_to(
+            np.asarray(np.inf if self._upper is None else self._upper, dtype=float),
+            shape,
+        )
+        if fractional_bits is not None:
+            scale = 2**fractional_bits
+            lower = np.ceil(lower * scale)
+            upper = np.floor(upper * scale)
+        for (i, coefficient), low, high in zip(
+            coefficients.items(), lower, upper, strict=True
+        ):
+            if np.isfinite(low):
+                problem.constraints.add(coefficient >= low)
+                if Linf_coefficients is not None:
+                    indicator = Linf_coefficients[i]
+                    problem.constraints.add(
+                        indicator == 1 if low > 0 else coefficient >= low * indicator
+                    )
+            if np.isfinite(high):
+                problem.constraints.add(coefficient <= high)
+                if Linf_coefficients is not None:
+                    indicator = Linf_coefficients[i]
+                    problem.constraints.add(
+                        indicator == 1 if high < 0 else coefficient <= high * indicator
+                    )
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
@@ -630,6 +583,13 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
 
 class L1CoefficientsConstraint(Constraint):
+    """
+    Bound the sum of absolute independent coefficients in physical units.
+
+    Symmetry-related copies are counted once. The bound includes the designer's
+    gain and does not depend on the number of fractional bits.
+    """
+
     __slots__ = ("_l1bound",)
 
     _need_L1 = True
@@ -655,7 +615,10 @@ class L1CoefficientsConstraint(Constraint):
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
-        problem.constraints.add(pyo.quicksum(L1_coefficients.values()) <= self._l1bound)
+        problem.constraints.add(
+            pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
+            <= self._l1bound
+        )
 
     def to_objective(self) -> "Objective":
         from fird.objective import L1CoefficientsObjective
@@ -688,6 +651,8 @@ class NyquistConstraint(CoefficientBoundConstraint):
     """
 
     def __init__(self, m: int) -> None:
+        if not isinstance(m, int | np.integer) or m <= 0:
+            raise ValueError("m must be a positive integer")
         self._m = m
 
     def add_to_problem(
@@ -704,6 +669,10 @@ class NyquistConstraint(CoefficientBoundConstraint):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
+        if odd_order or not even_symmetry:
+            raise ValueError(
+                "NyquistConstraint requires an even filter order and even symmetry"
+            )
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:
                 problem.constraints.add(var == 0)

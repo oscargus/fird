@@ -1,7 +1,17 @@
+from unittest.mock import Mock
+
 import numpy as np
+import pyomo.environ as pyo
 import pytest
 
-from fird.constraint import FunctionLinearConstraint, PiecewiseLinearConstraint
+from fird.constraint import (
+    CoefficientBoundConstraint,
+    FunctionLinearConstraint,
+    LinearConstraint,
+    NyquistConstraint,
+    PiecewiseLinearConstraint,
+)
+from fird.designer import FIRDesigner
 from fird.objective import LinearObjective
 
 
@@ -73,3 +83,65 @@ def test_functionlinear_errors() -> None:
         FunctionLinearConstraint([0, 0.3, 0.5], lambda f: (np.cos(f), 0.01))
     with pytest.raises(ValueError, match="Length of points"):
         FunctionLinearConstraint([0, 0.3], lambda f: (np.cos(f), 0.01), [100, 100])
+
+
+def test_conversion_prioritizes_tight_band() -> None:
+    constraint = LinearConstraint([0, 1], [0, 1], [0.1, 1])
+    objective = constraint.to_objective()
+    # A single tap has the same response at both frequencies. The tighter
+    # first band must dominate the compromise between the two desired values.
+    designer = FIRDesigner(0, objective)
+    assert pyo.check_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [1 / 11])
+    np.testing.assert_allclose(objective.to_constraint(1)._deviation_points, [0.1, 1])
+
+
+@pytest.mark.parametrize("deviation", [0, -0.1, np.nan, np.inf])
+def test_conversion_rejects_nonpositive_or_nonfinite_deviations(
+    deviation: float,
+) -> None:
+    constraint = LinearConstraint([0, 1], [0, 1], [deviation, 1])
+    with pytest.raises(ValueError, match="finite, positive deviations"):
+        constraint.to_objective()
+
+
+@pytest.mark.parametrize("fractional_bits", [None, 0, 2])
+def test_coefficient_bounds_can_be_reused(fractional_bits: int | None) -> None:
+    bound = CoefficientBoundConstraint(upper=np.float64(1), lower=-1)
+    for order in (2, 4):
+        designer = FIRDesigner(
+            order,
+            LinearObjective([0, 0.5, 1], [1, 0.5, 0], [1, 1, 1]),
+            bound,
+            fractional_bits=fractional_bits,
+        )
+        assert pyo.check_optimal_termination(designer.solve())
+        taps = designer.get_impulse_response()
+        assert len(taps) == order + 1
+        assert np.all(taps >= -1)
+        assert np.all(taps <= 1)
+
+
+def test_linear_constraint_plot_envelopes() -> None:
+    axes = Mock()
+    LinearConstraint([0, 1], [1, 2], [0.1, 0.2]).plot(axes, zero_phase=True)
+    envelopes = [call.args[1] for call in axes.plot.call_args_list[1:]]
+    np.testing.assert_allclose(np.minimum(*envelopes), [0.9, 1.8])
+    np.testing.assert_allclose(np.maximum(*envelopes), [1.1, 2.2])
+
+
+@pytest.mark.parametrize("m", [0, -1, 1.5])
+def test_nyquist_invalid_factor(m: int | float) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        NyquistConstraint(m)
+
+
+@pytest.mark.parametrize(("order", "even_symmetry"), [(3, True), (2, False)])
+def test_nyquist_requires_integer_center(order: int, even_symmetry: bool) -> None:
+    with pytest.raises(ValueError, match="even filter order and even symmetry"):
+        FIRDesigner(
+            order,
+            LinearObjective([0], [1], [1]),
+            NyquistConstraint(2),
+            even_symmetry=even_symmetry,
+        )

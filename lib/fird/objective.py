@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
-from fird.util import _plot_mag, magnitude_response
+from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -101,6 +101,8 @@ class LinearObjective(Objective):
         \end{array}
 
     where :math:`H_R(\omega)` is the zero-phase magnitude response.
+    For antisymmetric filters, the real amplitude is defined by removing both
+    the linear phase and the factor :math:`-j` from the frequency response.
 
     The values are represented as arrays with *frequencies* :math:`= \omega`,
     *desired_values* :math:`= D(\omega)`, and *weights* :math:`= W(\omega)`.
@@ -149,65 +151,39 @@ class LinearObjective(Objective):
         problem.delta = pyo.Var(domain=pyo.NonNegativeReals)
         delta = problem.delta
         problem.objective = pyo.Objective(expr=delta)
-        if odd_order:
-            if cascade_filter is not None:
-                mag_response = magnitude_response(cascade_filter, self._frequencies)
-                for freq, desired, weight, mag in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._weight_points,
-                    mag_response,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(weight * (Hr * mag - desired) <= delta)
-                    problem.constraints.add(weight * (desired - Hr * mag) <= delta)
-            else:
-                for freq, desired, weight in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._weight_points,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        2 * v * np.cos((i + 0.5) * freq * period * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(weight * (Hr - desired) <= delta)
-                    problem.constraints.add(weight * (desired - Hr) <= delta)
-        else:
-            if cascade_filter is not None:
-                mag_response = magnitude_response(cascade_filter, self._frequencies)
-                for freq, desired, weight, mag in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._weight_points,
-                    mag_response,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(weight * (Hr * mag - desired) <= delta)
-                    problem.constraints.add(weight * (desired - Hr * mag) <= delta)
-
-            else:
-                for freq, desired, weight in zip(
-                    self._frequencies,
-                    self._desired_value_points,
-                    self._weight_points,
-                    strict=True,
-                ):
-                    Hr = pyo.quicksum(
-                        (2 if i else 1) * v * np.cos(i * period * freq * np.pi)
-                        for i, v in coefficients.items()
-                    ) / (gain * 2 ** (fractional_bits or 0))
-                    problem.constraints.add(weight * (Hr - desired) <= delta)
-                    problem.constraints.add(weight * (desired - Hr) <= delta)
+        indices = list(coefficients)
+        scale = gain * 2 ** (fractional_bits or 0)
+        mag_response = (
+            np.ones_like(self._frequencies)
+            if cascade_filter is None
+            else magnitude_response(cascade_filter, self._frequencies)
+        )
+        for freq, desired, weight, mag in zip(
+            self._frequencies,
+            self._desired_value_points,
+            self._weight_points,
+            mag_response,
+            strict=True,
+        ):
+            basis = _fir_basis(
+                indices,
+                freq,
+                odd_order=odd_order,
+                even_symmetry=even_symmetry,
+                period=period,
+            )
+            response = (
+                pyo.quicksum(
+                    coefficient * value
+                    for coefficient, value in zip(
+                        coefficients.values(), basis, strict=True
+                    )
+                )
+                * mag
+                / scale
+            )
+            problem.constraints.add(weight * (response - desired) <= delta)
+            problem.constraints.add(weight * (desired - response) <= delta)
 
     def to_constraint(self, bound: float) -> "LinearConstraint":
         """
@@ -231,10 +207,18 @@ class LinearObjective(Objective):
         """
         from fird.constraint import LinearConstraint
 
+        if not np.all(np.isfinite(self._weight_points)) or np.any(
+            self._weight_points <= 0
+        ):
+            raise ValueError(
+                "Conversion to a constraint requires finite, positive weights"
+            )
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
         return LinearConstraint(
             self._frequencies,
             self._desired_value_points,
-            self._weight_points * bound,
+            bound / self._weight_points,
         )
 
     def plot(
@@ -269,7 +253,7 @@ class LinearObjective(Objective):
         """
         if desired_line is not None:
             ax.plot(
-                self._frequencies,
+                self._frequencies * frequency_scale,
                 _plot_mag(self._desired_value_points, zero_phase, plot_db),
                 desired_line,
                 **kwargs,
@@ -363,7 +347,7 @@ class PiecewiseLinearObjective(LinearObjective):
             b = np.asarray(bounds) * frequency_scale
             if desired_line is not None:
                 d = np.asarray(desired)
-                ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
+                ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line, **kwargs)
             if plot_range:
                 ax.axvspan(*b, color="k", alpha=0.1)
 
@@ -564,6 +548,12 @@ class MaxNonzeroCoefficientsObjective(Objective):
 
 
 class L1CoefficientsObjective(Objective):
+    """
+    Minimize the sum of absolute independent coefficients in physical units.
+
+    Symmetry-related copies are counted once, including for fixed-point designs.
+    """
+
     _need_L1 = True
 
     def __init__(self) -> None:
@@ -587,4 +577,6 @@ class L1CoefficientsObjective(Objective):
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
-        problem.objective = pyo.Objective(expr=pyo.quicksum(L1_coefficients.values()))
+        problem.objective = pyo.Objective(
+            expr=pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
+        )

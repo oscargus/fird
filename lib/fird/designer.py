@@ -98,17 +98,19 @@ class FIRDesigner:
 
         # Create variables
         self._problem.FilterTap = pyo.Var(
-            range((filter_order + 1) // 2),
+            range(filter_order // 2 + 1),
             domain=pyo.Reals if fractional_bits is None else pyo.Integers,
         )
         self._coefficients = self._problem.FilterTap
+        if not even_symmetry and not self._odd_order:
+            self._coefficients[0].fix(0)
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
         self._period = period
         self._L1_coefficients = None
         if need_L1:
             self._problem.FilterTapAbs = pyo.Var(
-                range((filter_order + 1) // 2),
+                range(filter_order // 2 + 1),
                 domain=(
                     pyo.NonNegativeReals
                     if fractional_bits is None
@@ -119,10 +121,12 @@ class FIRDesigner:
         self._Linf_coefficients = None
         if need_Linf:
             self._problem.FilterTapNZ = pyo.Var(
-                range((filter_order + 1) // 2),
+                range(filter_order // 2 + 1),
                 domain=pyo.Binary,
             )
             self._Linf_coefficients = self._problem.FilterTapNZ
+            if not even_symmetry and not self._odd_order:
+                self._Linf_coefficients[0].fix(0)
         objective.add_to_problem(
             self._problem,
             self._coefficients,
@@ -164,7 +168,7 @@ class FIRDesigner:
                         Linf_coefficients=self._Linf_coefficients,
                     )
         if need_L1:
-            for i in range((filter_order + 1) // 2):
+            for i in range(filter_order // 2 + 1):
                 self._problem.constraints.add(
                     self._L1_coefficients[i] >= self._coefficients[i]
                 )
@@ -173,7 +177,7 @@ class FIRDesigner:
                 )
         if need_Linf:
             frac_scale = 2**fractional_bits if fractional_bits is not None else 1
-            for i in range((filter_order + 1) // 2):
+            for i in range(filter_order // 2 + 1):
                 if need_L1:
                     self._problem.constraints.add(
                         self._L1_coefficients[i]
@@ -232,19 +236,17 @@ class FIRDesigner:
         apytypes : bool, default: False
             If True, return the impulse response as an APyTypes array.
         """
-        if apytypes:
-            if self._fractional_bits is None:
-                raise ValueError(
-                    "APyTypes impulse response requires fixed-point coefficients."
-                )
-
-            int_coeffs = np.asarray(
-                [pyo.value(c) for c in self._coefficients.values()], dtype=np.int64
+        if apytypes and self._fractional_bits is None:
+            raise ValueError(
+                "APyTypes impulse response requires fixed-point coefficients."
             )
-            if self._odd_order:
-                int_coeffs = np.hstack((np.flip(int_coeffs), int_coeffs))
-            else:
-                int_coeffs = np.hstack((np.flip(int_coeffs[1:]), int_coeffs))
+        coeffs = np.asarray([pyo.value(c) for c in self._coefficients.values()])
+        left = np.flip(coeffs if self._odd_order else coeffs[1:])
+        if not self._even_symmetry:
+            left = -left
+        impulse_response = np.hstack((left, coeffs))
+        if apytypes:
+            int_coeffs = np.rint(impulse_response).astype(np.int64)
             # Include enough signed bits for the actual coefficients, which may
             # reach or exceed one when a coefficient gain is used.
             required_bits = max(
@@ -261,11 +263,7 @@ class FIRDesigner:
         frac_scale = (
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
-        coeffs = np.asarray([pyo.value(c) for c in self._coefficients.values()])
-        if self._odd_order:
-            return np.hstack((np.flip(coeffs), coeffs)) / frac_scale
-        else:
-            return np.hstack((np.flip(coeffs[1:]), coeffs)) / frac_scale
+        return impulse_response / frac_scale
 
     @property
     def objective_value(self) -> float:
