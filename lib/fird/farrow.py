@@ -385,30 +385,88 @@ class FarrowCoefficientBoundConstraint(FarrowConstraint):
     """
     Bound actual coefficients, optionally only for selected subfilters.
 
-    ``lower`` and ``upper`` are finite scalar bounds. Use multiple constraints
-    to give different branches different bounds. Bounds also support the
-    nonzero-tap objective/constraint without an arbitrary big-M constant.
+    ``lower`` and ``upper`` are finite scalars or sequences with one entry per
+    selected branch. Each branch entry is a scalar or a local-tap array, so
+    unequal-length branches are supported. Entries follow ``subfilters`` order,
+    or polynomial order when it is omitted. Bounds also support the nonzero-tap
+    objective/constraint without an arbitrary big-M constant.
     """
 
     def __init__(
-        self, lower: float, upper: float, *, subfilters: Sequence[int] | None = None
+        self,
+        lower: float | Sequence[npt.ArrayLike],
+        upper: float | Sequence[npt.ArrayLike],
+        *,
+        subfilters: Sequence[int] | None = None,
     ) -> None:
-        if not np.isfinite(lower) or not np.isfinite(upper) or lower > upper:
+        self.lower = self._limits(lower)
+        self.upper = self._limits(upper)
+        if (
+            isinstance(self.lower, float)
+            and isinstance(self.upper, float)
+            and self.lower > self.upper
+        ):
             raise ValueError("coefficient bounds must be finite with lower <= upper")
-        self.lower, self.upper = float(lower), float(upper)
         self.subfilters = subfilters
+
+    @staticmethod
+    def _limits(
+        value: float | Sequence[npt.ArrayLike],
+    ) -> float | tuple[np.ndarray, ...]:
+        if np.isscalar(value) or (isinstance(value, np.ndarray) and value.ndim == 0):
+            value = float(value)
+            if not np.isfinite(value):
+                raise ValueError("coefficient bounds must be finite")
+            return value
+        values = tuple(np.asarray(branch, dtype=float).copy() for branch in value)
+        if not values or any(
+            branch.ndim > 1 or not np.all(np.isfinite(branch)) for branch in values
+        ):
+            raise ValueError(
+                "coefficient bounds must contain finite branch scalars or arrays"
+            )
+        return values
+
+    @staticmethod
+    def _branch_limits(
+        values: float | tuple[np.ndarray, ...], index: int, count: int, length: int
+    ) -> np.ndarray:
+        if isinstance(values, float):
+            return np.full(length, values)
+        if len(values) != count:
+            raise ValueError(
+                "coefficient bounds must have one entry per selected subfilter"
+            )
+        try:
+            return np.broadcast_to(values[index], (length,))
+        except ValueError as exc:
+            raise ValueError("branch bounds must match the subfilter length") from exc
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """Intersect bounds on physical coefficients, accounting for quantization."""
-        for p in _branches(designer, self.subfilters):
+        selected = _branches(designer, self.subfilters)
+        for index, p in enumerate(selected):
             scale = designer._scales[p]
-            lower, upper = self.lower * scale, self.upper * scale
+            lower = (
+                self._branch_limits(
+                    self.lower, index, len(selected), designer.lengths[p]
+                )
+                * scale
+            )
+            upper = (
+                self._branch_limits(
+                    self.upper, index, len(selected), designer.lengths[p]
+                )
+                * scale
+            )
+            if np.any(lower > upper):
+                raise ValueError("coefficient bounds must have lower <= upper")
             if designer.fractional_bits[p] is not None:
                 lower, upper = np.ceil(lower), np.floor(upper)
             for n in range(designer.lengths[p]):
                 var = designer.problem.coefficients[p, n]
-                lb = lower if var.lb is None else max(lower, var.lb)
-                ub = upper if var.ub is None else min(upper, var.ub)
+                lb = lower[n] if var.lb is None else max(lower[n], var.lb)
+                ub = upper[n] if var.ub is None else min(upper[n], var.ub)
                 if lb > ub:
                     raise ValueError("coefficient bounds have no feasible grid value")
                 var.setlb(float(lb))
