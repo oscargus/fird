@@ -25,5 +25,6 @@ magnitude is supported.
 
 .. automodule:: fird.objective
    :members:
+   :exclude-members: ABC, abstractmethod, magnitude_response
    :undoc-members:
    :show-inheritance:

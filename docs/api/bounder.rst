@@ -76,5 +76,6 @@ padding to your solver tolerances and scale, or set it to zero for raw bounds.
 
 .. automodule:: fird.bounder
    :members:
+   :exclude-members: OptSolver
    :inherited-members:
    :show-inheritance:

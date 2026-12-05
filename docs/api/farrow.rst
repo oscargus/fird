@@ -1,5 +1,5 @@
 Farrow filter design
-===================
+====================
 
 ``FarrowDesigner`` jointly optimizes all subfilters in
 
@@ -53,7 +53,7 @@ See :ref:`sphx_glr_examples_farrowcomplexity.py` for an error-versus-complexity
 example, including a separate validation grid.
 
 Error specifications and objectives
-----------------------------------
+-----------------------------------
 
 Frequency and delay arrays define a Cartesian grid. Desired values, weights,
 and error bounds broadcast to ``(len(frequencies), len(delays))``. A 1D array
@@ -104,7 +104,7 @@ grid. High polynomial orders and narrow bands can also produce ill-conditioned
 models; scale the delay parameter sensibly.
 
 Coefficient controls and complexity
-----------------------------------
+-----------------------------------
 
 ``fractional_bits`` accepts a single integer, None for real coefficients, or a
 sequence specifying each branch independently. Fixed-point coefficients are
@@ -147,4 +147,5 @@ API
 
 .. automodule:: fird.farrow
    :members:
+   :exclude-members: ABC, abstractmethod, OptSolver
    :show-inheritance:

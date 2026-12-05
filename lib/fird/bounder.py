@@ -167,6 +167,25 @@ class Bounder(_CoefficientBounder):
 
     This performs two optimization solves per independent coefficient. It does
     not optimize filter order or relax fixed-point/sparsity requirements.
+
+    Parameters
+    ----------
+    filter_order : int
+        Nonnegative order of the FIR filter.
+    constraints : Constraint or sequence of Constraint, optional
+        Constraints defining the feasible coefficient set.
+    fractional_bits : int, optional
+        Nonnegative fractional-bit count. None uses continuous coefficients.
+    even_symmetry : bool, default: True
+        Use even symmetry; False uses odd symmetry.
+    cascade_filter : array-like, optional
+        Impulse response of a filter cascaded with the designed filter.
+    period : int, default: 1
+        Filter period relative to the frequency specification.
+    gain : float, default: 1
+        Positive coefficient gain used to normalize response specifications.
+    bigM : float, default: 100
+        Bound on actual coefficient magnitudes used by sparsity constraints.
     """
 
     def __init__(
@@ -225,6 +244,11 @@ class Bounder(_CoefficientBounder):
         Use the constraint with the same coefficient order and design settings.
         The original constraints are still needed: a bounding box does not
         encode the correlations between coefficients.
+
+        Parameters
+        ----------
+        padding : float, default: 1e-7
+            Finite nonnegative expansion of each endpoint in coefficient units.
         """
         lower, upper = self._bounds()
         padding = self._padding(padding)
@@ -240,6 +264,23 @@ class FarrowBounder(_CoefficientBounder):
     and gain. All branch coefficients are bounded, including symmetric copies.
     There are two solves per local tap. The default solver is SCIP for quadratic
     response bounds and HiGHS for linear specifications, including MILP.
+
+    Parameters
+    ----------
+    lengths : sequence of int
+        Number of local taps per polynomial branch.
+    constraints : FarrowConstraint or sequence of FarrowConstraint, optional
+        Constraints defining the feasible coefficient set.
+    tap_offsets : sequence of int, optional
+        Nonnegative starting tap of each branch; defaults to zero.
+    fractional_bits : int or sequence of int or None, optional
+        Fractional bits per branch. None uses continuous coefficients.
+    symmetry : {None, "alternating"} or sequence, optional
+        Branch symmetry, as in FarrowDesigner. Defaults to no symmetry.
+    base_delay : float, optional
+        Fixed target delay; defaults to half the largest occupied tap index.
+    gain : float, default: 1
+        Positive coefficient gain used to normalize response specifications.
     """
 
     def __init__(
@@ -285,6 +326,11 @@ class FarrowBounder(_CoefficientBounder):
         Padding expands endpoints in actual coefficient units; see
         Bounder.to_constraint. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
+
+        Parameters
+        ----------
+        padding : float, default: 1e-7
+            Finite nonnegative expansion of each endpoint in coefficient units.
         """
         lower, upper = self.get_bounds()
         padding = self._padding(padding)

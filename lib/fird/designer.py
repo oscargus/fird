@@ -219,7 +219,6 @@ class FIRDesigner:
         -------
         SolverResults
             Pyomo solver results, including the termination condition.
-
         """
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed

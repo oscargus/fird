@@ -1,7 +1,7 @@
 """
-===========================================
+============================================
 Minimize the stopband squared-error integral
-===========================================
+============================================
 
 Design a lowpass filter with a passband ripple bound of 0.01 and minimum
 integrated stopband energy. The passband uses a LinearConstraint, while the
@@ -24,7 +24,7 @@ from fird.objective import QuadraticObjective
 # %%
 # Specify a unity passband up to 0.3 times Nyquist and a stopband from 0.5 to 1.
 # Only the passband constraint is sampled. The stopband objective is exactly
-# the integral of |H(f)|**2 from 0.5 to 1, with no transition-band penalty.
+# the integral of ``|H(f)|**2`` from 0.5 to 1, with no transition-band penalty.
 # As with any sampled LinearConstraint, inspect the response between the
 # supplied passband frequencies when strict ripple control is required.
 passband_edge = 0.3

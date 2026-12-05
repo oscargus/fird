@@ -34,7 +34,14 @@ class FarrowConstraint(ABC):
 
     @abstractmethod
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add constraints to the designer's Pyomo model."""
+        """
+        Add constraints to the designer's Pyomo model.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
 
 
 class FarrowObjective(ABC):
@@ -42,10 +49,24 @@ class FarrowObjective(ABC):
 
     @abstractmethod
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add an objective and any auxiliary constraints to the model."""
+        """
+        Add an objective and any auxiliary constraints to the model.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
 
     def value(self, designer: "FarrowDesigner") -> float:
-        """Return the reported objective in the documented physical units."""
+        """
+        Return the reported objective in the documented physical units.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         return float(pyo.value(designer.problem.objective))
 
 
@@ -190,7 +211,14 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         self.projection_count = projection_count
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Build a linear epigraph objective and response constraints."""
+        """
+        Build a linear epigraph objective and response constraints.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         model = designer.problem
         model.error = pyo.Var(domain=pyo.NonNegativeReals)
         errors = self._errors(designer)
@@ -205,12 +233,26 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         model.objective = pyo.Objective(expr=model.error)
 
     def value(self, designer: "FarrowDesigner") -> float:
-        """Return weighted peak amplitude error (not squared error)."""
+        """
+        Return weighted peak amplitude error (not squared error).
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         value = super().value(designer)
         return float(np.sqrt(max(0, value))) if self.method == "quadratic" else value
 
     def to_constraint(self, bound: float) -> "FarrowResponseConstraint":
-        """Bound the same weighted amplitude error by *bound*."""
+        """
+        Bound the same weighted amplitude error by *bound*.
+
+        Parameters
+        ----------
+        bound : float
+            Nonnegative upper limit in the units reported by this objective.
+        """
         return FarrowResponseConstraint(
             self.frequencies,
             self.delays,
@@ -230,6 +272,23 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
     array of nonnegative amplitude bounds broadcasting to the grid shape.
     Quadratic constraints are convex because the bound is a fixed constant.
     The linear method guarantees the bounds using an inscribed polygon.
+
+    Parameters
+    ----------
+    frequencies, delays : 1D array
+        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+    error_bounds : array-like
+        Nonnegative weighted amplitude bounds broadcasting to the grid shape.
+    desired_values : array-like or callable, optional
+        Complex target broadcasting to the grid shape. A callable receives
+        frequency-column and delay-row arrays. Defaults to the fractional-delay
+        response ``exp(-1j*pi*f*(base_delay + mu))``.
+    weights : array-like, default: 1
+        Positive amplitude-error weights broadcasting to the grid shape.
+    method : {"quadratic", "linear"}, default: "quadratic"
+        Exact circular bounds or a conservative inscribed polygon approximation.
+    projection_count : int, default: 16
+        Number of polygon sides for the linear method, at least four.
     """
 
     def __init__(
@@ -252,7 +311,14 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
             raise ValueError("error_bounds must be nonnegative")
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add hard error bounds to the model."""
+        """
+        Add hard error bounds to the model.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         _error_bounds(
             designer,
             self._errors(designer),
@@ -270,10 +336,28 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
     Weights enter once, unlike amplitude weights in minimax specifications.
     This is a sampled sum, not an analytic integral. Quadrature weights can be
     included in ``weights`` when an approximate integral is desired.
+
+    Parameters
+    ----------
+    frequencies, delays : 1D array
+        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+    desired_values : array-like or callable, optional
+        Complex target broadcasting to the grid shape. A callable receives
+        frequency-column and delay-row arrays. Defaults to the fractional-delay
+        response ``exp(-1j*pi*f*(base_delay + mu))``.
+    weights : array-like, default: 1
+        Positive squared-error weights broadcasting to the grid shape.
     """
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add a convex quadratic objective."""
+        """
+        Add a convex quadratic objective.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         designer.problem.objective = pyo.Objective(
             expr=pyo.quicksum(
                 float(weight) * (real**2 + imag**2)
@@ -337,7 +421,14 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
             )
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Build the exact positive semidefinite Gram quadratic form."""
+        """
+        Build the exact positive semidefinite Gram quadratic form.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         indices = list(designer.problem.coefficients)
         powers = np.array([p for p, _ in indices])
         positions = np.array([designer.tap_offsets[p] + n for p, n in indices])
@@ -390,6 +481,15 @@ class FarrowCoefficientBoundConstraint(FarrowConstraint):
     unequal-length branches are supported. Entries follow ``subfilters`` order,
     or polynomial order when it is omitted. Bounds also support the nonzero-tap
     objective/constraint without an arbitrary big-M constant.
+
+    Parameters
+    ----------
+    lower, upper : float or sequence of array-like
+        Finite coefficient endpoints, with lower no greater than upper.
+        Supply a scalar for all selected taps, or one scalar/local-tap array
+        per selected branch, in selection order.
+    subfilters : sequence of int, optional
+        Selected polynomial branch indices. Defaults to all branches in order.
     """
 
     def __init__(
@@ -443,7 +543,14 @@ class FarrowCoefficientBoundConstraint(FarrowConstraint):
             raise ValueError("branch bounds must match the subfilter length") from exc
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Intersect bounds on physical coefficients, accounting for quantization."""
+        """
+        Intersect bounds on physical coefficients, accounting for quantization.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         selected = _branches(designer, self.subfilters)
         for index, p in enumerate(selected):
             scale = designer._scales[p]
@@ -474,7 +581,18 @@ class FarrowCoefficientBoundConstraint(FarrowConstraint):
 
 
 class FarrowFixedCoefficientConstraint(FarrowConstraint):
-    """Fix a coefficient identified by ``(subfilter, local tap index)``."""
+    """
+    Fix a coefficient identified by ``(subfilter, local tap index)``.
+
+    Parameters
+    ----------
+    subfilter : int
+        Zero-based polynomial branch index.
+    tap : int
+        Zero-based local tap index, excluding tap offsets.
+    value : float
+        Finite physical coefficient value, exactly representable on its grid.
+    """
 
     def __init__(self, subfilter: int, tap: int, value: float) -> None:
         self.subfilter = _integer(subfilter, "subfilter")
@@ -484,7 +602,14 @@ class FarrowFixedCoefficientConstraint(FarrowConstraint):
         self.value = float(value)
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Require exact representability for fixed-point designs."""
+        """
+        Require exact representability for fixed-point designs.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         if (self.subfilter, self.tap) not in designer.problem.coefficients:
             raise ValueError("fixed coefficient index is out of range")
         value = self.value * designer._scales[self.subfilter]
@@ -503,6 +628,11 @@ class FarrowDCConstraint(FarrowConstraint):
 
     ``gain`` defaults to one: branch zero sums to designer.gain and all higher
     branches sum to zero. This applies over the entire delay axis, not a grid.
+
+    Parameters
+    ----------
+    gain : float, default: 1
+        Finite DC gain relative to the designer's coefficient gain.
     """
 
     def __init__(self, gain: float = 1) -> None:
@@ -511,7 +641,14 @@ class FarrowDCConstraint(FarrowConstraint):
         self.gain = float(gain)
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add one coefficient-sum equality per branch."""
+        """
+        Add one coefficient-sum equality per branch.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         for p, length in enumerate(designer.lengths):
             designer.problem.constraints.add(
                 pyo.quicksum(
@@ -572,6 +709,13 @@ class FarrowCoefficientObjective(FarrowObjective):
     an implementation-specific count of unique multipliers. Nonzero count uses
     binary indicators and requires finite coefficient bounds. ``subfilters``
     optionally selects branches. L1 is a convex surrogate for sparsity.
+
+    Parameters
+    ----------
+    norm : {"l1", "nonzero"}, default: "l1"
+        Sum of absolute physical coefficients or count of nonzero taps.
+    subfilters : sequence of int, optional
+        Selected polynomial branch indices. Defaults to all branches.
     """
 
     def __init__(
@@ -582,20 +726,49 @@ class FarrowCoefficientObjective(FarrowObjective):
         self.norm, self.subfilters = norm, subfilters
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add the complexity objective."""
+        """
+        Add the complexity objective.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         designer.problem.objective = pyo.Objective(
             expr=pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
         )
 
     def to_constraint(self, bound: float) -> "FarrowCoefficientNormConstraint":
-        """Limit the same norm or tap count."""
+        """
+        Limit the same norm or tap count.
+
+        Parameters
+        ----------
+        bound : float
+            Nonnegative upper limit in the units reported by this objective.
+        """
         return FarrowCoefficientNormConstraint(
             bound, self.norm, subfilters=self.subfilters
         )
 
 
 class FarrowCoefficientNormConstraint(FarrowConstraint):
-    """Limit L1 coefficient norm or nonzero tap count; see FarrowCoefficientObjective."""
+    """
+    Limit L1 coefficient norm or nonzero tap count.
+
+    Parameters
+    ----------
+    bound : float
+        Finite nonnegative upper bound on the norm or tap count.
+    norm : {"l1", "nonzero"}, default: "l1"
+        Sum of absolute physical coefficients or count of nonzero taps.
+    subfilters : sequence of int, optional
+        Selected polynomial branch indices. Defaults to all branches.
+
+    See Also
+    --------
+    FarrowCoefficientObjective
+    """
 
     def __init__(
         self, bound: float, norm: str = "l1", *, subfilters: Sequence[int] | None = None
@@ -607,7 +780,14 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
         self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """Add the norm or tap-count bound."""
+        """
+        Add the norm or tap-count bound.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer whose Pyomo model supplies the coefficients and constraints.
+        """
         designer.problem.constraints.add(
             pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
             <= self.bound
@@ -758,7 +938,16 @@ class FarrowDesigner:
         return len(self.lengths) - 1
 
     def coefficient(self, subfilter: int, tap: int) -> NumericValue:
-        """Return the Pyomo expression for an actual, unnormalized coefficient."""
+        """
+        Return the Pyomo expression for an actual, unnormalized coefficient.
+
+        Parameters
+        ----------
+        subfilter : int
+            Zero-based polynomial branch index.
+        tap : int
+            Zero-based local tap index, excluding tap offsets.
+        """
         return self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
 
     def _normalized_coefficients(self) -> Iterator[NumericValue]:
@@ -783,6 +972,11 @@ class FarrowDesigner:
         Explicit Pyomo solver names or configured solver instances override
         automatic selection. Return Pyomo results; inspect their termination
         condition before reading coefficients.
+
+        Parameters
+        ----------
+        solver : str or Pyomo solver, optional
+            Solver name or configured instance. None selects a solver automatically.
         """
         if solver is None:
             quadratic_constraints = any(
@@ -822,6 +1016,11 @@ class FarrowDesigner:
         Default arrays retain their different local lengths; offsets are in
         ``tap_offsets``. With padded=True, insert leading/trailing zeros so
         every array spans the common physical tap axis.
+
+        Parameters
+        ----------
+        padded : bool, default: False
+            Pad each branch with zeros to span the common physical tap axis.
         """
         result = []
         for p, length in enumerate(self.lengths):
@@ -837,7 +1036,14 @@ class FarrowDesigner:
         return tuple(result)
 
     def get_impulse_response(self, delay: float) -> np.ndarray:
-        """Evaluate the polynomial at one delay, retaining actual coefficient gain."""
+        """
+        Evaluate the polynomial at one delay, retaining actual coefficient gain.
+
+        Parameters
+        ----------
+        delay : float
+            Finite variable delay in samples, excluding base_delay.
+        """
         if not np.isfinite(delay):
             raise ValueError("delay must be finite")
         # Horner evaluation also avoids allocating powers for large orders.
@@ -849,7 +1055,16 @@ class FarrowDesigner:
     def frequency_response(
         self, frequencies: npt.ArrayLike, delays: npt.ArrayLike
     ) -> np.ndarray:
-        """Return normalized complex H with shape (frequencies, delays)."""
+        """
+        Return normalized complex H with shape (frequencies, delays).
+
+        Parameters
+        ----------
+        frequencies : 1D array
+            Nonempty finite frequencies normalized to Nyquist, in [0, 1].
+        delays : 1D array
+            Nonempty finite variable delays in samples, excluding base_delay.
+        """
         frequencies = _vector(frequencies, "frequencies")
         delays = _vector(delays, "delays")
         if np.any((frequencies < 0) | (frequencies > 1)):
