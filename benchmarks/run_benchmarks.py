@@ -5,7 +5,7 @@ import pyomo.environ  # noqa: F401 -- registers Pyomo solver plugins
 from pyomo.opt import check_available_solvers
 
 solver_names = check_available_solvers(
-    "highs", "cbc", "glpk", "scip", "gurobi", "cplex"
+    "highs", "cbc", "glpk", "scip_direct", "scip", "gurobi", "cplex"
 )
 setup_codes = [
     (

@@ -4,7 +4,7 @@ description = "Optimization-based FIR filter design"
 license = "MIT"
 dynamic = ["version"]
 authors = [{ name = "Oscar Gustafsson", email = "oscar.gustafsson@liu.se" }]
-dependencies = ["numpy", "pyomo>=6.9", "highspy>=1.8", "apytypes"]
+dependencies = ["numpy", "pyomo>=6.9.3", "highspy>=1.8", "apytypes"]
 requires-python = ">= 3.10"
 keywords = [
     "FIR filter",
@@ -31,6 +31,7 @@ Repository = "https://gitlab.liu.se/oscgu95/fird"
 
 [project.optional-dependencies]
 test = ["pytest"]
+scip = ["pyomo>=6.10.1", "pyscipopt>=5.5"]
 docs = [
     "sphinx",
     "furo",

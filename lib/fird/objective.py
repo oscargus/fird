@@ -260,6 +260,243 @@ class LinearObjective(Objective):
             )
 
 
+def _exponential_moments(
+    rates: npt.NDArray[np.float64], lower: float, upper: float
+) -> npt.NDArray[np.complex128]:
+    """Integrate t**n * exp(j*rate*f), n=0,1,2, where f=midpoint+halfwidth*t."""
+    halfwidth = (upper - lower) / 2
+    midpoint = (upper + lower) / 2
+    z = rates * halfwidth
+    moments = np.empty((3, len(rates)), dtype=complex)
+    small = np.abs(z) < 0.1
+    # Taylor evaluation of the analytic integrals avoids cancellation at zero
+    # and on narrow bands. These are moments, not frequency-grid samples.
+    for degree in range(3):
+        value = np.zeros(np.count_nonzero(small), dtype=complex)
+        term = np.ones_like(value)
+        for power in range(17):
+            if (degree + power) % 2 == 0:
+                value += term * (2 / (degree + power + 1))
+            term *= 1j * z[small] / (power + 1)
+        moments[degree, small] = value
+    large_z = z[~small]
+    sine = np.sin(large_z)
+    cosine = np.cos(large_z)
+    moments[0, ~small] = 2 * sine / large_z
+    moments[1, ~small] = 2j * (sine - large_z * cosine) / large_z**2
+    moments[2, ~small] = (
+        2 * ((large_z**2 - 2) * sine + 2 * large_z * cosine) / large_z**3
+    )
+    return moments * (halfwidth * np.exp(1j * rates * midpoint))
+
+
+class QuadraticObjective(Objective):
+    r"""
+    Minimize analytically integrated weighted squared response error.
+
+    For normalized frequency :math:`f` (Nyquist is 1), minimize
+
+    .. math::
+
+        J = \sum_b \int_{l_b}^{u_b} W_b(f)
+            \left(H_R(f)/\mathrm{gain} - D_b(f)\right)^2\,df.
+
+    Only the supplied bands contribute. Desired values and weights may each
+    be constant per band or linearly interpolated between band endpoints.
+    Products of the FIR sine/cosine basis are integrated analytically to form
+    a quadratic polynomial in the coefficient variables; no grid is sampled.
+    The constant term is included, so the objective value is the integral.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered pairs of band endpoints in [0, 1], e.g. [0, 0.3, 0.5, 1].
+        Bands must have positive widths and may touch but must not overlap.
+    desired_values : sequence of float
+        One value per band for constant targets, or one value per endpoint
+        for linear interpolation within each band.
+    weights : sequence of float, optional
+        Nonnegative weights, defaulting to one. Accepts one value per band
+        or one value per endpoint. Weights multiply the squared error once.
+
+    Notes
+    -----
+    Gain, period, both symmetries, and fixed-point coefficient grids are
+    supported. Antisymmetric amplitude uses the same -j convention as
+    LinearObjective. A cascade is supported only when its magnitude is
+    constant (a single nonzero tap, with optional delay); general cascade
+    magnitudes do not have the trigonometric-polynomial form used here.
+
+    Continuous designs use HiGHS by default. Designs with integer coefficients
+    or binary sparsity indicators select SCIP automatically; install it with
+    ``pip install "fird[scip]"``. An explicit solver overrides this selection.
+    Use the "highs" interface for continuous QPs, rather than the older
+    "appsi_highs" interface.
+    Band-limited quadratic forms can be ill-conditioned at high filter orders;
+    solver tolerances and numerical regularization may require adjustment.
+
+    See Also
+    --------
+    PiecewiseLinearObjective
+    LinearObjective
+    """
+
+    __slots__ = ("_bound_pairs", "_desired_values_pairs", "_weights")
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: Sequence[float],
+        weights: Sequence[float] | None = None,
+    ) -> None:
+        endpoints = np.asarray(bounds, dtype=float)
+        if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
+            raise ValueError("bounds must be a nonempty, even-length sequence")
+        if not np.all(np.isfinite(endpoints)) or np.any(
+            (endpoints < 0) | (endpoints > 1)
+        ):
+            raise ValueError("bounds must be finite and in [0, 1]")
+        pairs = endpoints.reshape(-1, 2)
+        if np.any(pairs[:, 0] >= pairs[:, 1]) or np.any(pairs[1:, 0] < pairs[:-1, 1]):
+            raise ValueError(
+                "bands must be ordered, nonoverlapping, and have positive widths"
+            )
+        self._bound_pairs = pairs.copy()
+        self._desired_values_pairs = self._endpoint_values(
+            desired_values, "desired_values"
+        )
+        self._weights = self._endpoint_values(
+            np.ones(len(pairs)) if weights is None else weights, "weights"
+        )
+        if np.any(self._weights < 0):
+            raise ValueError("weights must be nonnegative")
+
+    def _endpoint_values(
+        self, values: Sequence[float], name: str
+    ) -> npt.NDArray[np.float64]:
+        array = np.asarray(values, dtype=float)
+        bands = len(self._bound_pairs)
+        if array.ndim != 1 or array.size not in (bands, 2 * bands):
+            raise ValueError(f"{name} must have one value per band or per endpoint")
+        if not np.all(np.isfinite(array)):
+            raise ValueError(f"{name} must be finite")
+        if array.size == bands:
+            return np.repeat(array[:, None], 2, axis=1)
+        return array.reshape(bands, 2).copy()
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        gain: float = 1,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
+    ) -> None:
+        cascade_gain = 1.0
+        if cascade_filter is not None:
+            cascade = np.asarray(cascade_filter, dtype=float)
+            if (
+                cascade.ndim != 1
+                or not cascade.size
+                or not np.all(np.isfinite(cascade))
+            ):
+                raise ValueError("cascade_filter must be a finite, nonempty 1D array")
+            if np.count_nonzero(cascade) > 1:
+                raise NotImplementedError(
+                    "Analytic QuadraticObjective requires a constant cascade magnitude"
+                )
+            cascade_gain = float(np.sum(np.abs(cascade)))
+        if not np.isfinite(gain) or gain <= 0:
+            raise ValueError("gain must be finite and positive")
+        indices = np.asarray(list(coefficients), dtype=int)
+        if not indices.size or np.any(indices < 0):
+            raise ValueError("coefficients must have nonnegative integer indices")
+        harmonics = 2 * indices + int(odd_order)
+        rates = np.arange(2 * np.max(harmonics) + 1) * (period * np.pi / 2)
+        amplitude = np.full(len(indices), 2.0)
+        if not odd_order and even_symmetry:
+            amplitude[indices == 0] = 1
+        amplitude *= cascade_gain / (gain * 2 ** (fractional_bits or 0))
+        differences = np.abs(harmonics[:, None] - harmonics[None, :])
+        sums = harmonics[:, None] + harmonics[None, :]
+        quadratic = np.zeros((len(indices), len(indices)))
+        linear = np.zeros(len(indices))
+        constant = 0.0
+        for (lower, upper), desired, weights in zip(
+            self._bound_pairs, self._desired_values_pairs, self._weights, strict=True
+        ):
+            if not np.any(weights):
+                continue
+            moments = _exponential_moments(rates, lower, upper)
+            d0, d1 = np.mean(desired), (desired[1] - desired[0]) / 2
+            w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
+            weighted_cosine = (w0 * moments[0] + w1 * moments[1]).real
+            gram = (
+                weighted_cosine[differences]
+                + (1 if even_symmetry else -1) * weighted_cosine[sums]
+            ) / 2
+            quadratic += amplitude[:, None] * amplitude[None, :] * gram
+            desired_moments = (
+                w0 * d0 * moments[0, harmonics]
+                + (w0 * d1 + w1 * d0) * moments[1, harmonics]
+                + w1 * d1 * moments[2, harmonics]
+            )
+            linear += amplitude * (
+                desired_moments.real if even_symmetry else desired_moments.imag
+            )
+            constant += (upper - lower) * (
+                w0 * d0**2 + (w0 * d1**2 + 2 * w1 * d0 * d1) / 3
+            )
+        variables = list(coefficients.values())
+        problem.objective = pyo.Objective(
+            expr=pyo.quicksum(
+                float(quadratic[i, j])
+                * (1 if i == j else 2)
+                * variables[i]
+                * variables[j]
+                for i in range(len(variables))
+                for j in range(i, len(variables))
+                if quadratic[i, j] != 0
+            )
+            - 2
+            * pyo.quicksum(
+                float(value) * var for value, var in zip(linear, variables, strict=True)
+            )
+            + float(constant)
+        )
+
+    def plot(
+        self,
+        ax: "Axes",
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str | None = "g",
+        plot_db: bool = False,
+        plot_range: bool = False,
+        **kwargs,  # noqa: ANN003
+    ) -> None:
+        """Plot the desired band endpoints and optionally shade the active bands."""
+        for bounds, desired, weights in zip(
+            self._bound_pairs, self._desired_values_pairs, self._weights, strict=True
+        ):
+            scaled_bounds = bounds * frequency_scale
+            if desired_line is not None:
+                ax.plot(
+                    scaled_bounds,
+                    _plot_mag(desired, zero_phase, plot_db),
+                    desired_line,
+                    **kwargs,
+                )
+            if plot_range and np.any(weights):
+                ax.axvspan(*scaled_bounds, color="k", alpha=0.1)
+
+
 class PiecewiseLinearObjective(LinearObjective):
     def __init__(
         self,

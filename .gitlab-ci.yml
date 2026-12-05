@@ -45,6 +45,14 @@ test-3.14:
   image: python:3.14
   extends: ".run-test"
 
+test-scip:
+  image: python:3.13
+  extends: ".run-test"
+  script:
+    - pip install --editable ".[test,scip]"
+    - python -c 'import pyomo.environ as pyo; assert pyo.SolverFactory("scip_direct").available(exception_flag=False)'
+    - pytest
+
 pages:
   image: python:latest
   stage: deploy

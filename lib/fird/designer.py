@@ -193,15 +193,17 @@ class FIRDesigner:
                         <= self._bigM * frac_scale * self._Linf_coefficients[i]
                     )
 
-    def solve(self, solver: str | OptSolver | None = "highs") -> SolverResults:
+    def solve(self, solver: str | OptSolver | None = None) -> SolverResults:
         """
         Optimize FIR filter using *solver*.
 
         Parameters
         ----------
-        solver : str or Pyomo solver, default: "highs"
-            A Pyomo solver name or a configured solver instance. HiGHS is
-            installed through the highspy dependency. None also selects HiGHS.
+        solver : str or Pyomo solver, optional
+            A Pyomo solver name or a configured solver instance. If omitted,
+            use SCIP's Python interface for mixed-integer quadratic problems
+            (MIQP), and HiGHS otherwise. Install optional SCIP support with
+            ``pip install "fird[scip]"``. Explicit solver choices are preserved.
             For example, to configure a solver:
 
             .. code-block:: python
@@ -216,11 +218,33 @@ class FIRDesigner:
         -------
         SolverResults
             Pyomo solver results, including the termination condition.
+
+        Raises
+        ------
+        RuntimeError
+            SCIP was selected for an MIQP but is unavailable. The error includes
+            the command to install the optional SCIP dependency.
         """
+        is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
+            variable.is_integer() and not variable.fixed
+            for variable in self._problem.component_data_objects(pyo.Var, active=True)
+        )
         if solver is None:
-            solver = "highs"
+            solver = "scip_direct" if is_miqp else "highs"
         if isinstance(solver, str):
-            solver = pyo.SolverFactory(solver)
+            name = solver
+            solver = pyo.SolverFactory(name)
+            if (
+                is_miqp
+                and name in ("scip", "scip_direct", "scip_persistent")
+                and not solver.available(exception_flag=False)
+            ):
+                raise RuntimeError(
+                    "SCIP is required for the selected MIQP solver but is not available. "
+                    'Install SCIP support with: pip install "fird[scip]". '
+                    'Then call solve() or solve("scip_direct"), or pass another '
+                    "MIQP-capable Pyomo solver explicitly."
+                )
         return solver.solve(self._problem)
 
     def get_impulse_response(
