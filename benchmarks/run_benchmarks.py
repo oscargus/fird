@@ -1,9 +1,12 @@
 import timeit
 
 import matplotlib.pyplot as plt
-import pulp
+import pyomo.environ  # noqa: F401 -- registers Pyomo solver plugins
+from pyomo.opt import check_available_solvers
 
-solver_names = pulp.listSolvers(onlyAvailable=True)
+solver_names = check_available_solvers(
+    "highs", "cbc", "glpk", "scip", "gurobi", "cplex"
+)
 setup_codes = [
     (
         "32-tap lowpass",
@@ -47,7 +50,7 @@ for design_name, setup_code in setup_codes:
         num, timing = timeit.Timer(
             stmt="d.solve(solver=solver)",
             setup="\n".join(setup_code)
-            + f";import pulp;solver = pulp.getSolver({solver_name!r})",
+            + f";import pyomo.environ as pyo;solver = pyo.SolverFactory({solver_name!r})",
         ).autorange()
         partial_results[solver_name] = timing / num
     results[design_name] = partial_results

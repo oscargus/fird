@@ -56,9 +56,22 @@ Features (will probably never) include
 A note on (mixed integer) linear programming solvers
 ----------------------------------------------------
 
-fird currently uses `puLP <https://coin-or.github.io/pulp/>`__ as the interface to linear programming solvers.
-puLP supports multiple different solvers, both open-source and commercial, and you can select which one to use when you call :class:`~fird.designer.FIRDesigner.solve`.
-By default, the open-source CBC solver is used, which is installed with puLP.
+fird uses `Pyomo <https://pyomo.readthedocs.io/>`__ as the interface to linear programming solvers.
+Pyomo supports multiple different solvers, both open-source and commercial, and you can select which one to use when you call :meth:`~fird.designer.FIRDesigner.solve`.
+By default, the open-source HiGHS solver is used through the highspy Python package, which is installed with fird.
+Both continuous and mixed-integer designs use HiGHS by default.
+
+Pass a Pyomo solver name, such as ``designer.solve("glpk")``, or a configured solver instance::
+
+    import pyomo.environ as pyo
+
+    solver = pyo.SolverFactory("highs")
+    solver.options["time_limit"] = 60
+    results = designer.solve(solver)
+    pyo.assert_optimal_termination(results)
+
+Alternative solvers must be installed separately. See Pyomo's
+`solver installation guide <https://pyomo.readthedocs.io/en/stable/getting_started/solvers.html>`__.
 
 The choice of solver can have a significant impact on the performance (speed and memory usage) of the design process, especially for fixed-point and/or sparse designs.
 There may also be numerical difficulties, especially for significantly overdesigned filters (think reaching 400 dB stopband attenuation).
@@ -72,7 +85,7 @@ are not really valid.
 
 If you want to speed up the design process, there are tricks (to be implemented), but the easiest way is probably to
 get, e.g., `Gurobi <https://www.gurobi.com/>`__ or `CPLEX <https://www.ibm.com/products/ilog-cplex-optimization-studio>`__
-(which are both free for academic use) and significantly faster than CBC in many cases.
+(which are both free for academic use) and may be faster for some designs.
 If you are not in academia, you may just want to go get a coffee. Or simply work with something else for a bit.
 
 Given time etc, there may be benchmarks of different solvers for typical FIR filter design problems in the future.

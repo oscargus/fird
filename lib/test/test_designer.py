@@ -1,10 +1,21 @@
 import numpy as np
-import pulp
+import pyomo.environ as pyo
 import pytest
 
-from fird.constraint import LinearConstraint, NyquistConstraint
+from fird.constraint import (
+    CoefficientBoundConstraint,
+    L1CoefficientsConstraint,
+    LinearConstraint,
+    MaxNonzeroCoefficientsConstraint,
+    NyquistConstraint,
+)
 from fird.designer import FIRDesigner
-from fird.objective import LinearObjective, PiecewiseLinearObjective
+from fird.objective import (
+    L1CoefficientsObjective,
+    LinearObjective,
+    MaxNonzeroCoefficientsObjective,
+    PiecewiseLinearObjective,
+)
 
 
 def test_continuous_lp_fir() -> None:
@@ -30,15 +41,15 @@ def test_nyquist_gain(fractional_bits: int | None, constraint_list: bool) -> Non
         gain=2,
         fractional_bits=fractional_bits,
     )
-    designer.solve(pulp.PULP_CBC_CMD(msg=False))
+    results = designer.solve()
 
-    assert designer._problem.status == pulp.LpStatusOptimal
+    assert pyo.check_optimal_termination(results)
     np.testing.assert_allclose(designer.get_impulse_response(), [0.5, 1, 0.5])
     assert designer.objective_value == pytest.approx(0, abs=1e-8)
     # With one fractional bit, side taps use odd integers. Scaling an already
     # quantized unity-gain design by two would exclude this exact solution.
     if fractional_bits is not None:
-        assert pulp.value(designer._coefficients[1]) == 1
+        assert pyo.value(designer._coefficients[1]) == 1
         np.testing.assert_allclose(
             designer.get_impulse_response(apytypes=True).to_numpy(), [0.5, 1, 0.5]
         )
@@ -83,9 +94,9 @@ def test_gain_response(
         period=period,
         gain=gain,
     )
-    designer.solve(pulp.PULP_CBC_CMD(msg=False))
+    results = designer.solve()
 
-    assert designer._problem.status == pulp.LpStatusOptimal
+    assert pyo.check_optimal_termination(results)
     expected = (
         np.concatenate((taps[::-1], taps))
         if filter_order % 2
@@ -100,3 +111,56 @@ def test_gain_response(
 def test_invalid_gain(gain: float) -> None:
     with pytest.raises(ValueError, match="gain must be finite and positive"):
         FIRDesigner(4, LinearObjective([0], [1], [1]), gain=gain)
+
+
+@pytest.mark.parametrize("solver_name", [None, "highs", "appsi_highs"])
+def test_solver_selection(solver_name: str | None) -> None:
+    designer = FIRDesigner(4, LinearObjective([0, 1], [1, 0], [1, 1]))
+    results = designer.solve(solver_name)
+
+    assert pyo.check_optimal_termination(results)
+    np.testing.assert_allclose(designer.get_impulse_response(), [0.25, 0.5, 0.25])
+
+
+def test_configured_solver_and_resolve() -> None:
+    solver = pyo.SolverFactory("highs")
+    solver.options["time_limit"] = 60
+    designer = FIRDesigner(4, LinearObjective([0, 1], [1, 0], [1, 1]))
+    assert pyo.check_optimal_termination(designer.solve(solver))
+
+    # A configured persistent solver must also see constraints added after a solve.
+    CoefficientBoundConstraint(upper=0.25).add_to_problem(
+        designer._problem, designer._coefficients
+    )
+    assert pyo.check_optimal_termination(designer.solve(solver))
+    assert designer.objective_value == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("fractional_bits", [None, 2])
+@pytest.mark.parametrize("objective_kind", ["response", "l1", "nonzero"])
+def test_coefficient_constraints_and_objectives(
+    fractional_bits: int | None, objective_kind: str
+) -> None:
+    scale = 2 ** (fractional_bits or 0)
+    objectives = {
+        "response": LinearObjective([0, 1], [1, 0], [1, 1]),
+        "l1": L1CoefficientsObjective(),
+        "nonzero": MaxNonzeroCoefficientsObjective(),
+    }
+    designer = FIRDesigner(
+        4,
+        objectives[objective_kind],
+        [
+            NyquistConstraint(2),
+            LinearConstraint([0], [1], [0]),
+            CoefficientBoundConstraint(lower=-1, upper=1),
+            L1CoefficientsConstraint(1.5 * scale),
+            MaxNonzeroCoefficientsConstraint(2),
+        ],
+        gain=2,
+        fractional_bits=fractional_bits,
+    )
+    assert pyo.check_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [0.5, 1, 0.5])
+    expected_objective = {"response": 0, "l1": 1.5 * scale, "nonzero": 2}
+    assert designer.objective_value == pytest.approx(expected_objective[objective_kind])

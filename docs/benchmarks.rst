@@ -5,7 +5,7 @@ These are benchmarks comparing a number of different open-source solvers showing
 Three different FIR filter designs are considered.
 Note the difference of the y-axis/time scales in the plots.
 
-See pulps `interface to solvers <https://coin-or.github.io/pulp/technical/solvers.html>`__ for more information about which solvers the labels refer to.
+See Pyomo's `solver documentation <https://pyomo.readthedocs.io/en/stable/getting_started/solvers.html>`__ for more information about the available solvers.
 
 .. image:: benchmark_solvers.png
    :alt: Solver Benchmarks

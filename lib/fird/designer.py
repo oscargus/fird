@@ -3,7 +3,8 @@ from collections.abc import Sequence
 import apytypes as apy
 import numpy as np
 import numpy.typing as npt
-import pulp
+import pyomo.environ as pyo
+from pyomo.opt import OptSolver, SolverResults
 
 from fird.constraint import Constraint
 from fird.objective import Objective
@@ -87,7 +88,8 @@ class FIRDesigner:
                     need_L1 |= constraint._need_L1
                     need_Linf |= constraint._need_Linf
 
-        self._problem = pulp.LpProblem("fird")
+        self._problem = pyo.ConcreteModel(name="fird")
+        self._problem.constraints = pyo.ConstraintList()
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
@@ -95,33 +97,32 @@ class FIRDesigner:
         self._bigM = bigM
 
         # Create variables
-        self._coefficients = pulp.LpVariable.dict(
-            "FilterTap",
+        self._problem.FilterTap = pyo.Var(
             range((filter_order + 1) // 2),
-            cat="Continuous" if fractional_bits is None else "Integer",
+            domain=pyo.Reals if fractional_bits is None else pyo.Integers,
         )
+        self._coefficients = self._problem.FilterTap
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
         self._period = period
-        self._L1_coefficients = (
-            pulp.LpVariable.dict(
-                "FilterTapAbs",
+        self._L1_coefficients = None
+        if need_L1:
+            self._problem.FilterTapAbs = pyo.Var(
                 range((filter_order + 1) // 2),
-                lowBound=0,
-                cat="Continuous" if fractional_bits is None else "Integer",
+                domain=(
+                    pyo.NonNegativeReals
+                    if fractional_bits is None
+                    else pyo.NonNegativeIntegers
+                ),
             )
-            if need_L1
-            else None
-        )
-        self._Linf_coefficients = (
-            pulp.LpVariable.dict(
-                "FilterTapNZ",
+            self._L1_coefficients = self._problem.FilterTapAbs
+        self._Linf_coefficients = None
+        if need_Linf:
+            self._problem.FilterTapNZ = pyo.Var(
                 range((filter_order + 1) // 2),
-                cat="Binary",
+                domain=pyo.Binary,
             )
-            if need_Linf
-            else None
-        )
+            self._Linf_coefficients = self._problem.FilterTapNZ
         objective.add_to_problem(
             self._problem,
             self._coefficients,
@@ -164,51 +165,59 @@ class FIRDesigner:
                     )
         if need_L1:
             for i in range((filter_order + 1) // 2):
-                self._problem += (
-                    self._L1_coefficients[i] >= self._coefficients[i],
-                    f"L1_pos_{i}",
+                self._problem.constraints.add(
+                    self._L1_coefficients[i] >= self._coefficients[i]
                 )
-                self._problem += (
-                    self._L1_coefficients[i] >= -self._coefficients[i],
-                    f"L1_neg_{i}",
+                self._problem.constraints.add(
+                    self._L1_coefficients[i] >= -self._coefficients[i]
                 )
         if need_Linf:
             frac_scale = 2**fractional_bits if fractional_bits is not None else 1
             for i in range((filter_order + 1) // 2):
                 if need_L1:
-                    self._problem += (
+                    self._problem.constraints.add(
                         self._L1_coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
-                        f"Linf_pos_{i}",
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
                     )
                 else:
-                    self._problem += (
+                    self._problem.constraints.add(
                         self._coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
-                        f"Linf_pos_{i}",
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
                     )
-                    self._problem += (
+                    self._problem.constraints.add(
                         -self._coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i],
-                        f"Linf_neg_{i}",
+                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
                     )
 
-    def solve(self, solver: pulp.LpSolver | None = None) -> None:
+    def solve(self, solver: str | OptSolver | None = "highs") -> SolverResults:
         """
         Optimize FIR filter using *solver*.
 
         Parameters
         ----------
-        solver : :class:`~pulp.LpSolver`, optional
-            The solver to use. To see which solvers are available:
+        solver : str or Pyomo solver, default: "highs"
+            A Pyomo solver name or a configured solver instance. HiGHS is
+            installed through the highspy dependency. None also selects HiGHS.
+            For example, to configure a solver:
 
             .. code-block:: python
 
-                import pulp
+                import pyomo.environ as pyo
 
-                print(pulp.listSolvers(onlyAvailable=True))
+                solver = pyo.SolverFactory("highs")
+                solver.options["time_limit"] = 60
+                designer.solve(solver)
+
+        Returns
+        -------
+        SolverResults
+            Pyomo solver results, including the termination condition.
         """
-        self._problem.solve(solver=solver)
+        if solver is None:
+            solver = "highs"
+        if isinstance(solver, str):
+            solver = pyo.SolverFactory(solver)
+        return solver.solve(self._problem)
 
     def get_impulse_response(
         self, apytypes: bool = False
@@ -230,7 +239,7 @@ class FIRDesigner:
                 )
 
             int_coeffs = np.asarray(
-                [pulp.value(c) for c in self._coefficients.values()], dtype=np.int64
+                [pyo.value(c) for c in self._coefficients.values()], dtype=np.int64
             )
             if self._odd_order:
                 int_coeffs = np.hstack((np.flip(int_coeffs), int_coeffs))
@@ -252,7 +261,7 @@ class FIRDesigner:
         frac_scale = (
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
-        coeffs = np.asarray([pulp.value(c) for c in self._coefficients.values()])
+        coeffs = np.asarray([pyo.value(c) for c in self._coefficients.values()])
         if self._odd_order:
             return np.hstack((np.flip(coeffs), coeffs)) / frac_scale
         else:
@@ -265,4 +274,4 @@ class FIRDesigner:
 
         Frequency objective values use the gain-normalized response.
         """
-        return self._problem.objective.value()
+        return pyo.value(self._problem.objective)

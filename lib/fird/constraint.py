@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
-import pulp
+import pyomo.environ as pyo
 
 from fird.util import _plot_mag, magnitude_response
 
@@ -28,8 +28,8 @@ class Constraint(ABC):
     @abstractmethod
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -37,17 +37,17 @@ class Constraint(ABC):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         """
         Add constraint to an FIR filter optimization problem.
 
         Parameters
         ----------
-        problem : :class:`~pulp.LpProblem`
-            Problem instance to add constraint to.
-        coefficients : dict of int, :class:`~pulp.LpVariable`
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Coefficient variables.
         odd_order : bool, default: True
             If the filter order is odd or even.
@@ -63,9 +63,9 @@ class Constraint(ABC):
         gain : float, default: 1
             Coefficient gain used to normalize frequency responses. Coefficient
             bounds and L1 limits apply to the actual, unnormalized coefficients.
-        Linf_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
+        Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
             Binary variables saying if a coefficient is non-zero or not.
-        L1_coefficients : dict of int, :class:`~pulp.LpVariable`, optional
+        L1_coefficients : :class:`~pyomo.core.base.var.Var`, optional
             Variables with absolute value of the coefficients.
         """
 
@@ -136,8 +136,8 @@ class LinearConstraint(Constraint):
 
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -145,8 +145,8 @@ class LinearConstraint(Constraint):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = True,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         # doc-string inherited
         if odd_order:
@@ -159,12 +159,12 @@ class LinearConstraint(Constraint):
                     mag_response,
                     strict=True,
                 ):
-                    Hr = pulp.lpSum(
+                    Hr = pyo.quicksum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
                     ) / (gain * 2 ** (fractional_bits or 0))
-                    problem += Hr * mag - des <= dev
-                    problem += des - Hr * mag <= dev
+                    problem.constraints.add(Hr * mag - des <= dev)
+                    problem.constraints.add(des - Hr * mag <= dev)
             else:
                 for freq, des, dev in zip(
                     self._frequencies,
@@ -172,12 +172,12 @@ class LinearConstraint(Constraint):
                     self._deviation_points,
                     strict=True,
                 ):
-                    Hr = pulp.lpSum(
+                    Hr = pyo.quicksum(
                         2 * v * np.cos((i + 0.5) * freq * period * np.pi)
                         for i, v in coefficients.items()
                     ) / (gain * 2 ** (fractional_bits or 0))
-                    problem += Hr - des <= dev
-                    problem += des - Hr <= dev
+                    problem.constraints.add(Hr - des <= dev)
+                    problem.constraints.add(des - Hr <= dev)
         else:
             if cascade_filter is not None:
                 mag_response = magnitude_response(cascade_filter, self._frequencies)
@@ -188,12 +188,12 @@ class LinearConstraint(Constraint):
                     mag_response,
                     strict=True,
                 ):
-                    Hr = pulp.lpSum(
+                    Hr = pyo.quicksum(
                         (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
                         for i, v in coefficients.items()
                     ) / (gain * 2 ** (fractional_bits or 0))
-                    problem += Hr * mag - des <= dev
-                    problem += des - Hr * mag <= dev
+                    problem.constraints.add(Hr * mag - des <= dev)
+                    problem.constraints.add(des - Hr * mag <= dev)
             else:
                 for freq, des, dev in zip(
                     self._frequencies,
@@ -201,12 +201,12 @@ class LinearConstraint(Constraint):
                     self._deviation_points,
                     strict=True,
                 ):
-                    Hr = pulp.lpSum(
+                    Hr = pyo.quicksum(
                         (2 if i else 1) * v * np.cos(i * freq * period * np.pi)
                         for i, v in coefficients.items()
                     ) / (gain * 2 ** (fractional_bits or 0))
-                    problem += Hr - des <= dev
-                    problem += des - Hr <= dev
+                    problem.constraints.add(Hr - des <= dev)
+                    problem.constraints.add(des - Hr <= dev)
 
     def to_objective(self) -> "LinearObjective":
         # doc-string inherited
@@ -499,8 +499,8 @@ class CoefficientBoundConstraint(Constraint):
 
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -508,8 +508,8 @@ class CoefficientBoundConstraint(Constraint):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         # doc-string inherited
         if isinstance(self._upper, float | int):
@@ -522,23 +522,31 @@ class CoefficientBoundConstraint(Constraint):
                     coefficients.values(), self._lower, strict=True
                 ):
                     if np.isfinite(lower):
-                        problem += coefficient >= lower
+                        problem.constraints.add(coefficient >= lower)
             if self._upper is not None:
                 for coefficient, upper in zip(
                     coefficients.values(), self._upper, strict=True
                 ):
                     if np.isfinite(upper):
-                        problem += coefficient <= upper
+                        problem.constraints.add(coefficient <= upper)
         else:
             frac_scale = 2**fractional_bits
             if self._lower is not None:
-                for coefficient, lower in zip(coefficients, self._lower, strict=True):
+                for coefficient, lower in zip(
+                    coefficients.values(), self._lower, strict=True
+                ):
                     if np.isfinite(lower):
-                        problem += coefficient >= np.ceil(lower * frac_scale)
+                        problem.constraints.add(
+                            coefficient >= np.ceil(lower * frac_scale)
+                        )
             if self._upper is not None:
-                for coefficient, upper in zip(coefficients, self._upper, strict=True):
+                for coefficient, upper in zip(
+                    coefficients.values(), self._upper, strict=True
+                ):
                     if np.isfinite(upper):
-                        problem += coefficient <= np.floor(upper * frac_scale)
+                        problem.constraints.add(
+                            coefficient <= np.floor(upper * frac_scale)
+                        )
         # Add tighter bounds to Linf coefficients if present
         if Linf_coefficients is not None:
             if self._lower is not None:
@@ -550,14 +558,16 @@ class CoefficientBoundConstraint(Constraint):
                 ):
                     if np.isfinite(lower):
                         if lower > 0:
-                            problem += Linf_cofficient == 1
+                            problem.constraints.add(Linf_cofficient == 1)
                         else:
                             if fractional_bits is None:
-                                problem += -coefficient <= lower * Linf_cofficient
+                                problem.constraints.add(
+                                    coefficient >= lower * Linf_cofficient
+                                )
                             else:
-                                problem += (
-                                    -coefficient
-                                    <= np.ceil(lower * frac_scale) * Linf_cofficient
+                                problem.constraints.add(
+                                    coefficient
+                                    >= np.ceil(lower * frac_scale) * Linf_cofficient
                                 )
             if self._upper is not None:
                 for coefficient, Linf_cofficient, upper in zip(
@@ -568,12 +578,14 @@ class CoefficientBoundConstraint(Constraint):
                 ):
                     if np.isfinite(upper):
                         if upper < 0:
-                            problem += Linf_cofficient == 1
+                            problem.constraints.add(Linf_cofficient == 1)
                         else:
                             if fractional_bits is None:
-                                problem += (coefficient <= upper * Linf_cofficient,)
+                                problem.constraints.add(
+                                    coefficient <= upper * Linf_cofficient
+                                )
                             else:
-                                problem += (
+                                problem.constraints.add(
                                     coefficient
                                     <= np.floor(upper * frac_scale) * Linf_cofficient
                                 )
@@ -591,8 +603,8 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -600,14 +612,16 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         if Linf_coefficients is None:
             raise ValueError(
                 "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
             )
-        problem += pulp.lpSum(Linf_coefficients.values()) <= self._max_nonzero
+        problem.constraints.add(
+            pyo.quicksum(Linf_coefficients.values()) <= self._max_nonzero
+        )
 
     def to_objective(self) -> "Objective":
         from fird.objective import MaxNonzeroCoefficientsObjective
@@ -625,8 +639,8 @@ class L1CoefficientsConstraint(Constraint):
 
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -634,14 +648,14 @@ class L1CoefficientsConstraint(Constraint):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         if L1_coefficients is None:
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
-        problem += pulp.lpSum(L1_coefficients.values()) <= self._l1bound
+        problem.constraints.add(pyo.quicksum(L1_coefficients.values()) <= self._l1bound)
 
     def to_objective(self) -> "Objective":
         from fird.objective import L1CoefficientsObjective
@@ -678,8 +692,8 @@ class NyquistConstraint(CoefficientBoundConstraint):
 
     def add_to_problem(
         self,
-        problem: pulp.LpProblem,
-        coefficients: dict[int, pulp.LpVariable],
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
@@ -687,14 +701,16 @@ class NyquistConstraint(CoefficientBoundConstraint):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
-        Linf_coefficients: dict[int, pulp.LpVariable] | None = None,
-        L1_coefficients: dict[int, pulp.LpVariable] | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
     ) -> None:
         for i, var in coefficients.items():
             if i and (i % self._m) == 0:
-                problem += var == 0
+                problem.constraints.add(var == 0)
             if i == 0:
                 if fractional_bits is None:
-                    problem += var == gain / self._m
+                    problem.constraints.add(var == gain / self._m)
                 else:
-                    problem += var == round(gain * 2**fractional_bits / self._m)
+                    problem.constraints.add(
+                        var == round(gain * 2**fractional_bits / self._m)
+                    )
