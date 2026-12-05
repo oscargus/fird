@@ -39,7 +39,7 @@ class FarrowConstraint(ABC):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
 
@@ -54,7 +54,7 @@ class FarrowObjective(ABC):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
 
@@ -64,7 +64,7 @@ class FarrowObjective(ABC):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         return float(pyo.value(designer.problem.objective))
@@ -216,7 +216,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         model = designer.problem
@@ -238,7 +238,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         value = super().value(designer)
@@ -316,7 +316,7 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         _error_bounds(
@@ -355,7 +355,7 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         designer.problem.objective = pyo.Objective(
@@ -426,7 +426,7 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         indices = list(designer.problem.coefficients)
@@ -548,7 +548,7 @@ class FarrowCoefficientBoundConstraint(FarrowConstraint):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         selected = _branches(designer, self.subfilters)
@@ -607,7 +607,7 @@ class FarrowFixedCoefficientConstraint(FarrowConstraint):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         if (self.subfilter, self.tap) not in designer.problem.coefficients:
@@ -646,7 +646,7 @@ class FarrowDCConstraint(FarrowConstraint):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         for p, length in enumerate(designer.lengths):
@@ -731,7 +731,7 @@ class FarrowCoefficientObjective(FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         designer.problem.objective = pyo.Objective(
@@ -785,7 +785,7 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         designer.problem.constraints.add(
@@ -803,9 +803,9 @@ class FarrowDesigner:
     lengths : sequence of int
         Number of taps in each subfilter (not orders). Polynomial order is
         ``len(lengths)-1``. Different lengths, including mixed parity, are valid.
-    objective : FarrowObjective
+    objective : :class:`~fird.farrow.FarrowObjective`
         Peak error, sampled least squares, integrated energy, or complexity.
-    constraints : FarrowConstraint or sequence, optional
+    constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).
@@ -975,7 +975,7 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        solver : str or Pyomo solver, optional
+        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
         """
         if solver is None:

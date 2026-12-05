@@ -486,7 +486,7 @@ class QuadraticObjective(Objective):
 
         Parameters
         ----------
-        ax : matplotlib.axes.Axes
+        ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
         frequency_scale : float, default: pi
             Multiplier for frequencies normalized to Nyquist.
@@ -499,7 +499,7 @@ class QuadraticObjective(Objective):
         plot_range : bool, default: False
             Shade bands with nonzero objective weights.
         **kwargs : dict
-            Additional keyword arguments passed to Matplotlib Axes.plot.
+            Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
         for bounds, desired, weights in zip(
             self._bound_pairs, self._desired_values_pairs, self._weights, strict=True

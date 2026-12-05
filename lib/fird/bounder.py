@@ -51,14 +51,14 @@ class _CoefficientBounder:
 
         Parameters
         ----------
-        solver : str or Pyomo solver, optional
+        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             An explicit solver name or configured instance. By default use
             SCIP for quadratic constraints and HiGHS for linear constraints,
             including integer models. String-created default solvers are quiet.
 
         Returns
         -------
-        list of SolverResults
+        list of :class:`~pyomo.opt.results.results_.SolverResults`
             Two results per coefficient, minimum then maximum, in get_bounds
             order. Every coefficient is solved, including fixed coefficients.
 
@@ -172,7 +172,7 @@ class Bounder(_CoefficientBounder):
     ----------
     filter_order : int
         Nonnegative order of the FIR filter.
-    constraints : Constraint or sequence of Constraint, optional
+    constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
     fractional_bits : int, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
@@ -269,7 +269,7 @@ class FarrowBounder(_CoefficientBounder):
     ----------
     lengths : sequence of int
         Number of local taps per polynomial branch.
-    constraints : FarrowConstraint or sequence of FarrowConstraint, optional
+    constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch; defaults to zero.
