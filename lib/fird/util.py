@@ -57,7 +57,7 @@ def magnitude_response(
 
     Returns
     -------
-    magnitude_response : ndarray
+    :class:`~numpy.ndarray`
         The frequency response.
     """
     wexp = np.exp(-1j * frequencies * np.pi)

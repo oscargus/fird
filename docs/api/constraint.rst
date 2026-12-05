@@ -9,5 +9,6 @@ Constraint
 
 .. automodule:: fird.constraint
    :members:
+   :exclude-members: ABC, abstractmethod, magnitude_response
    :undoc-members:
    :show-inheritance:

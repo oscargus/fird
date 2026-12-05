@@ -319,6 +319,11 @@ class QuadraticObjective(Objective):
         Nonnegative weights, defaulting to one. Accepts one value per band
         or one value per endpoint. Weights multiply the squared error once.
 
+    See Also
+    --------
+    PiecewiseLinearObjective
+    LinearObjective
+
     Notes
     -----
     Gain, period, both symmetries, and fixed-point coefficient grids are
@@ -334,11 +339,6 @@ class QuadraticObjective(Objective):
     "appsi_highs" interface.
     Band-limited quadratic forms can be ill-conditioned at high filter orders;
     solver tolerances and numerical regularization may require adjustment.
-
-    See Also
-    --------
-    PiecewiseLinearObjective
-    LinearObjective
     """
 
     __slots__ = ("_bound_pairs", "_desired_values_pairs", "_weights")
@@ -481,7 +481,26 @@ class QuadraticObjective(Objective):
         plot_range: bool = False,
         **kwargs,  # noqa: ANN003
     ) -> None:
-        """Plot the desired band endpoints and optionally shade the active bands."""
+        r"""
+        Plot the desired band endpoints and optionally shade the active bands.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes in which to plot.
+        frequency_scale : float, default: pi
+            Multiplier for frequencies normalized to Nyquist.
+        zero_phase : bool, default: False
+            Retain signed desired amplitudes instead of taking absolute values.
+        desired_line : str or None, default: 'g'
+            Matplotlib line format for the target; None omits the line.
+        plot_db : bool, default: False
+            Plot desired amplitudes as :math:`20\log_{10}` of their magnitude.
+        plot_range : bool, default: False
+            Shade bands with nonzero objective weights.
+        **kwargs : dict
+            Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+        """
         for bounds, desired, weights in zip(
             self._bound_pairs, self._desired_values_pairs, self._weights, strict=True
         ):

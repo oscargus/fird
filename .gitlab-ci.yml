@@ -55,7 +55,7 @@ pages:
     - python benchmarks/run_benchmarks.py
     - cp benchmark_solvers.png docs/
     - cp benchmark_solvers.json docs/
-    - sphinx-build -b html docs public
+    - sphinx-build -b html --fail-on-warning --keep-going docs public
   artifacts:
     paths:
       - public

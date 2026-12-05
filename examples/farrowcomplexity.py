@@ -1,7 +1,7 @@
 """
-===========================================
+============================================
 Farrow filter error and complexity tradeoffs
-===========================================
+============================================
 
 Jointly design a variable fractional-delay filter with unequal subfilter
 lengths. First minimize peak complex error, then minimize nonzero taps with a

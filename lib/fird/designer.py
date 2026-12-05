@@ -19,9 +19,9 @@ class FIRDesigner:
     ----------
     filter_order : int
         Order of the filter to be designed.
-    objective : :class:`~objective.Objective`
+    objective : :class:`~fird.objective.Objective`
         The objective function to optimize for.
-    constraints : :class:`~constraint.Constraint` or sequence of :class:`~constraint.Constraint`, optional
+    constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
     fractional_bits : int, optional
         Number of fractional bits for fixed-point coefficients.
@@ -200,7 +200,7 @@ class FIRDesigner:
 
         Parameters
         ----------
-        solver : str or Pyomo solver, optional
+        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             A Pyomo solver name or a configured solver instance. If omitted,
             use SCIP's Python interface for mixed-integer quadratic problems
             (MIQP), and HiGHS otherwise. Both solvers are installed with fird.
@@ -217,9 +217,8 @@ class FIRDesigner:
 
         Returns
         -------
-        SolverResults
+        :class:`~pyomo.opt.results.results_.SolverResults`
             Pyomo solver results, including the termination condition.
-
         """
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed

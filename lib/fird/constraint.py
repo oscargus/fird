@@ -588,6 +588,11 @@ class L1CoefficientsConstraint(Constraint):
 
     Symmetry-related copies are counted once. The bound includes the designer's
     gain and does not depend on the number of fractional bits.
+
+    Parameters
+    ----------
+    l1bound : float
+        Upper bound on the sum of absolute independent coefficients.
     """
 
     __slots__ = ("_l1bound",)
@@ -647,7 +652,6 @@ class NyquistConstraint(CoefficientBoundConstraint):
     ----------
     m : int
         The Nyquist factor.
-
     """
 
     def __init__(self, m: int) -> None:
