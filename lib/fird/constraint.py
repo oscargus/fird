@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
 from fird._spt import _spt_limits, _term_limit
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -637,6 +638,66 @@ class NyquistConstraint(Constraint):
                     problem.constraints.add(
                         var == round(gain * 2**fractional_bits / self._m)
                     )
+
+
+class ComplexityConstraint(Constraint):
+    r"""
+    Limit weighted SPT multiplier adders, structural adders, and registers.
+
+    Impose :math:`w_AA+w_RR\leq B` using the folded direct-form cost defined by
+    :class:`~fird.objective.ComplexityObjective`. Symmetry-related products
+    share a multiplier, with a pre-adder/subtractor per active pair.
+
+    Parameters
+    ----------
+    bound : float
+        Finite nonnegative upper bound on the weighted hardware cost.
+    adder_weight, register_weight : float, default: 1
+        Finite nonnegative costs, with at least one positive. Zero register
+        weight omits order variables and their constraints. Positive adder
+        weight requires fixed-point precision and finite coefficient bounds.
+    """
+
+    _need_Linf = True
+
+    def __init__(
+        self, bound: float, *, adder_weight: float = 1, register_weight: float = 1
+    ) -> None:
+        self.bound = _complexity_bound(bound)
+        self.adder_weight, self.register_weight = _complexity_weights(
+            adder_weight, register_weight
+        )
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        period: int = 1,
+        Linf_coefficients: pyo.Var | None = None,
+        **kwargs: object,
+    ) -> None:
+        cost = _fir_complexity(
+            problem,
+            coefficients,
+            Linf_coefficients,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+            period=period,
+            adder_weight=self.adder_weight,
+            register_weight=self.register_weight,
+        )
+        problem.constraints.add(cost <= self.bound)
+
+    def to_objective(self) -> "Objective":
+        """Return a hardware-cost objective with the same weights."""
+        from fird.objective import ComplexityObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return ComplexityObjective(
+            adder_weight=self.adder_weight, register_weight=self.register_weight
+        )
 
 
 class SPTTermConstraint(Constraint):

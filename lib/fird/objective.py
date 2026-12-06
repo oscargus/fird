@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
 from fird._spt import _spt_terms
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -807,16 +808,9 @@ class FilterOrderObjective(Objective):
             raise ValueError(
                 "Linf_coefficients must be provided for FilterOrderObjective"
             )
-        parity = int(odd_order)
-        problem.FilterOrder = pyo.Var(
-            domain=pyo.NonNegativeIntegers,
-            bounds=(0, 2 * max(coefficients) + parity),
+        problem.objective = pyo.Objective(
+            expr=_fir_order(problem, coefficients, Linf_coefficients, odd_order)
         )
-        for i in coefficients:
-            problem.constraints.add(
-                problem.FilterOrder >= (2 * i + parity) * Linf_coefficients[i]
-            )
-        problem.objective = pyo.Objective(expr=problem.FilterOrder)
 
 
 class MaxNonzeroCoefficientsObjective(Objective):
@@ -915,6 +909,87 @@ class L1CoefficientsObjective(Objective):
             )
         problem.objective = pyo.Objective(
             expr=pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
+        )
+
+
+class ComplexityObjective(Objective):
+    r"""
+    Minimize weighted adders and word registers in a folded direct-form FIR.
+
+    For each independent coefficient let :math:`T_i` be its CSD term count,
+    :math:`z_i` its nonzero indicator, :math:`K=\sum_i z_i`, and
+    :math:`a=\mathbf{1}_{K>0}`. Let :math:`P` count active symmetry pairs.
+    Multiplier adders number :math:`\sum_i\left(T_i-z_i\right)`; structural
+    adders number :math:`P+K-a`, including symmetry pre-adders/subtractors and
+    accumulation. Thus :math:`A=\sum_iT_i+P-a`. Shifts and signs are free;
+    coefficients do not share partial products. The zero filter costs zero.
+
+    Registers number :math:`R=qN`, where :math:`q` is ``period`` and :math:`N`
+    is the effective order from :class:`~fird.objective.FilterOrderObjective`.
+    The weighted cost is :math:`w_AA+w_RR`. These are word counts, independent
+    of word width; pipeline registers and cascade hardware are excluded.
+
+    Parameters
+    ----------
+    adder_weight, register_weight : float, default: 1
+        Finite nonnegative costs; at least one must be positive. Zero register
+        weight omits order variables and their constraints. Zero adder weight
+        omits CSD variables and permits continuous coefficients.
+
+    Notes
+    -----
+    Positive adder weight requires fixed-point precision and finite
+    :class:`~fird.bound.Bound` endpoints on unfixed independent coefficients.
+    :class:`~fird.constraint.ComplexityConstraint` limits the same cost.
+    """
+
+    _need_Linf = True
+
+    def __init__(self, *, adder_weight: float = 1, register_weight: float = 1) -> None:
+        self.adder_weight, self.register_weight = _complexity_weights(
+            adder_weight, register_weight
+        )
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        gain: float = 1,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
+    ) -> None:
+        problem.objective = pyo.Objective(
+            expr=_fir_complexity(
+                problem,
+                coefficients,
+                Linf_coefficients,
+                odd_order=odd_order,
+                fractional_bits=fractional_bits,
+                period=period,
+                adder_weight=self.adder_weight,
+                register_weight=self.register_weight,
+            )
+        )
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Return a weighted hardware-cost limit with the same weights.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative upper bound on the weighted hardware cost.
+        """
+        from fird.constraint import ComplexityConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return ComplexityConstraint(
+            bound, adder_weight=self.adder_weight, register_weight=self.register_weight
         )
 
 

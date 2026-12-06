@@ -65,6 +65,8 @@ Supported features
   branch-specific coefficient bounds, fixed taps, and complexity limits.
 - Minimum FIR order within a supplied upper bound, and minimum total or maximum
   Farrow subfilter order, using binary nonzero-coefficient indicators.
+- Weighted FIR and Farrow hardware complexity from CSD multiplier adders,
+  structural adders, and word registers, with symmetry folding.
 - Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
   and access to solver settings.
 

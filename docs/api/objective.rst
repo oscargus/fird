@@ -49,6 +49,46 @@ length and its original delay.
    designer.solve()
    order = int(round(designer.objective_value))
 
+:class:`~fird.objective.ComplexityObjective` minimizes a weighted hardware
+cost :math:`C=w_AA+w_RR`. Both weights default to one. The model uses a folded
+direct-form implementation: symmetric or antisymmetric coefficient pairs share
+one CSD multiplier and require a pre-adder or subtractor. For independent
+coefficient term counts :math:`T_i`, exact nonzero indicators :math:`z_i`,
+active coefficient count :math:`K=\sum_i z_i`, active pair count :math:`P`,
+and :math:`a=\mathbf{1}_{K>0}`, the counts are
+
+.. math::
+
+   A_{\mathrm{mult}}=\sum_i\left(T_i-z_i\right),\qquad
+   A_{\mathrm{struct}}=P+K-a,\qquad
+   A=\sum_iT_i+P-a,\qquad R=qN.
+
+Here :math:`N` is the effective filter order and :math:`q` is ``period``.
+The structural count includes symmetry pre-adders and the accumulation of
+coefficient products. Both adders and subtractors count as one, while shifts
+and signs are free. The zero filter costs zero. Registers count words;
+word width, pipeline registers, cross-coefficient partial-product sharing,
+and cascade hardware are excluded. Returned arrays retain their original
+lengths and delays, as with :class:`~fird.objective.FilterOrderObjective`.
+
+Use ``ComplexityObjective(adder_weight=2, register_weight=1)`` to change costs.
+A zero register weight omits all order variables and constraints introduced
+solely for register cost. A zero adder weight omits CSD variables and permits
+continuous coefficients. Other objectives or constraints can still require
+these variables. Weights must be finite and nonnegative, with at least one
+positive. Positive adder weight requires fixed-point precision and finite
+:class:`~fird.bound.Bound` endpoints on unfixed coefficients.
+Use :class:`~fird.constraint.ComplexityConstraint` to impose a weighted cost
+budget while optimizing a frequency objective, or convert with
+:meth:`~fird.objective.ComplexityObjective.to_constraint`.
+
+.. code-block:: python
+
+   from fird.objective import ComplexityObjective
+
+   hardware = ComplexityObjective(adder_weight=1, register_weight=0.25)
+   cost_limit = hardware.to_constraint(20)
+
 :class:`SPTTermObjective() <fird.objective.SPTTermObjective>` minimizes the total number of nonzero signed-power-of-two
 terms across independent FIR coefficients. It requires ``fractional_bits`` and
 finite native bounds (:class:`~fird.bound.Bound`) for every unfixed coefficient. Binary positive

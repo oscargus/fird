@@ -156,6 +156,25 @@ definitions and finite coefficient bounds as the objective. Calling
 :meth:`~fird.farrow.FarrowFilterOrderObjective.to_constraint` preserves the
 objective's aggregation and branch selection.
 
+:class:`~fird.farrow.FarrowComplexityObjective` and
+:class:`~fird.farrow.FarrowComplexityConstraint` combine CSD multiplier adders,
+structural adders, and registers over selected branches. Both accept
+``adder_weight=1``, ``register_weight=1``, and optional ``subfilters``.
+For example, ``FarrowComplexityConstraint(30, register_weight=0.25)`` limits
+:math:`\sum_p A_p+\frac{1}{4}\sum_p N_p\leq30`.
+Symmetric and antisymmetric branches use the folded hardware model of
+:class:`~fird.objective.ComplexityObjective`; branches without symmetry use
+all local taps independently with no pre-adders. Zero branches cost zero.
+Branches use separate delay lines. Registers are summed branch orders using the conventions of
+:class:`~fird.farrow.FarrowFilterOrderObjective`. Tap offsets, interbranch
+combining adders, delay-parameter multipliers, and pipeline registers are
+excluded. Positive adder weight requires fixed-point precision, supporting
+mixed fractional-bit counts; finite coefficient bounds are required on
+selected branches. Zero register weight omits order variables and their
+constraints, unless another component requires them. Zero adder weight omits
+CSD variables and permits continuous branches. Objective/constraint conversion
+preserves weights and selection.
+
 SCIP is selected for quadratic constraints and mixed-integer quadratic
 objectives. HiGHS is selected for LP, MILP, and continuous QP designs. Both are
 installed with fird. An explicit solver overrides this selection. SCIP

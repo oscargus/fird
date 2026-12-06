@@ -16,6 +16,7 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
 from fird._spt import SPTEntry, _spt_limits, _spt_terms, _term_limit
 
 if TYPE_CHECKING:
@@ -1139,6 +1140,144 @@ def _farrow_spt_entries(
         for p in _branches(designer, subfilters)
         for n in range(designer.lengths[p])
     ]
+
+
+def _farrow_complexity(
+    designer: FarrowDesigner,
+    subfilters: Sequence[int] | None,
+    adder_weight: float,
+    register_weight: float,
+) -> NumericValue:
+    selected = _branches(designer, subfilters)
+    model = designer.problem
+    cost = 0
+    if adder_weight:
+        _complexity_terms(designer, "nonzero", selected)
+        for p in selected:
+            length = designer.lengths[p]
+            symmetric = designer.symmetry[p] is not None
+            taps = list(range(length // 2 if symmetric else 0, length))
+            cost += adder_weight * _adder_cost(
+                model,
+                p,
+                [
+                    ((p, n), model.coefficients[p, n], designer.fractional_bits[p])
+                    for n in taps
+                ],
+                [model.nonzero_coefficients[p, n] for n in taps],
+                [symmetric and 2 * n != length - 1 for n in taps],
+            )
+    if register_weight:
+        cost += register_weight * pyo.quicksum(_filter_orders(designer, selected))
+    return cost
+
+
+class FarrowComplexityObjective(FarrowObjective):
+    r"""
+    Minimize weighted adders and registers over selected Farrow subfilters.
+
+    Each symmetric or antisymmetric branch uses the folded direct-form cost of
+    :class:`~fird.objective.ComplexityObjective`; branches without symmetry
+    have no pre-adders and use every local coefficient independently. Sum the
+    branch costs :math:`w_A\sum_p A_p+w_R\sum_p N_p`. Register counts use the
+    order conventions of :class:`~fird.farrow.FarrowFilterOrderObjective`.
+    Branches use separate delay lines. Tap offsets, delay-parameter multipliers,
+    interbranch combining hardware, and pipeline registers are excluded.
+    Word width does not affect counts.
+
+    Parameters
+    ----------
+    adder_weight, register_weight : float, default: 1
+        Finite nonnegative costs, with at least one positive. Zero register
+        weight omits order variables; zero adder weight omits CSD variables.
+    subfilters : sequence of int, optional
+        Selected branches, defaulting to all. Finite coefficient bounds are
+        required. Positive adder weight additionally requires fixed-point
+        precision on selected branches; mixed precision is supported.
+    """
+
+    def __init__(
+        self,
+        *,
+        adder_weight: float = 1,
+        register_weight: float = 1,
+        subfilters: Sequence[int] | None = None,
+    ) -> None:
+        self.adder_weight, self.register_weight = _complexity_weights(
+            adder_weight, register_weight
+        )
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: FarrowDesigner) -> None:
+        designer.problem.objective = pyo.Objective(
+            expr=_farrow_complexity(
+                designer, self.subfilters, self.adder_weight, self.register_weight
+            )
+        )
+
+    def to_constraint(self, bound: float) -> "FarrowComplexityConstraint":
+        """
+        Return a hardware-cost limit preserving weights and branch selection.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative upper bound on the weighted hardware cost.
+        """
+        return FarrowComplexityConstraint(
+            bound,
+            adder_weight=self.adder_weight,
+            register_weight=self.register_weight,
+            subfilters=self.subfilters,
+        )
+
+
+class FarrowComplexityConstraint(FarrowConstraint):
+    r"""
+    Limit weighted hardware cost over selected Farrow subfilters.
+
+    Impose :math:`w_A\sum_p A_p+w_R\sum_p N_p\leq B`, using the branch costs
+    defined by :class:`~fird.farrow.FarrowComplexityObjective`.
+
+    Parameters
+    ----------
+    bound : float
+        Finite nonnegative upper bound on the weighted hardware cost.
+    adder_weight, register_weight : float, default: 1
+        Finite nonnegative costs, with at least one positive. Zero register
+        weight omits order variables; zero adder weight omits CSD variables.
+    subfilters : sequence of int, optional
+        Selected branches, defaulting to all. Finite bounds are required;
+        positive adder weight also requires fixed-point precision.
+    """
+
+    def __init__(
+        self,
+        bound: float,
+        *,
+        adder_weight: float = 1,
+        register_weight: float = 1,
+        subfilters: Sequence[int] | None = None,
+    ) -> None:
+        self.bound = _complexity_bound(bound)
+        self.adder_weight, self.register_weight = _complexity_weights(
+            adder_weight, register_weight
+        )
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: FarrowDesigner) -> None:
+        cost = _farrow_complexity(
+            designer, self.subfilters, self.adder_weight, self.register_weight
+        )
+        designer.problem.constraints.add(cost <= self.bound)
+
+    def to_objective(self) -> FarrowComplexityObjective:
+        """Return a hardware-cost objective preserving weights and branches."""
+        return FarrowComplexityObjective(
+            adder_weight=self.adder_weight,
+            register_weight=self.register_weight,
+            subfilters=self.subfilters,
+        )
 
 
 class FarrowSPTTermObjective(FarrowObjective):
