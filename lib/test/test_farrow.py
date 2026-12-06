@@ -330,9 +330,8 @@ def test_solver_selection(
     monkeypatch.setattr(pyo, "SolverFactory", factory)
     assert designer.solve() is solver.solve.return_value
     factory.assert_called_once_with(expected)
-    if expected == "scip_direct":
-        assert solver.options["display/verblevel"] == 0
-    solver.solve.assert_called_once_with(designer.problem)
+    assert solver.options == {}
+    solver.solve.assert_called_once_with(designer.problem, tee=False)
     factory.reset_mock()
     designer.solve("custom_solver")
     factory.assert_called_once_with("custom_solver")

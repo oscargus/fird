@@ -1,0 +1,220 @@
+"""Solver-independent progress routing and temporary native logging options."""
+
+import io
+import logging
+from collections import Counter
+from collections.abc import Iterator, MutableMapping
+from contextlib import contextmanager, redirect_stdout
+from threading import RLock
+from typing import TextIO, TypeAlias, cast
+
+import pyomo.environ as pyo
+from pyomo.core.base.var import VarData
+
+LogDestination: TypeAlias = bool | TextIO | logging.Logger
+
+
+class _Progress:
+    """Local messages sharing the solver output destination."""
+
+    def __init__(self, destination: LogDestination, verbose: bool) -> None:
+        if not isinstance(verbose, bool):
+            raise TypeError("verbose must be a bool")
+        self.destination = destination
+        self.verbose = verbose
+        self.enabled = destination is not False
+
+    def _emit(self, level: int, message: str, *args: object) -> None:
+        if not self.enabled or (level == logging.DEBUG and not self.verbose):
+            return
+        if isinstance(self.destination, logging.Logger):
+            self.destination.log(level, "[fird] " + message, *args)
+        else:
+            stream = None if self.destination is True else self.destination
+            print(
+                "[fird] " + (message % args if args else message),
+                file=stream,
+                flush=True,
+            )
+
+    def info(self, message: str, *args: object) -> None:
+        self._emit(logging.INFO, message, *args)
+
+    def debug(self, message: str, *args: object) -> None:
+        self._emit(logging.DEBUG, message, *args)
+
+
+def _record_bound_change(variable: VarData, before: tuple) -> None:
+    """Remember construction reductions until solve has an output destination."""
+    after = (*variable.bounds, variable.fixed)
+    if after == before:
+        return
+    model = variable.model()
+    if not hasattr(model, "_fird_bound_changes"):
+        model._fird_bound_changes = []
+    model._fird_bound_changes.append((variable.name, before, after))
+
+
+def _model_progress(model: pyo.ConcreteModel, progress: _Progress) -> None:
+    if not progress.enabled:
+        return
+    variables = list(model.component_data_objects(pyo.Var, active=True))
+    fixed = [var for var in variables if var.fixed]
+    constraints = sum(
+        1 for _ in model.component_data_objects(pyo.Constraint, active=True)
+    )
+    progress.info(
+        "Model: %d variables, %d fixed, %d active constraints",
+        len(variables),
+        len(fixed),
+        constraints,
+    )
+    changes = getattr(model, "_fird_bound_changes", [])
+    if changes:
+        progress.info(
+            "Coefficient bounds: %d intervals tightened, %d coefficients fixed",
+            sum(before[:2] != after[:2] for _, before, after in changes),
+            sum(not before[2] and after[2] for _, before, after in changes),
+        )
+        for name, before, after in changes:
+            progress.debug("Bounds for %s: %s -> %s", name, before[:2], after[:2])
+    binary_groups = Counter(
+        (var.parent_component().local_name, int(pyo.value(var)))
+        for var in fixed
+        if var.is_binary()
+    )
+    for (name, value), count in sorted(binary_groups.items()):
+        progress.info(
+            "Simplification: %d binary variables in %s fixed to %d", count, name, value
+        )
+    widths = getattr(model, "_spt_widths", {})
+    if widths:
+        progress.info(
+            "SPT: %d coefficients require no digit variables; %d digit positions modeled",
+            sum(width == 0 for width in widths.values()),
+            sum(widths.values()),
+        )
+    if progress.verbose:
+        for var in fixed:
+            progress.debug("Fixed %s = %s", var.name, pyo.value(var))
+
+
+class _LoggerStream(io.TextIOBase):
+    def __init__(self, logger: logging.Logger) -> None:
+        self._logger = logger
+        self._pending = ""
+        self._lock = RLock()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        with self._lock:
+            self._pending += text.replace("\r", "\n")
+            while "\n" in self._pending:
+                line, self._pending = self._pending.split("\n", 1)
+                if line.strip():
+                    self._logger.info("%s", line)
+        return len(text)
+
+    def flush(self) -> None:
+        with self._lock:
+            if self._pending.strip():
+                self._logger.info("%s", self._pending)
+            self._pending = ""
+
+
+def _native_options(name: str, enabled: bool) -> dict[str, int | bool | None]:
+    name = name.lower()
+    if "highs" in name:
+        return {"output_flag": enabled, "log_to_console": enabled}
+    if "scip" in name:
+        return {"display/verblevel": 4 if enabled else 0}
+    if "gurobi" in name:
+        return {"OutputFlag": int(enabled), "LogToConsole": int(enabled)}
+    if "cplex" in name:
+        return {
+            "mip_display": 2 if enabled else 0,
+            "simplex_display": int(enabled),
+            "barrier_display": int(enabled),
+        }
+    # Pyomo's GLPK interface represents valueless command-line flags by None.
+    return {
+        "cbc": {"logLevel": int(enabled)},
+        "glpk": {} if enabled else {"quiet": None},
+    }.get(name, {})
+
+
+def _solver_name(solver: object) -> str:
+    name = getattr(solver, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    # Appsi factory wrappers expose the solver class through their MRO.
+    for base in type(solver).__mro__:
+        if _native_options(base.__name__, False):
+            return base.__name__
+    return type(solver).__name__
+
+
+@contextmanager
+def _solver_logging(
+    solver: object, log: LogDestination, verbose: bool = False
+) -> Iterator[_Progress]:
+    """Route progress while restoring caller-owned solver options and streams."""
+    logger_stream = None
+    if log is True or log is False:
+        stream = None
+        enabled = log
+    elif isinstance(log, logging.Logger):
+        logger_stream = _LoggerStream(log)
+        stream = logger_stream
+        enabled = True
+    elif callable(getattr(log, "write", None)) and callable(
+        getattr(log, "flush", None)
+    ):
+        stream = cast("TextIO", log)
+        enabled = True
+    else:
+        raise TypeError("log must be a bool, writable text stream, or logging.Logger")
+
+    progress = _Progress(log, verbose)
+    options = getattr(solver, "options", None)
+    name = _solver_name(solver)
+    settings = _native_options(name, enabled)
+    missing = object()
+    saved = {}
+    config = getattr(solver, "config", None)
+    saved_tee = missing
+    if isinstance(config, MutableMapping) and "tee" in config:
+        value = config["tee"]
+        saved_tee = list(value) if isinstance(value, list) else value
+    try:
+        if isinstance(options, MutableMapping):
+            for key, value in settings.items():
+                # Pyomo ConfigDict.get() returns mutable ConfigValue objects;
+                # indexing retrieves their values instead of saving aliases.
+                saved[key] = options[key] if key in options else missing  # noqa: SIM401 -- ConfigDict.get() returns mutable wrappers.
+                options[key] = value
+            if name == "glpk" and enabled and "quiet" in options:
+                saved["quiet"] = options["quiet"]
+                del options["quiet"]
+        if stream is None:
+            yield progress
+        else:
+            with redirect_stdout(stream):
+                yield progress
+    finally:
+        try:
+            if logger_stream is not None:
+                logger_stream.flush()
+        finally:
+            options = getattr(solver, "options", None)
+            if isinstance(options, MutableMapping):
+                for key, value in saved.items():
+                    if value is missing:
+                        if key in options:
+                            del options[key]
+                    else:
+                        options[key] = value
+            if saved_tee is not missing:
+                solver.config["tee"] = saved_tee

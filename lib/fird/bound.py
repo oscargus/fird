@@ -9,6 +9,13 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._solver_log import (
+    LogDestination,
+    _model_progress,
+    _record_bound_change,
+    _solver_logging,
+    _solver_name,
+)
 from fird.constraint import Constraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
@@ -212,6 +219,7 @@ class Bound:
         for coefficient, low, high in zip(
             coefficients.values(), lower, upper, strict=True
         ):
+            before = (*coefficient.bounds, coefficient.fixed)
             if coefficient.fixed and (
                 (np.isfinite(low) and pyo.value(coefficient) < low)
                 or (np.isfinite(high) and pyo.value(coefficient) > high)
@@ -227,6 +235,7 @@ class Bound:
                 )
 
             _fix_single_value(coefficient, fractional_bits)
+            _record_bound_change(coefficient, before)
 
 
 class FarrowBound:
@@ -451,6 +460,7 @@ class FarrowBound:
                 lower, upper = np.ceil(lower), np.floor(upper)
             for n in range(len(branches[p])):
                 var = branches[p][n]
+                before = (*var.bounds, var.fixed)
                 lb = lower[n] if var.lb is None else max(lower[n], var.lb)
                 ub = upper[n] if var.ub is None else min(upper[n], var.ub)
                 if lb > ub:
@@ -460,6 +470,7 @@ class FarrowBound:
                 var.setlb(float(lb) if np.isfinite(lb) else None)
                 var.setub(float(ub) if np.isfinite(ub) else None)
                 _fix_single_value(var, fractional_bits[p])
+                _record_bound_change(var, before)
 
 
 class _FeasibilityObjective(Objective):
@@ -490,7 +501,13 @@ class _CoefficientBoundSolver:
         self._upper: np.ndarray | None = None
         self.results: list[SolverResults] = []
 
-    def solve(self, solver: str | OptSolver | None = None) -> list[SolverResults]:
+    def solve(
+        self,
+        solver: str | OptSolver | None = None,
+        *,
+        log: LogDestination = False,
+        verbose: bool = False,
+    ) -> list[SolverResults]:
         """
         Minimize and maximize each coefficient over the same feasible set.
 
@@ -499,7 +516,16 @@ class _CoefficientBoundSolver:
         solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             An explicit solver name or configured instance. By default use
             SCIP for quadratic constraints and HiGHS for linear constraints,
-            including integer models. String-created default solvers are quiet.
+            including integer models.
+        log : bool, text stream, or logging.Logger, default: False
+            Suppress progress with False, stream to stdout with True, or send
+            output to a writable text stream or logger (INFO level). Endpoint
+            labels identify the coefficient and optimization direction.
+            Supplied solver logging settings are restored after the call.
+            Python warnings are controlled separately.
+        verbose : bool, default: False
+            Include local DEBUG details such as individual variable fixings.
+            Requires an enabled log destination; logger filters still apply.
 
         Returns
         -------
@@ -533,58 +559,64 @@ class _CoefficientBoundSolver:
             )
             solver = "scip_direct" if quadratic else "highs"
         if isinstance(solver, str):
-            name = solver
-            solver = pyo.SolverFactory(name)
-            if name in ("scip_direct", "scip_persistent"):
-                solver.options.setdefault("display/verblevel", 0)
-            elif name == "highs":
-                solver.options.setdefault("output_flag", False)
-        lower, upper = [], []
-        for var, scale in zip(self._coefficients, self._scales, strict=True):
-            for sense, endpoints in ((pyo.minimize, lower), (pyo.maximize, upper)):
-                label = "minimum" if sense == pyo.minimize else "maximum"
-                self.problem.objective.set_value(var / scale)
-                self.problem.objective.sense = sense
-                try:
-                    result = solver.solve(self.problem, load_solutions=False)
-                    self.results.append(result)
-                    if not pyo.check_optimal_termination(result):
-                        raise RuntimeError(str(result.solver.termination_condition))
-                    self.problem.solutions.load_from(result)
-                    value = float(pyo.value(var))
-                    if var.is_integer():
-                        value = round(value) / scale
-                    else:
-                        value /= scale
-                    # The incumbent is an inner endpoint. Prefer the global
-                    # bound in the enclosing direction when one is supplied.
-                    name = "lower_bound" if sense == pyo.minimize else "upper_bound"
-                    bound = getattr(result.problem, name, None)
+            solver = pyo.SolverFactory(solver)
+        with _solver_logging(solver, log, verbose) as progress:
+            _model_progress(self.problem, progress)
+            progress.info(
+                "Computing %d coefficient endpoints with %s",
+                2 * len(self._coefficients),
+                _solver_name(solver),
+            )
+            lower, upper = [], []
+            for var, scale in zip(self._coefficients, self._scales, strict=True):
+                for sense, endpoints in ((pyo.minimize, lower), (pyo.maximize, upper)):
+                    label = "minimum" if sense == pyo.minimize else "maximum"
+                    progress.info("%s %s", label, var.name)
+                    self.problem.objective.set_value(var / scale)
+                    self.problem.objective.sense = sense
                     try:
-                        bound = float(bound)
-                    except (TypeError, ValueError):
-                        bound = np.nan
-                    if np.isfinite(bound):
-                        if var.is_integer():
-                            bound = (
-                                np.ceil(bound * scale)
-                                if sense == pyo.minimize
-                                else np.floor(bound * scale)
-                            ) / scale
-                        value = (
-                            min(value, bound)
-                            if sense == pyo.minimize
-                            else max(value, bound)
+                        result = solver.solve(
+                            self.problem, load_solutions=False, tee=progress.enabled
                         )
-                    if not np.isfinite(value):
-                        raise RuntimeError("nonfinite coefficient endpoint")
-                except Exception as exc:
-                    raise RuntimeError(
-                        f"Could not solve {label} of {var.name}: {exc}"
-                    ) from exc
-                endpoints.append(value)
-        self._lower, self._upper = np.asarray(lower), np.asarray(upper)
-        return list(self.results)
+                        self.results.append(result)
+                        if not pyo.check_optimal_termination(result):
+                            raise RuntimeError(str(result.solver.termination_condition))
+                        self.problem.solutions.load_from(result)
+                        value = float(pyo.value(var))
+                        if var.is_integer():
+                            value = round(value) / scale
+                        else:
+                            value /= scale
+                        # The incumbent is an inner endpoint. Prefer the global
+                        # bound in the enclosing direction when one is supplied.
+                        name = "lower_bound" if sense == pyo.minimize else "upper_bound"
+                        bound = getattr(result.problem, name, None)
+                        try:
+                            bound = float(bound)
+                        except (TypeError, ValueError):
+                            bound = np.nan
+                        if np.isfinite(bound):
+                            if var.is_integer():
+                                bound = (
+                                    np.ceil(bound * scale)
+                                    if sense == pyo.minimize
+                                    else np.floor(bound * scale)
+                                ) / scale
+                            value = (
+                                min(value, bound)
+                                if sense == pyo.minimize
+                                else max(value, bound)
+                            )
+                        if not np.isfinite(value):
+                            raise RuntimeError("nonfinite coefficient endpoint")
+                    except Exception as exc:
+                        raise RuntimeError(
+                            f"Could not solve {label} of {var.name}: {exc}"
+                        ) from exc
+                    endpoints.append(value)
+                    progress.info("%s %s = %.12g", label, var.name, value)
+            self._lower, self._upper = np.asarray(lower), np.asarray(upper)
+            return list(self.results)
 
     def _bounds(self) -> tuple[np.ndarray, np.ndarray]:
         if self._lower is None or self._upper is None:

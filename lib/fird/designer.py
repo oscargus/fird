@@ -8,6 +8,12 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._solver_log import (
+    LogDestination,
+    _model_progress,
+    _solver_logging,
+    _solver_name,
+)
 from fird.constraint import Constraint
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective
@@ -240,7 +246,13 @@ class FIRDesigner:
                 self._problem.constraints.add(coefficient >= low * indicator)
                 self._problem.constraints.add(coefficient <= high * indicator)
 
-    def solve(self, solver: str | OptSolver | None = None) -> SolverResults:
+    def solve(
+        self,
+        solver: str | OptSolver | None = None,
+        *,
+        log: LogDestination = False,
+        verbose: bool = False,
+    ) -> SolverResults:
         """
         Optimize FIR filter using *solver*.
 
@@ -263,6 +275,17 @@ class FIRDesigner:
                 solver.options["time_limit"] = 60
                 designer.solve(solver)
 
+        log : bool, text stream, or logging.Logger, default: False
+            False suppresses solver progress; True streams it to stdout.
+            A writable text stream receives the output, or a logger receives
+            progress lines at INFO level. Overrides native logging settings
+            for this call and restores supplied solver settings afterward.
+            Python warnings are controlled separately.
+
+        verbose : bool, default: False
+            Include local DEBUG details such as individual variable fixings.
+            Requires an enabled log destination; logger filters still apply.
+
         Returns
         -------
         :class:`~pyomo.opt.results.results_.SolverResults`
@@ -281,12 +304,13 @@ class FIRDesigner:
             )
             solver = "scip_direct" if is_miqp or nonlinear_constraints else "highs"
         if isinstance(solver, str):
-            name = solver
-            solver = pyo.SolverFactory(name)
-            if name in ("scip_direct", "scip_persistent"):
-                # Avoid native output-capture pipe deadlocks on Windows.
-                solver.options.setdefault("display/verblevel", 0)
-        return solver.solve(self._problem)
+            solver = pyo.SolverFactory(solver)
+        with _solver_logging(solver, log, verbose) as progress:
+            _model_progress(self._problem, progress)
+            progress.info("Solving FIR model with %s", _solver_name(solver))
+            result = solver.solve(self._problem, tee=progress.enabled)
+            progress.info("FIR solve finished: %s", result.solver.termination_condition)
+            return result
 
     def get_impulse_response(
         self, apytypes: bool = False

@@ -46,7 +46,7 @@ def test_automatic_solver_selection(
     monkeypatch.setattr(pyo, "SolverFactory", factory)
     results = designer.solve(None) if explicit_none else designer.solve()
     factory.assert_called_once_with(expected)
-    solver.solve.assert_called_once_with(designer._problem)
+    solver.solve.assert_called_once_with(designer._problem, tee=False)
     assert results is solver.solve.return_value
 
 

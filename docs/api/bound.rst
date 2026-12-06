@@ -8,6 +8,10 @@ variable domains unchanged. They take the same constructor arguments as
 This includes gain, fixed-point precision, symmetry, and the relevant FIR
 cascade/period or Farrow branch layout settings.
 
+Their ``solve(..., log=...)`` methods use the common :doc:`solver logging
+interface <designer>`: quiet by default, or output to stdout, a text stream,
+or a logger. Enabled output includes a label for each endpoint solve.
+
 :class:`Bound(lower=..., upper=...) <fird.bound.Bound>` accepts scalars or arrays in physical
 coefficient units. FIR designers apply these directly as variable bounds,
 rounding fixed-point endpoints inwards. NaN, infinity, and omitted endpoints

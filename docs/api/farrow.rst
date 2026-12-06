@@ -1,6 +1,10 @@
 Farrow filter design
 ====================
 
+``FarrowDesigner.solve(..., log=...)`` supports the same :doc:`solver logging
+interface <designer>` as FIR designs and bound solvers: quiet by default,
+or progress to stdout, a text stream, or a logger.
+
 :class:`~fird.farrow.FarrowDesigner` jointly optimizes all subfilters in
 
 .. math::

@@ -19,6 +19,12 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
+from fird._solver_log import (
+    LogDestination,
+    _model_progress,
+    _solver_logging,
+    _solver_name,
+)
 from fird._spt import SPTEntry, _spt_limits, _spt_terms, _term_limit
 
 if TYPE_CHECKING:
@@ -1164,7 +1170,13 @@ class FarrowDesigner:
             axis=-1,
         )
 
-    def solve(self, solver: str | OptSolver | None = None) -> SolverResults:
+    def solve(
+        self,
+        solver: str | OptSolver | None = None,
+        *,
+        log: LogDestination = False,
+        verbose: bool = False,
+    ) -> SolverResults:
         """
         Solve using SCIP for quadratic constraints/MIQP, HiGHS otherwise.
 
@@ -1176,6 +1188,14 @@ class FarrowDesigner:
         ----------
         solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
+        log : bool, text stream, or logging.Logger, default: False
+            Suppress solver progress with False, stream to stdout with True,
+            or send output to a writable text stream or logger (INFO level).
+            Native logging options and configured output routing are restored
+            after the call. Python warnings are controlled separately.
+        verbose : bool, default: False
+            Include local DEBUG details such as individual variable fixings.
+            Requires an enabled log destination; logger filters still apply.
         """
         if solver is None:
             quadratic_constraints = any(
@@ -1195,13 +1215,15 @@ class FarrowDesigner:
                 else "highs"
             )
         if isinstance(solver, str):
-            name = solver
-            solver = pyo.SolverFactory(name)
-            if name in ("scip_direct", "scip_persistent"):
-                # Pyomo captures native SCIP output even with tee=False. Quiet
-                # output avoids Windows pipe deadlocks during longer solves.
-                solver.options.setdefault("display/verblevel", 0)
-        return solver.solve(self.problem)
+            solver = pyo.SolverFactory(solver)
+        with _solver_logging(solver, log, verbose) as progress:
+            _model_progress(self.problem, progress)
+            progress.info("Solving Farrow model with %s", _solver_name(solver))
+            result = solver.solve(self.problem, tee=progress.enabled)
+            progress.info(
+                "Farrow solve finished: %s", result.solver.termination_condition
+            )
+            return result
 
     @property
     def objective_value(self) -> float:
