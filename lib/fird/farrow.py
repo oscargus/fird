@@ -16,6 +16,8 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._spt import SPTEntry, _spt_limits, _spt_terms, _term_limit
+
 if TYPE_CHECKING:
     from fird.bound import FarrowBound
 
@@ -974,3 +976,106 @@ class FarrowDesigner:
             [pyo.value(c) for c in self._normalized_coefficients()], dtype=float
         )
         return self._basis(frequencies, delays) @ values
+
+
+def _farrow_spt_entries(
+    designer: FarrowDesigner, subfilters: Sequence[int] | None
+) -> list[SPTEntry]:
+    return [
+        ((p, n), designer.problem.coefficients[p, n], designer.fractional_bits[p])
+        for p in _branches(designer, subfilters)
+        for n in range(designer.lengths[p])
+    ]
+
+
+class FarrowSPTTermObjective(FarrowObjective):
+    """
+    Minimize nonzero CSD digits over selected Farrow branches.
+
+    Selected branches require fixed-point coefficients and finite bounds on
+    unfixed taps. Mixed fractional precision is supported. Digits are signed
+    and nonadjacent. Local taps, including symmetric copies, count separately.
+    Omitted ``subfilters`` selects all branches in polynomial order.
+    """
+
+    def __init__(self, *, subfilters: Sequence[int] | None = None) -> None:
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: FarrowDesigner) -> None:
+        terms = _spt_terms(
+            designer.problem, _farrow_spt_entries(designer, self.subfilters)
+        )
+        designer.problem.objective = pyo.Objective(expr=pyo.quicksum(terms))
+
+    def to_constraint(self, bound: int) -> "FarrowSPTTermConstraint":
+        return FarrowSPTTermConstraint(bound, subfilters=self.subfilters)
+
+
+class FarrowSPTTermConstraint(FarrowConstraint):
+    """
+    Limit total and/or per-tap SPT terms on selected Farrow branches.
+
+    Parameters
+    ----------
+    max_terms : int, optional
+        Total budget over selected local taps, including symmetric copies.
+    per_coefficient_terms : int or sequence, optional
+        One limit for all selected taps, or one scalar/local-tap array per
+        selected branch in selection order. At least one limit is required.
+    subfilters : sequence of int, optional
+        Selected branches. Defaults to all branches in polynomial order.
+
+    Notes
+    -----
+    Selected taps require fixed-point precision and finite bounds. Nonzero
+    signed digits cannot be adjacent. Single remaining values are fixed using
+    bounds and the applicable term budgets before solving.
+    """
+
+    def __init__(
+        self,
+        max_terms: int | None = None,
+        *,
+        per_coefficient_terms: int | Sequence[int | Sequence[int]] | None = None,
+        subfilters: Sequence[int] | None = None,
+    ) -> None:
+        if max_terms is None and per_coefficient_terms is None:
+            raise ValueError("supply max_terms or per_coefficient_terms")
+        self.max_terms = None if max_terms is None else _term_limit(max_terms)
+        if per_coefficient_terms is None:
+            self.per_coefficient_terms = None
+        elif np.isscalar(per_coefficient_terms):
+            self.per_coefficient_terms = _term_limit(per_coefficient_terms)
+        else:
+            self.per_coefficient_terms = tuple(
+                _term_limit(branch)
+                if np.isscalar(branch)
+                else tuple(_term_limit(v) for v in branch)
+                for branch in per_coefficient_terms
+            )
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: FarrowDesigner) -> None:
+        entries = _farrow_spt_entries(designer, self.subfilters)
+        limits = self.per_coefficient_terms
+        if isinstance(limits, int):
+            limits = [limits] * len(entries)
+        elif limits is not None:
+            selected = _branches(designer, self.subfilters)
+            if len(limits) != len(selected):
+                raise ValueError("per_coefficient_terms must match selected branches")
+            try:
+                limits = [
+                    int(value)
+                    for p, branch in zip(selected, limits, strict=True)
+                    for value in np.broadcast_to(branch, (designer.lengths[p],))
+                ]
+            except ValueError as exc:
+                raise ValueError(
+                    "per_coefficient_terms must match branch lengths"
+                ) from exc
+        _spt_limits(designer.problem, entries, self.max_terms, limits)
+
+    def to_objective(self) -> FarrowSPTTermObjective:
+        """Return the SPT objective with the same branch selection."""
+        return FarrowSPTTermObjective(subfilters=self.subfilters)

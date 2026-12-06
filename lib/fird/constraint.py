@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._spt import _spt_limits, _term_limit
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
@@ -201,7 +202,7 @@ class LinearConstraint(Constraint):
             Deviations must be finite and positive. Exact equalities must be
             kept as separate constraints.
         """
-        from fird.objective import LinearObjective
+        from fird.objective import LinearObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
         if not np.all(np.isfinite(self._deviation_points)) or np.any(
             self._deviation_points <= 0
@@ -219,6 +220,7 @@ class LinearConstraint(Constraint):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -341,6 +343,7 @@ class PiecewiseLinearConstraint(LinearConstraint):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -431,6 +434,7 @@ class FunctionLinearConstraint(LinearConstraint):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -511,7 +515,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         )
 
     def to_objective(self) -> "Objective":
-        from fird.objective import MaxNonzeroCoefficientsObjective
+        from fird.objective import MaxNonzeroCoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return MaxNonzeroCoefficientsObjective()
 
@@ -560,7 +564,7 @@ class L1CoefficientsConstraint(Constraint):
         )
 
     def to_objective(self) -> "Objective":
-        from fird.objective import L1CoefficientsObjective
+        from fird.objective import L1CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return L1CoefficientsObjective()
 
@@ -621,3 +625,63 @@ class NyquistConstraint(Constraint):
                     problem.constraints.add(
                         var == round(gain * 2**fractional_bits / self._m)
                     )
+
+
+class SPTTermConstraint(Constraint):
+    """
+    Limit total and/or per-coefficient nonzero CSD digits for an FIR filter.
+
+    Parameters
+    ----------
+    max_terms : int, optional
+        Total SPT term budget across independent coefficients, counted once
+        per symmetry group. Omit when only per-coefficient limits are needed.
+    per_coefficient_terms : int or sequence of int, optional
+        One limit for all independent coefficients or one per coefficient in
+        center-out order. At least one type of limit must be supplied.
+
+    Notes
+    -----
+    Requires fixed-point coefficients and finite bounds on each unfixed tap.
+    Nonzero signed digits cannot be adjacent. Bounds and limits that leave a
+    single representable value fix that coefficient before solving.
+    """
+
+    def __init__(
+        self,
+        max_terms: int | None = None,
+        *,
+        per_coefficient_terms: int | Sequence[int] | None = None,
+    ) -> None:
+        if max_terms is None and per_coefficient_terms is None:
+            raise ValueError("supply max_terms or per_coefficient_terms")
+        self._max_terms = None if max_terms is None else _term_limit(max_terms)
+        if per_coefficient_terms is None:
+            self._per_coefficient = None
+        elif np.isscalar(per_coefficient_terms):
+            self._per_coefficient = _term_limit(per_coefficient_terms)
+        else:
+            self._per_coefficient = tuple(_term_limit(v) for v in per_coefficient_terms)
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        fractional_bits: int | None = None,
+        **kwargs: object,
+    ) -> None:
+        limits = self._per_coefficient
+        if isinstance(limits, int):
+            limits = [limits] * len(coefficients)
+        _spt_limits(
+            problem,
+            [(i, var, fractional_bits) for i, var in coefficients.items()],
+            self._max_terms,
+            limits,
+        )
+
+    def to_objective(self) -> "Objective":
+        from fird.objective import SPTTermObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return SPTTermObjective()

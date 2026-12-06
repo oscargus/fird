@@ -17,6 +17,11 @@ finite endpoint, falling back to ``bigM`` only for unbounded sides. This also
 applies to the nonzero-count objective. Independent coefficients are counted
 once, including symmetry-related copies.
 
+Fixed-point intervals containing only one grid value fix that coefficient.
+The utility ``fird.util.coefficient_value_statistics`` reports grid-value
+counts, signs, extrema, and optional SPT-limited counts. See
+:ref:`sphx_glr_examples_minimumsptdesign.py` for visualizing these statistics.
+
 FIR example::
 
     from fird.bound import BoundSolver

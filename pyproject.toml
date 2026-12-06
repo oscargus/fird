@@ -115,7 +115,7 @@ unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.per-file-ignores]
-"lib/test/*" = ["D"]
+"lib/test/*" = ["D", "PLR0917"]
 "examples/*" = ["D"]
 
 [tool.ruff.format]

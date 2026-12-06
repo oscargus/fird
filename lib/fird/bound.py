@@ -16,6 +16,26 @@ from fird.farrow import (
     FarrowObjective,
 )
 from fird.objective import Objective
+from fird.util import coefficient_value_statistics
+
+
+def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None:
+    """Fix singleton bounded intervals, accounting for coefficient precision."""
+    low, high = coefficient.bounds
+    if low is None or high is None:
+        return
+    if fractional_bits is None:
+        if low == high:
+            coefficient.fix(low)
+        return
+    scale = 2**fractional_bits
+    statistics = coefficient_value_statistics(
+        low / scale, high / scale, fractional_bits
+    )
+    if not statistics["value_count"]:
+        raise ValueError("coefficient bounds have no feasible grid value")
+    if statistics["fixed_value"] is not None:
+        coefficient.fix(round(statistics["fixed_value"] * scale))
 
 
 class Bound:
@@ -71,6 +91,8 @@ class Bound:
                 coefficient.setub(
                     high if coefficient.ub is None else min(high, coefficient.ub)
                 )
+
+            _fix_single_value(coefficient, fractional_bits)
 
 
 class FarrowBound:
@@ -184,6 +206,7 @@ class FarrowBound:
                     raise ValueError(f"Bounds exclude fixed coefficient {var.name}")
                 var.setlb(float(lb) if np.isfinite(lb) else None)
                 var.setub(float(ub) if np.isfinite(ub) else None)
+                _fix_single_value(var, fractional_bits[p])
 
 
 class _FeasibilityObjective(Objective):

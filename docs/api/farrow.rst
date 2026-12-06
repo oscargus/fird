@@ -149,3 +149,37 @@ API
    :members:
    :exclude-members: ABC, abstractmethod, OptSolver
    :show-inheritance:
+
+Signed-power-of-two terms
+-------------------------
+
+``FarrowSPTTermObjective(subfilters=None)`` minimizes the nonzero CSD digits of
+selected local taps, counting symmetry copies separately. Every selected branch
+requires fixed-point precision and finite bounds on unfixed taps; unselected
+branches can remain continuous and unbounded. Mixed precisions are supported.
+
+``FarrowSPTTermConstraint(max_terms=None, per_coefficient_terms=None,
+subfilters=None)`` limits total and/or per-tap counts. Per-tap limits accept a
+scalar for all selected taps, or a sequence with one scalar/local-tap array per
+selected branch, in selection order. For example::
+
+    from fird.bound import FarrowBound
+    from fird.farrow import (
+        FarrowDesigner, FarrowResponseConstraint,
+        FarrowSPTTermObjective, FarrowSPTTermConstraint,
+    )
+
+    designer = FarrowDesigner(
+        [5, 3], FarrowSPTTermObjective(),
+        [
+            FarrowResponseConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.2),
+            FarrowSPTTermConstraint(
+                max_terms=12, per_coefficient_terms=[2, [1, 2, 1]]
+            ),
+        ],
+        bounds=FarrowBound(lower=-2, upper=2), fractional_bits=[8, 7],
+    )
+
+Objective-to-constraint conversion preserves the branch selection. Nonzero
+signed digits are nonadjacent. Bounds and per-tap budgets use the same
+possible-value statistics as FIR designs to tighten intervals and fix taps.

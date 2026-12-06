@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._spt import _spt_terms
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
@@ -205,7 +206,7 @@ class LinearObjective(Objective):
         TypeError
             Not all objectives can be converted to constraints.
         """
-        from fird.constraint import LinearConstraint
+        from fird.constraint import LinearConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         if not np.all(np.isfinite(self._weight_points)) or np.any(
             self._weight_points <= 0
@@ -224,6 +225,7 @@ class LinearObjective(Objective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -474,6 +476,7 @@ class QuadraticObjective(Objective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -587,6 +590,7 @@ class PiecewiseLinearObjective(LinearObjective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -666,6 +670,7 @@ class FunctionLinearObjective(LinearObjective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -798,7 +803,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
         TypeError
             Not all objectives can be converted to constraints.
         """
-        from fird.constraint import MaxNonzeroCoefficientsConstraint
+        from fird.constraint import MaxNonzeroCoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return MaxNonzeroCoefficientsConstraint(bound)
 
@@ -836,3 +841,35 @@ class L1CoefficientsObjective(Objective):
         problem.objective = pyo.Objective(
             expr=pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
         )
+
+
+class SPTTermObjective(Objective):
+    """
+    Minimize nonzero signed-power-of-two digits of independent FIR coefficients.
+
+    Requires fixed-point coefficients and finite bounds on each unfixed tap.
+    Digits are -1, 0, or +1; adjacent nonzero digits are forbidden (CSD).
+    Bounds determine the digit widths, including a possible carry digit.
+    Counts use actual coefficients including gain; symmetry copies count once.
+    """
+
+    def __init__(self) -> None:
+        pass
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        fractional_bits: int | None = None,
+        **kwargs: object,
+    ) -> None:
+        terms = _spt_terms(
+            problem, [(i, var, fractional_bits) for i, var in coefficients.items()]
+        )
+        problem.objective = pyo.Objective(expr=pyo.quicksum(terms))
+
+    def to_constraint(self, bound: int) -> "Constraint":
+        from fird.constraint import SPTTermConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return SPTTermConstraint(bound)
