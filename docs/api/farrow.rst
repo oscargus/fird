@@ -137,6 +137,18 @@ multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 :class:`~fird.farrow.FarrowCoefficientNormConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
 whereas the nonzero objective counts taps directly.
 
+:class:`~fird.farrow.FarrowFilterOrderObjective` minimizes subfilter orders.
+Use ``aggregation="total"`` for their sum (the default), or
+``aggregation="maximum"`` for the largest order. ``subfilters`` optionally
+selects branches. Supplied lengths are upper bounds, and selected branches
+require finite :class:`~fird.bound.FarrowBound` endpoints for binary links.
+For branches without symmetry, order is the last nonzero local tap index.
+For symmetric or antisymmetric branches, it is the order after removing equal
+outer zero padding, retaining length parity. Zero branches have order zero.
+Tap offsets and polynomial order are excluded. Returned arrays retain their
+supplied lengths and delays. Both aggregation options use linear constraints
+with binary nonzero indicators; add response constraints to specify performance.
+
 SCIP is selected for quadratic constraints and mixed-integer quadratic
 objectives. HiGHS is selected for LP, MILP, and continuous QP designs. Both are
 installed with fird. An explicit solver overrides this selection. SCIP

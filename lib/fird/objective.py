@@ -758,6 +758,67 @@ class RootRaisedCosineLinearObjective(FunctionLinearObjective):
             return (0, 1)
 
 
+class FilterOrderObjective(Objective):
+    r"""
+    Minimize FIR order with binary nonzero indicators and a linear objective.
+
+    The ``filter_order`` supplied to :class:`~fird.designer.FIRDesigner` is
+    an upper bound. Independent coefficients are indexed from the center out.
+    With binary indicators :math:`z_i` and upper-bound parity
+    :math:`s\in\left\{0,1\right\}`, solve
+
+    .. math::
+
+        \min N,\qquad N\geq\left(2i+s\right)z_i\quad\forall i.
+
+    This minimizes the largest index of an active symmetry pair, expressed as
+    filter order. Nonzero filters retain the supplied length parity and
+    symmetry; the all-zero filter has order zero. The model is mixed-integer
+    linear for real coefficients and integer linear for fixed-point
+    coefficients, provided the other constraints are linear.
+
+    :class:`~fird.bound.Bound` tightens the indicator links; unbounded sides
+    use the designer's ``bigM``. The reported objective is the order after
+    removing equal numbers of outer zero taps. The impulse response returned
+    by :meth:`~fird.designer.FIRDesigner.get_impulse_response` retains the
+    supplied maximum length and its original delay.
+    """
+
+    _need_Linf = True
+
+    def __init__(self) -> None:
+        pass
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        gain: float = 1,
+        Linf_coefficients: pyo.Var | None = None,
+        L1_coefficients: pyo.Var | None = None,
+    ) -> None:
+        if Linf_coefficients is None:
+            raise ValueError(
+                "Linf_coefficients must be provided for FilterOrderObjective"
+            )
+        parity = int(odd_order)
+        problem.FilterOrder = pyo.Var(
+            domain=pyo.NonNegativeIntegers,
+            bounds=(0, 2 * max(coefficients) + parity),
+        )
+        for i in coefficients:
+            problem.constraints.add(
+                problem.FilterOrder >= (2 * i + parity) * Linf_coefficients[i]
+            )
+        problem.objective = pyo.Objective(expr=problem.FilterOrder)
+
+
 class MaxNonzeroCoefficientsObjective(Objective):
     r"""
     Minimize the number of nonzero independent coefficients.

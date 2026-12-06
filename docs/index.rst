@@ -63,6 +63,8 @@ Supported features
   tap count.
 - Exact Farrow DC-gain constraints valid for every delay, together with
   branch-specific coefficient bounds, fixed taps, and complexity limits.
+- Minimum FIR order within a supplied upper bound, and minimum total or maximum
+  Farrow subfilter order, using binary nonzero-coefficient indicators.
 - Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
   and access to solver settings.
 
@@ -80,7 +82,6 @@ Not yet supported
 - Complex-valued coefficient vectors. Farrow desired frequency responses may
   be complex, but the optimized coefficients are real.
 - Joint optimization of multiple cascaded filter stages.
-- Automatic minimization of FIR order or Farrow subfilter lengths.
 - General nonzero-target analytic frequency-delay error integrals for Farrow
   filters; the analytic Farrow integral objective currently targets zero
   stopband response.

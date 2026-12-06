@@ -22,7 +22,8 @@ class FIRDesigner:
     Parameters
     ----------
     filter_order : int
-        Order of the filter to be designed.
+        Order of the filter to be designed. With
+        :class:`~fird.objective.FilterOrderObjective`, this is the upper bound.
     objective : :class:`~fird.objective.Objective`
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional

@@ -19,6 +19,36 @@ are installed with fird. Explicit solver choices override automatic selection.
 General cascaded responses are currently unsupported; a cascade with constant
 magnitude is supported.
 
+:class:`~fird.objective.FilterOrderObjective` minimizes FIR order using binary
+nonzero-coefficient indicators. The ``filter_order`` supplied to
+:class:`~fird.designer.FIRDesigner` is the upper bound; optimization retains
+symmetry and searches orders with the same parity for nonzero filters.
+For center-out coefficient index :math:`i` and upper-bound order parity
+:math:`s\in\left\{0,1\right\}`, it minimizes :math:`N` subject to
+:math:`N\geq\left(2i+s\right)z_i` for every binary indicator :math:`z_i`.
+Thus coefficient amplitude does not affect the order cost. The zero filter
+has order zero. Use response constraints to specify acceptable performance.
+Finite :class:`~fird.bound.Bound` endpoints tighten the indicator links;
+otherwise the designer's ``bigM`` supplies fallback coefficient limits.
+The objective reports the order after symmetric zero trimming, while
+:meth:`~fird.designer.FIRDesigner.get_impulse_response` retains the maximum
+length and its original delay.
+
+.. code-block:: python
+
+   from fird.bound import Bound
+   from fird.constraint import LinearConstraint
+   from fird.designer import FIRDesigner
+   from fird.objective import FilterOrderObjective
+
+   designer = FIRDesigner(
+       20, FilterOrderObjective(),
+       LinearConstraint([0, 0.5], [1, 0], [0.01, 0.01]),
+       bounds=Bound(lower=-1, upper=1),
+   )
+   designer.solve()
+   order = int(round(designer.objective_value))
+
 :class:`SPTTermObjective() <fird.objective.SPTTermObjective>` minimizes the total number of nonzero signed-power-of-two
 terms across independent FIR coefficients. It requires ``fractional_bits`` and
 finite native bounds (:class:`~fird.bound.Bound`) for every unfixed coefficient. Binary positive

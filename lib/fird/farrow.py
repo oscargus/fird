@@ -667,6 +667,75 @@ class FarrowCoefficientObjective(FarrowObjective):
         )
 
 
+class FarrowFilterOrderObjective(FarrowObjective):
+    r"""
+    Minimize the total or maximum order of selected Farrow subfilters.
+
+    Supplied lengths in :class:`~fird.farrow.FarrowDesigner` are upper bounds.
+    Binary nonzero indicators :math:`z_{p,n}` give branch-order constraints
+    :math:`N_p\geq w_{p,n}z_{p,n}`. For nonsymmetric branches,
+    :math:`w_{p,n}=n`: order is the last active local tap index. For symmetric
+    or antisymmetric branches, :math:`w_{p,n}=\left|2n-\left(L_p-1\right)\right|`:
+    equal outer zero padding is removed and length parity is preserved.
+    All-zero branches have order zero in either case.
+
+    Minimize :math:`\sum_pN_p` for ``"total"`` or introduce
+    :math:`T\geq N_p` and minimize :math:`T` for ``"maximum"``.
+    This is a mixed-integer linear formulation when response constraints are
+    linear. Finite coefficient bounds from :class:`~fird.bound.FarrowBound`
+    are required on selected branches. Existing nonzero indicators are reused.
+    Tap offsets and the polynomial order are excluded from the cost. Returned
+    subfilter arrays retain their supplied lengths, offsets, and delays.
+
+    Parameters
+    ----------
+    aggregation : {"total", "maximum"}, default: "total"
+        Minimize the sum or the largest subfilter order.
+    subfilters : sequence of int, optional
+        Selected branches, defaulting to all branches in polynomial order.
+    """
+
+    def __init__(
+        self, aggregation: str = "total", *, subfilters: Sequence[int] | None = None
+    ) -> None:
+        if aggregation not in ("total", "maximum"):
+            raise ValueError("aggregation must be 'total' or 'maximum'")
+        self.aggregation = aggregation
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        selected = _branches(designer, self.subfilters)
+        _complexity_terms(designer, "nonzero", selected)
+        model = designer.problem
+        model.subfilter_orders = pyo.Var(
+            selected,
+            domain=pyo.NonNegativeIntegers,
+            bounds=lambda _, p: (0, designer.lengths[p] - 1),
+        )
+        for p in selected:
+            for n in range(designer.lengths[p]):
+                weight = (
+                    n
+                    if designer.symmetry[p] is None
+                    else abs(2 * n - (designer.lengths[p] - 1))
+                )
+                model.constraints.add(
+                    model.subfilter_orders[p]
+                    >= weight * model.nonzero_coefficients[p, n]
+                )
+        if self.aggregation == "total":
+            expression = pyo.quicksum(model.subfilter_orders.values())
+        else:
+            model.maximum_order = pyo.Var(
+                domain=pyo.NonNegativeIntegers,
+                bounds=(0, max(designer.lengths[p] - 1 for p in selected)),
+            )
+            for p in selected:
+                model.constraints.add(model.maximum_order >= model.subfilter_orders[p])
+            expression = model.maximum_order
+        model.objective = pyo.Objective(expr=expression)
+
+
 class FarrowCoefficientNormConstraint(FarrowConstraint):
     r"""
     Limit the sum of absolute coefficients or the nonzero tap count.
@@ -722,6 +791,8 @@ class FarrowDesigner:
     lengths : sequence of int
         Number of taps in each subfilter (not orders). Polynomial order is
         ``len(lengths)-1``. Different lengths, including mixed parity, are valid.
+        With :class:`~fird.farrow.FarrowFilterOrderObjective`, these lengths
+        set the upper bounds on subfilter orders.
     objective : :class:`~fird.farrow.FarrowObjective`
         Peak error, sampled least squares, integrated energy, or complexity.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
@@ -812,6 +883,7 @@ class FarrowDesigner:
             raise ValueError(
                 "symmetry must have None, 'even', or 'odd' for each subfilter"
             )
+        self.symmetry = symmetry
         if not isinstance(objective, FarrowObjective):
             raise TypeError("objective must be a FarrowObjective")
         self._objective = objective
