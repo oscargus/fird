@@ -11,4 +11,5 @@ API
     designer.rst
     farrow.rst
     objective.rst
+    sharing.rst
     util.rst

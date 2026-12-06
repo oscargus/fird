@@ -35,18 +35,17 @@ weight to zero omits variables and constraints used only for register cost.
 See :class:`~fird.objective.ComplexityObjective` for the folded direct-form
 hardware model, coefficient requirements, and symmetry conventions.
 
-Set ``subexpression_sharing=True`` on
-:class:`~fird.constraint.ComplexityConstraint` to use shared CSD subexpressions
-for multiplier costs while retaining structural-adder and word-register costs.
-Its ``max_pattern_terms`` and ``max_patterns`` options match the objective and
-are preserved by conversion. A zero adder weight omits the sharing model.
+Pass a :class:`~fird.sharing.SharingConfig` as ``adder_graph`` on
+:class:`~fird.constraint.ComplexityConstraint` to select sharing method,
+candidate spaces, and multiplier depth. A zero adder weight omits the graph.
 
-:class:`~fird.constraint.SubexpressionSharingConstraint` limits the total shared
-multiplier and structural adders without a register cost. Convert from
-:class:`~fird.objective.SubexpressionSharingObjective` using
+:class:`~fird.constraint.SharingConstraint` limits the total shared
+multiplier and structural adders without register cost. Convert from
+:class:`~fird.objective.SharingObjective` using
 ``objective.to_constraint(bound)``, or back with ``constraint.to_objective()``.
 The integer budget asserts existence of an implementation within the chosen
-CSD pattern space. See :ref:`SubexpressionSharing` for the model and requirements.
+search space. See :doc:`sharing` for all methods, requirements, depth semantics,
+and the legacy CSD compatibility interfaces.
 
 :class:`SPTTermConstraint(max_terms=None, per_coefficient_terms=None) <fird.constraint.SPTTermConstraint>` limits
 nonzero canonical signed digits. Supply a total budget, per-coefficient limits

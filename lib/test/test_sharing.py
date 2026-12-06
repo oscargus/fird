@@ -152,10 +152,9 @@ def test_objective_constraint_conversion_and_shared_model() -> None:
     assert len(designer._problem._sharing_costs) == 1
 
 
-@pytest.mark.parametrize("bits", [None, 3])
-def test_requires_fixed_point_and_bounded_coefficients(bits: int | None) -> None:
+def test_requires_fixed_point_coefficients() -> None:
     with pytest.raises(ValueError, match="SPT terms require"):
-        FIRDesigner(4, SubexpressionSharingObjective(), fractional_bits=bits)
+        FIRDesigner(4, SubexpressionSharingObjective())
 
 
 def test_pattern_limit_stops_model_growth() -> None:

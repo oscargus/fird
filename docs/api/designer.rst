@@ -2,7 +2,7 @@ Designer
 ========
 
 Adaptive passband gain
----------------------
+----------------------
 
 For fixed-point FIR complexity minimization, pass ``unity_gain=False`` to
 :class:`~fird.designer.FIRDesigner`. The default True keeps the existing

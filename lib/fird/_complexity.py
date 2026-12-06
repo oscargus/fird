@@ -6,8 +6,9 @@ import numpy as np
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
-from fird._sharing import _fir_shared_adders
+from fird._adder_graph import _fir_sharing_adders, _sharing_graph
 from fird._spt import SPTEntry, _csd_digits, _spt_terms
+from fird.sharing import SharingConfig
 
 
 def _complexity_weights(
@@ -96,22 +97,25 @@ def _fir_complexity(
     subexpression_sharing: bool = False,
     max_pattern_terms: int | None = None,
     max_patterns: int = 10000,
+    adder_graph: SharingConfig | None = None,
 ) -> NumericValue:
     if indicators is None:
         raise ValueError("Linf_coefficients must be provided for complexity costs")
     cost = 0
     if adder_weight:
+        graph = _sharing_graph(
+            adder_graph, subexpression_sharing, max_pattern_terms, max_patterns
+        )
         adders = (
-            _fir_shared_adders(
+            _fir_sharing_adders(
                 problem,
                 coefficients,
                 indicators,
                 odd_order=odd_order,
                 fractional_bits=fractional_bits,
-                max_pattern_terms=max_pattern_terms,
-                max_patterns=max_patterns,
+                config=graph,
             )
-            if subexpression_sharing
+            if graph is not None
             else _adder_cost(
                 problem,
                 0,

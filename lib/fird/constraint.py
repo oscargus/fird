@@ -7,9 +7,11 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._adder_graph import _fir_sharing_adders, _sharing_graph
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
-from fird._sharing import _fir_shared_adders, _sharing_options
+from fird._sharing import _sharing_options
 from fird._spt import _spt_limits, _term_limit
+from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
         LinearObjective,
         Objective,
         QuadraticObjective,
+        SharingObjective,
         SubexpressionSharingObjective,
     )
 
@@ -757,6 +760,9 @@ class ComplexityConstraint(Constraint):
         Only used with subexpression sharing. One disables shared patterns.
     max_patterns : int, default: 10000
         Candidate-pattern limit when subexpression sharing is enabled.
+    adder_graph : SharingConfig, optional
+        Select approach, candidate spaces, and multiplier depth. Cannot be
+        combined with legacy sharing or nondefault pattern options.
     """
 
     _need_Linf = True
@@ -770,6 +776,7 @@ class ComplexityConstraint(Constraint):
         subexpression_sharing: bool = False,
         max_pattern_terms: int | None = None,
         max_patterns: int = 10000,
+        adder_graph: SharingConfig | None = None,
     ) -> None:
         self.bound = _complexity_bound(bound)
         self.adder_weight, self.register_weight = _complexity_weights(
@@ -779,6 +786,10 @@ class ComplexityConstraint(Constraint):
         self.max_pattern_terms, self.max_patterns = _sharing_options(
             max_pattern_terms, max_patterns
         )
+        _sharing_graph(
+            adder_graph, subexpression_sharing, max_pattern_terms, max_patterns
+        )
+        self.adder_graph = adder_graph
 
     def add_to_problem(
         self,
@@ -803,6 +814,7 @@ class ComplexityConstraint(Constraint):
             subexpression_sharing=self.subexpression_sharing,
             max_pattern_terms=self.max_pattern_terms,
             max_patterns=self.max_patterns,
+            adder_graph=self.adder_graph,
         )
         problem.constraints.add(cost <= self.bound)
 
@@ -816,10 +828,64 @@ class ComplexityConstraint(Constraint):
             subexpression_sharing=self.subexpression_sharing,
             max_pattern_terms=self.max_pattern_terms,
             max_patterns=self.max_patterns,
+            adder_graph=self.adder_graph,
         )
 
 
-class SubexpressionSharingConstraint(Constraint):
+class SharingConstraint(Constraint):
+    """
+    Bound shared multiplier and structural FIR adder counts.
+
+    Parameters
+    ----------
+    bound : int
+        Nonnegative upper bound on the total adder count.
+    graph : SharingConfig, optional
+        Sharing method, candidate spaces, and depth settings, as in
+        :class:`~fird.objective.SharingObjective`. Defaults to ordered graphs.
+
+    Notes
+    -----
+    The bound asserts existence of a realization in the selected finite
+    space. A matching objective and constraint reuse one model block.
+    """
+
+    _need_Linf = True
+
+    def __init__(self, bound: int, *, graph: SharingConfig | None = None) -> None:
+        self.bound = _term_limit(bound)
+        if graph is not None and not isinstance(graph, SharingConfig):
+            raise TypeError("graph must be a SharingConfig or None")
+        self.graph = SharingConfig() if graph is None else graph
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        **kwargs: object,
+    ) -> None:
+        cost = _fir_sharing_adders(
+            problem,
+            coefficients,
+            Linf_coefficients,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+            config=self.graph,
+        )
+        problem.constraints.add(cost <= self.bound)
+
+    def to_objective(self) -> "SharingObjective":
+        """Return an objective preserving the complete sharing configuration."""
+        from fird.objective import SharingObjective  # noqa: PLC0415 -- avoids an import cycle
+
+        return SharingObjective(graph=self.graph)
+
+
+class SubexpressionSharingConstraint(SharingConstraint):
     """
     Bound FIR adders using a jointly optimized CSD subexpression-sharing model.
 
@@ -854,6 +920,14 @@ class SubexpressionSharingConstraint(Constraint):
         self.max_pattern_terms, self.max_patterns = _sharing_options(
             max_pattern_terms, max_patterns
         )
+        super().__init__(
+            bound,
+            graph=SharingConfig(
+                approach="csd",
+                max_subexpression_terms=self.max_pattern_terms,
+                max_candidates=self.max_patterns,
+            ),
+        )
 
     def add_to_problem(
         self,
@@ -865,16 +939,14 @@ class SubexpressionSharingConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         **kwargs: object,
     ) -> None:
-        cost = _fir_shared_adders(
+        super().add_to_problem(
             problem,
             coefficients,
-            Linf_coefficients,
+            Linf_coefficients=Linf_coefficients,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
-            max_pattern_terms=self.max_pattern_terms,
-            max_patterns=self.max_patterns,
+            **kwargs,
         )
-        problem.constraints.add(cost <= self.bound)
 
     def to_objective(self) -> "SubexpressionSharingObjective":
         """Return an objective preserving the pattern-search settings."""

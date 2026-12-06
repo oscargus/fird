@@ -62,6 +62,9 @@ class FIRDesigner:
         sides. Finite coefficient endpoints replace this value on their side.
         Smaller values tighten the formulation, but may exclude feasible
         coefficients when no explicit bound is supplied.
+        Sharing models also use this physical magnitude limit for missing
+        native bounds when no explicit coefficient set supplies them, and
+        emit :class:`~fird.sharing.SharingBoundsWarning` by default.
     """
 
     __slots__ = (
@@ -127,6 +130,7 @@ class FIRDesigner:
 
         self._problem = pyo.ConcreteModel(name="fird")
         self._problem.constraints = pyo.ConstraintList()
+        self._problem._sharing_big_m = bigM
         if not unity_gain:
             self._problem.GainScale = pyo.Var(bounds=(2 / 3, 4 / 3), initialize=1)
         self._odd_order = bool(filter_order % 2)

@@ -1,0 +1,152 @@
+"""Configuration of FIR shift-add sharing searches."""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from numbers import Integral
+from types import MappingProxyType
+
+from fird._spt import _csd_digits
+
+
+class SharingBoundsWarning(UserWarning):
+    """Sharing inferred finite coefficient bounds from sets or bigM."""
+
+
+def _integer_option(value: int, name: str, minimum: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
+def _value_set(values: Iterable[int], name: str, maximum: int) -> tuple[int, ...]:
+    result = set()
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise ValueError(f"{name} must contain integers")
+        result.add(int(value))
+        if len(result) > maximum:
+            raise ValueError(f"{name} exceeds max_candidates")
+    return tuple(sorted(result))
+
+
+@dataclass(frozen=True, slots=True)
+class SharingConfig:
+    """
+    Immutable search settings for FIR multiplier sharing.
+
+    Parameters
+    ----------
+    approach : {"csd", "ordered", "hypergraph"}, default: "ordered"
+        CSD digit partitions, magnitude-ordered shift-add graphs, or unordered
+        directed hypergraphs with acyclic selected dependencies.
+    max_depth : int, optional
+        Maximum serial multiplier-adder stages. Input depth is zero; shifts
+        and signs are free. Structural FIR additions are excluded.
+    max_subexpression_value : int, optional
+        Inclusive magnitude ceiling for positive odd graph fundamentals.
+        For general graphs the default is the all-ones value at the largest
+        coefficient's integer width. Larger explicit ceilings allow overshoot.
+        For CSD sharing this limits reusable patterns, not output combinations.
+    max_subexpression_terms : int, optional
+        Maximum CSD weight of candidate fundamentals/reusable patterns, without
+        restricting how general graph nodes are constructed.
+    subexpression_values : iterable of int, optional
+        Explicit allowed positive odd fundamentals/reusable patterns. Input 1
+        is always available. All supplied space restrictions intersect.
+    coefficient_values : iterable of int or mapping of int to iterable, optional
+        Allowed signed integer coefficient-grid values, globally or by
+        independent center-out tap index. Unspecified mapping entries retain
+        their native bounds. Intersects bounds and other coefficient constraints.
+        A value q represents the physical coefficient q * 2**(-fractional_bits).
+    max_candidates : int, default: 10000
+        Maximum entries in each candidate family (values, operations, output
+        choices, and CSD uses/depth choices). Exceeding it raises ValueError;
+        no silent truncation is performed.
+    warn_missing_bounds : bool, default: True
+        Warn when a coefficient lacks a finite native endpoint. Explicit
+        coefficient sets supply inferred endpoints where possible; otherwise
+        the designer's ``bigM`` supplies a finite physical magnitude limit.
+        False suppresses this warning without changing the model.
+
+    Notes
+    -----
+    General graph outputs also belong to the allowed fundamental space. Zero
+    and signed powers of two need no multiplier adders. Optimality is within
+    the selected finite space and depth. Coefficient statistics and SPT limits
+    continue to describe actual coefficient integers, independently of graphs.
+    """
+
+    approach: str = "ordered"
+    max_depth: int | None = None
+    max_subexpression_value: int | None = None
+    max_subexpression_terms: int | None = None
+    subexpression_values: Iterable[int] | None = None
+    coefficient_values: Iterable[int] | Mapping[int, Iterable[int]] | None = field(
+        default=None, compare=False, hash=False
+    )
+    max_candidates: int = 10000
+    warn_missing_bounds: bool = field(default=True, compare=False, hash=False)
+    _coefficient_key: tuple = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Validate settings and snapshot caller-owned iterables."""
+        if self.approach not in ("csd", "ordered", "hypergraph"):
+            raise ValueError("approach must be 'csd', 'ordered', or 'hypergraph'")
+        if not isinstance(self.warn_missing_bounds, bool):
+            raise TypeError("warn_missing_bounds must be a bool")
+        for name, minimum in (
+            ("max_candidates", 1),
+            ("max_depth", 0),
+            ("max_subexpression_value", 1),
+            ("max_subexpression_terms", 1),
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                object.__setattr__(self, name, _integer_option(value, name, minimum))
+            elif name == "max_candidates":
+                raise ValueError("max_candidates must be a positive integer")
+        if self.subexpression_values is not None:
+            values = _value_set(
+                self.subexpression_values, "subexpression_values", self.max_candidates
+            )
+            if any(value < 1 or value % 2 == 0 for value in values):
+                raise ValueError(
+                    "subexpression_values must contain positive odd integers"
+                )
+            object.__setattr__(self, "subexpression_values", values)
+        values = self.coefficient_values
+        key = ()
+        if isinstance(values, Mapping):
+            items = {}
+            for index, candidates in values.items():
+                tap_index = _integer_option(index, "coefficient index", 0)
+                items[tap_index] = _value_set(
+                    candidates, "coefficient_values", self.max_candidates
+                )
+            key = ("mapping", tuple(sorted(items.items())))
+            object.__setattr__(self, "coefficient_values", MappingProxyType(items))
+        elif values is not None:
+            values = _value_set(values, "coefficient_values", self.max_candidates)
+            key = ("global", values)
+            object.__setattr__(self, "coefficient_values", values)
+        object.__setattr__(self, "_coefficient_key", key)
+
+    def _allows(self, value: int) -> bool:
+        return value == 1 or (
+            (
+                self.max_subexpression_value is None
+                or value <= self.max_subexpression_value
+            )
+            and (
+                self.subexpression_values is None or value in self.subexpression_values
+            )
+            and (
+                self.max_subexpression_terms is None
+                or len(_csd_digits(value)) <= self.max_subexpression_terms
+            )
+        )
+
+    def _coefficients(self, index: int) -> tuple[int, ...] | None:
+        if isinstance(self.coefficient_values, Mapping):
+            return self.coefficient_values.get(index)
+        return self.coefficient_values

@@ -10,9 +10,11 @@ import pyomo.environ as pyo
 from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird._adder_graph import _fir_sharing_adders, _sharing_graph
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
-from fird._sharing import _fir_shared_adders, _sharing_options
+from fird._sharing import _sharing_options
 from fird._spt import _spt_terms
+from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
         Constraint,
         LinearConstraint,
         QuadraticConstraint,
+        SharingConstraint,
         SubexpressionSharingConstraint,
     )
 
@@ -1141,6 +1144,10 @@ class ComplexityObjective(Objective):
         Only used with subexpression sharing. One disables shared patterns.
     max_patterns : int, default: 10000
         Candidate-pattern limit when subexpression sharing is enabled.
+    adder_graph : SharingConfig, optional
+        Select sharing approach, candidate spaces, and multiplier depth.
+        None retains independent CSD costs. Cannot be combined with legacy
+        ``subexpression_sharing`` or nondefault pattern options.
 
     Notes
     -----
@@ -1166,6 +1173,7 @@ class ComplexityObjective(Objective):
         subexpression_sharing: bool = False,
         max_pattern_terms: int | None = None,
         max_patterns: int = 10000,
+        adder_graph: SharingConfig | None = None,
     ) -> None:
         self.adder_weight, self.register_weight = _complexity_weights(
             adder_weight, register_weight
@@ -1174,6 +1182,10 @@ class ComplexityObjective(Objective):
         self.max_pattern_terms, self.max_patterns = _sharing_options(
             max_pattern_terms, max_patterns
         )
+        _sharing_graph(
+            adder_graph, subexpression_sharing, max_pattern_terms, max_patterns
+        )
+        self.adder_graph = adder_graph
         if self.adder_weight == 0:
             warnings.warn(
                 "With adder_weight=0, ComplexityObjective minimizes a positive "
@@ -1208,6 +1220,7 @@ class ComplexityObjective(Objective):
             subexpression_sharing=self.subexpression_sharing,
             max_pattern_terms=self.max_pattern_terms,
             max_patterns=self.max_patterns,
+            adder_graph=self.adder_graph,
         )
 
     def to_constraint(self, bound: float) -> "Constraint":
@@ -1228,10 +1241,75 @@ class ComplexityObjective(Objective):
             subexpression_sharing=self.subexpression_sharing,
             max_pattern_terms=self.max_pattern_terms,
             max_patterns=self.max_patterns,
+            adder_graph=self.adder_graph,
         )
 
 
-class SubexpressionSharingObjective(Objective):
+class SharingObjective(Objective):
+    """
+    Minimize shared multiplier adders and structural FIR additions.
+
+    Parameters
+    ----------
+    graph : SharingConfig, optional
+        Immutable approach, candidate-space, and depth settings. Defaults to
+        ``SharingConfig()`` (magnitude-ordered adder graphs). See the sharing
+        documentation for the CSD and unordered hypergraph alternatives.
+
+    Notes
+    -----
+    Requires fixed-point coefficients and a finite search space. Missing native
+    endpoints are inferred from coefficient sets or the designer's ``bigM``
+    and emit :class:`~fird.sharing.SharingBoundsWarning`. Set
+    ``SharingConfig(warn_missing_bounds=False)`` to suppress it. Signs and
+    shifts are free. Counts actual coefficient integers, including adaptive
+    gain. The graph's depth excludes structural additions. Word widths,
+    pipeline registers, and cascade hardware are excluded. Compatible linear
+    response specifications produce MILPs for all three approaches.
+    """
+
+    _need_Linf = True
+    _supports_adaptive_gain = True
+
+    def __init__(self, *, graph: SharingConfig | None = None) -> None:
+        if graph is not None and not isinstance(graph, SharingConfig):
+            raise TypeError("graph must be a SharingConfig or None")
+        self.graph = SharingConfig() if graph is None else graph
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        **kwargs: object,
+    ) -> NumericValue:
+        return _fir_sharing_adders(
+            problem,
+            coefficients,
+            Linf_coefficients,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+            config=self.graph,
+        )
+
+    def to_constraint(self, bound: int) -> "SharingConstraint":
+        """
+        Return an adder budget with identical graph-search settings.
+
+        Parameters
+        ----------
+        bound : int
+            Nonnegative upper bound on multiplier and structural adders.
+        """
+        from fird.constraint import SharingConstraint  # noqa: PLC0415 -- avoids an import cycle
+
+        return SharingConstraint(bound, graph=self.graph)
+
+
+class SubexpressionSharingObjective(SharingObjective):
     """
     Minimize FIR adders with shared CSD subexpressions.
 
@@ -1281,6 +1359,13 @@ class SubexpressionSharingObjective(Objective):
         self.max_pattern_terms, self.max_patterns = _sharing_options(
             max_pattern_terms, max_patterns
         )
+        super().__init__(
+            graph=SharingConfig(
+                approach="csd",
+                max_subexpression_terms=self.max_pattern_terms,
+                max_candidates=self.max_patterns,
+            )
+        )
 
     def expression(
         self,
@@ -1292,18 +1377,24 @@ class SubexpressionSharingObjective(Objective):
         Linf_coefficients: pyo.Var | None = None,
         **kwargs: object,
     ) -> NumericValue:
-        return _fir_shared_adders(
+        return super().expression(
             problem,
             coefficients,
-            Linf_coefficients,
+            Linf_coefficients=Linf_coefficients,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
-            max_pattern_terms=self.max_pattern_terms,
-            max_patterns=self.max_patterns,
+            **kwargs,
         )
 
     def to_constraint(self, bound: int) -> "SubexpressionSharingConstraint":
-        """Return an adder budget preserving the pattern-search settings."""
+        """
+        Return an adder budget preserving the pattern-search settings.
+
+        Parameters
+        ----------
+        bound : int
+            Nonnegative upper bound on multiplier and structural adders.
+        """
         from fird.constraint import SubexpressionSharingConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return SubexpressionSharingConstraint(
