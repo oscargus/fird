@@ -249,6 +249,8 @@ def _fir_shared_adders(
     block.multiplier_adders = pyo.Expression(
         expr=block.subexpression_adders + block.coefficient_adders
     )
+    if config.max_adders is not None:
+        block.constraints.add(block.multiplier_adders <= config.max_adders)
     block.structural_adders = pyo.Expression(
         expr=pyo.quicksum(indicators[i] for i in coefficients if odd_order or i)
         + count

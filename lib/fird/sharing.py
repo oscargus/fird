@@ -38,8 +38,14 @@ class SharingConfig:
     Parameters
     ----------
     approach : {"csd", "ordered", "hypergraph"}, default: "ordered"
-        CSD digit partitions, magnitude-ordered shift-add graphs, or unordered
+        CSD digit partitions, topologically ordered adder slots (Kumm), or unordered
         directed hypergraphs with acyclic selected dependencies.
+    max_adders : int, optional
+        Maximum multiplier adders, excluding structural FIR additions. Also
+        limits the number of adder slots in the ordered formulation. None
+        permits one slot per non-input odd value up to the ceiling (or per
+        explicit allowed value); large spaces may
+        require an explicit limit to remain within max_candidates.
     max_depth : int, optional
         Maximum serial multiplier-adder stages. Input depth is zero; shifts
         and signs are free. Structural FIR additions are excluded.
@@ -60,8 +66,9 @@ class SharingConfig:
         their native bounds. Intersects bounds and other coefficient constraints.
         A value q represents the physical coefficient q * 2**(-fractional_bits).
     max_candidates : int, default: 10000
-        Maximum entries in each candidate family (values, operations, output
-        choices, and CSD uses/depth choices). Exceeding it raises ValueError;
+        Maximum entries in each candidate family (values, operations, outputs,
+        ordered slots/source/shift/value/digit choices, and CSD uses/depth
+        choices). Exceeding it raises ValueError;
         no silent truncation is performed.
     warn_missing_bounds : bool, default: True
         Warn when a coefficient lacks a finite native endpoint. Explicit
@@ -78,6 +85,7 @@ class SharingConfig:
     """
 
     approach: str = "ordered"
+    max_adders: int | None = None
     max_depth: int | None = None
     max_subexpression_value: int | None = None
     max_subexpression_terms: int | None = None
@@ -97,6 +105,7 @@ class SharingConfig:
             raise TypeError("warn_missing_bounds must be a bool")
         for name, minimum in (
             ("max_candidates", 1),
+            ("max_adders", 0),
             ("max_depth", 0),
             ("max_subexpression_value", 1),
             ("max_subexpression_terms", 1),
@@ -156,7 +165,7 @@ class SharingConfig:
 #: CSD pattern sharing with unrestricted depth and default candidate limits.
 CSD: Final = SharingConfig(approach="csd")
 
-#: Magnitude-ordered adder graphs with default search settings.
+#: Topologically ordered adder slots with default search settings.
 ORDERED: Final = SharingConfig(approach="ordered")
 
 #: Unordered directed-hypergraph sharing with default search settings.

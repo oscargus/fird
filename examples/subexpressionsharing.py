@@ -3,7 +3,7 @@
 FIR design with shared coefficient expressions
 ==============================================
 
-Jointly select fixed-point coefficients and a magnitude-ordered adder graph
+Jointly select fixed-point coefficients and a topologically ordered adder graph
 using :class:`~fird.objective.SharingObjective`. Compare CSD, ordered, and
 unordered hypergraph realizations for the resulting coefficients. All methods
 count multiplier and structural adders; signs and shifts are free.
@@ -21,13 +21,15 @@ from fird.sharing import SharingConfig
 from fird.util import magnitude_response
 
 # %%
-# Keep the example small: candidate operations grow with coefficient width.
+# Bound the direct search with eight adder slots and three stages.
 specification = PiecewiseLinearConstraint(
     [0, 0.2, 0.65, 1], [1, 1, 0, 0], [0.1, 0.1], points=40
 )
 designer = FIRDesigner(
     7,
-    SharingObjective(graph=SharingConfig(approach="ordered", max_depth=3)),
+    SharingObjective(
+        graph=SharingConfig(approach="ordered", max_adders=8, max_depth=3)
+    ),
     specification,
     fractional_bits=4,
     bounds=Bound(lower=-1, upper=1),

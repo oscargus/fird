@@ -1230,7 +1230,7 @@ class SharingObjective(Objective):
     ----------
     graph : SharingConfig, optional
         Immutable approach, candidate-space, and depth settings. Defaults to
-        ``SharingConfig()`` (magnitude-ordered adder graphs). See the sharing
+        ``SharingConfig()`` (topologically ordered adder graphs). See the sharing
         documentation for the CSD and unordered hypergraph alternatives.
 
     Notes

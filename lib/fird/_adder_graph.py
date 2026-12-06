@@ -97,6 +97,12 @@ def _fir_sharing_adders(
             fractional_bits=fractional_bits,
             config=config,
         )
+    if config.approach == "ordered":
+        from fird._ordered import _fir_ordered_adders  # noqa: PLC0415 -- shares helpers without an import cycle
+
+        return _fir_ordered_adders(
+            problem, coefficients, indicators, odd_order=odd_order, config=config
+        )
     return _fir_graph_adders(
         problem,
         coefficients,
@@ -249,8 +255,6 @@ def _operations(
                     output = _normalize(raw)
                     if output == 1 or output not in allowed or output in (left, right):
                         continue
-                    if config.approach == "ordered" and max(left, right) >= output:
-                        continue
                     key = (output, min(left, right), max(left, right))
                     operations.setdefault(
                         key, (left, shift, sign, right, (raw & -raw).bit_length() - 1)
@@ -333,6 +337,8 @@ def _fir_graph_adders(
     block.multiplier_adders = pyo.Expression(
         expr=pyo.quicksum(block.available[node] for node in nodes if node != 1)
     )
+    if config.max_adders is not None:
+        block.constraints.add(block.multiplier_adders <= config.max_adders)
     _structural_cost(block, coefficients, indicators, odd_order)
     cache[options] = block.total_adders
     problem._graph_costs = cache

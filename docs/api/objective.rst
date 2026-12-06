@@ -169,6 +169,9 @@ at a position and adjacent positions cannot both be active. A carry position is
 included, so :math:`7=2^3-2^0` uses two terms. Symmetry-related copies count once;
 actual coefficient gain is included in the count.
 
+See :ref:`SPT minimization and preprocessing <ref-spt2001>` for the underlying
+MILP design method.
+
 For :math:`F` fractional bits, each physical coefficient is represented by
 
 .. math::
@@ -205,7 +208,7 @@ Sharing methods
 ---------------
 
 :class:`~fird.objective.SharingObjective` selects CSD pattern sharing,
-magnitude-ordered adder graphs, or unordered hypergraphs through
+topologically ordered adder graphs, or unordered hypergraphs through
 :class:`~fird.sharing.SharingConfig`. Use ``ComplexityObjective(sharing=...)``
 to include register cost. See :doc:`sharing` for candidate-space restrictions,
 depth limits, hardware accounting, and examples.

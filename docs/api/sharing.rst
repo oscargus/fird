@@ -13,6 +13,7 @@ Configure the search with :class:`~fird.sharing.SharingConfig`::
 
     graph = SharingConfig(
         approach="ordered",
+        max_adders=8,
         max_depth=3,
         max_subexpression_value=255,
         max_subexpression_terms=None,
@@ -27,7 +28,7 @@ Configure the search with :class:`~fird.sharing.SharingConfig`::
         sharing=graph, adder_weight=1, register_weight=0.25
     )
 
-``SharingObjective()`` defaults to magnitude-ordered adder graphs. The
+``SharingObjective()`` defaults to topologically ordered adder slots. The
 ``sharing=None`` default on :class:`~fird.objective.ComplexityObjective`
 uses independent CSD multipliers. Both objective/constraint conversions
 preserve the complete configuration. Configurations are immutable snapshots
@@ -48,34 +49,57 @@ Choosing an approach
        pattern by one signed digit; disjoint pattern uses cover each output.
      - Restricts sharing to CSD digit partitions.
    * - ``"ordered"``
-     - General shifted additions and subtractions of available fundamentals.
-     - Both operand fundamentals must be smaller than the result.
+     - Directly optimize adder values, operand connections, shifts, and signs.
+     - Each adder takes inputs from earlier slots; values may increase or decrease.
    * - ``"hypergraph"``
      - General shifted additions and subtractions, represented by directed
        hyperedges from two operand fundamentals to their result.
      - No magnitude ordering. Selected edges must form an acyclic realization
        rooted at the input, enforced with depth inequalities.
 
-The CSD method uses the pattern formulation of
-`Gustafsson and Wanhammar, MWSCAS 2002
-<https://doi.org/10.1109/MWSCAS.2002.1186957>`__.
-The unordered formulation uses the directed-hypergraph/Steiner construction
-approach of `Gustafsson, Asilomar 2008
-<https://doi.org/10.1109/ACSSC.2008.5074738>`__, with explicit finite candidate
-enumeration and jointly selected coefficient outputs.
+The CSD method uses the :ref:`CSD pattern formulation <ref-csd2002>`.
+The ordered method follows :ref:`Kumm's direct ILP formulation <ref-kumm2018>`;
+the hypergraph method follows the :ref:`directed-hypergraph construction
+<ref-hypergraph2008>`. Full citations are collected on the :doc:`../references`
+page.
 
 For example, the targets 13 and 15 need only two multiplier adders when
-magnitude ordering is removed:
+using either general graph method:
 
 .. math::
 
    15x=16x-x,\qquad 13x=15x-2x.
 
-The ordered and CSD methods need three multiplier adders for these targets.
-The default ordered approach balances model size and the broader search
-available beyond CSD partitions. Hypergraph searches may be substantially
-larger. Every optimum is relative to the selected candidate space, depth,
-and response specification; no unrestricted global hardware optimum is claimed.
+CSD partitions need three multiplier adders for these targets. Ordering the
+adder slots permits 15 to be computed before 13, regardless of their relative
+magnitudes. Within the same fundamental space, depth, and adder budget, the
+ordered and hypergraph methods allow the same realizations. Their MILP
+formulations and performance differ. Every optimum is relative to the selected
+space, depth, and response specification.
+
+Direct adder slots
+------------------
+
+The ordered method assigns an odd integer value to every adder slot. Each
+operand selects the input or an earlier active slot. Binary variables select
+the shifts and signs; bounded conditional equalities keep the model linear.
+The input is slot zero with value one. Intermediate values and operations are
+not tabulated. Explicit value sets use selectors, and a CSD-weight restriction
+introduces signed-digit variables for the slot values.
+
+``max_adders`` limits multiplier adders for all methods, excluding structural
+FIR additions. For ordered sharing it also caps the number of adder slots.
+Active slots form a prefix, and their count is minimized as part of the cost.
+This embeds the adder-count search in the joint FIR model rather than solving
+separate feasibility problems for successive fixed adder counts.
+
+With ``max_adders=None``, the ordered method allows one slot per non-input odd
+value up to the ceiling, or per explicit allowed value. This is a safe finite
+bound: repeated fundamentals
+can be shared. It can produce a large model; set ``max_adders`` explicitly for
+larger value spaces. Candidate guards raise an error instead of silently
+restricting the slots. Tight slot-value bounds also improve the conditional
+equalities' numerical scaling.
 
 Candidate spaces and units
 --------------------------
@@ -90,8 +114,9 @@ no multiplier. Sign changes and shifts are free. The normalized operation is
    w=\operatorname{odd}\!\left(\left|2^k u\pm v\right|\right).
 
 Exact removal of powers of two is free; no rounding or truncation occurs.
-Equivalent operations with the same result and operand fundamentals share
-one choice, retaining a shift/sign witness for inspection.
+The hypergraph method merges operations with the same result and operand
+fundamentals into one choice, retaining a shift/sign witness for inspection.
+The ordered method chooses these operations directly through slot variables.
 
 ``max_subexpression_value`` is an inclusive ceiling on these odd values.
 For general graphs, its default is :math:`2^B-1`, where :math:`B` is the
@@ -130,7 +155,8 @@ grid integers; they do not prove graph realizability or account for joint
 response constraints.
 
 ``max_candidates`` guards each family of candidate values, output choices,
-operations, and CSD use/construction/depth choices. Exceeding it raises
+operations, ordered slots/source/shift/value/digit choices, and CSD
+use/construction/depth choices. Exceeding it raises
 ValueError during construction; candidates are never silently truncated.
 Tight bounds, explicit value sets, and term limits reduce search size.
 
@@ -152,8 +178,9 @@ symmetry pairs, and :math:`a=\mathbf{1}_{K>0}`. Structural additions number
 
    A_{\mathrm{struct}}=P+K-a.
 
-For general graphs, multiplier adders equal the number of selected non-input
-fundamentals. Shared outputs are computed once, with free sign/shift copies.
+For ordered graphs, multiplier adders equal the number of active slots. For
+hypergraphs, they equal the number of selected non-input fundamentals.
+Shared outputs are computed once, with free sign/shift copies.
 For CSD partitions, if :math:`E` patterns are constructed and :math:`U` total
 patterns/single digits are used in coefficients, then
 :math:`A_{\mathrm{mult}}=E+U-K`. Total cost adds structural additions to
@@ -197,7 +224,16 @@ Inspecting the solution
 -----------------------
 
 General graph blocks are named ``Sharing`` (with suffixes for different
-configurations). They expose ``available[value]``, ``depth[value]``,
+configurations). Ordered blocks expose ``used[slot]``, ``value[slot]``,
+``depth[slot]``, and ``sources[slot, side, parent_slot]``. Sides zero and one
+are the left and right operands. ``left_shift[slot, shift]`` selects the left
+operand shift; ``right_shift[slot, shift]`` selects the common output downshift.
+``subtract_left[slot]`` and ``subtract[slot]`` select the negative operand, with
+at most one subtraction. ``outputs[tap, slot, shift, sign]`` connects a
+coefficient to a signed power-of-two multiple of a slot value. Inactive slots
+carry value one and depth zero and cannot be used as operands or outputs.
+
+Hypergraph blocks expose ``available[value]``, ``depth[value]``,
 ``operations[result, smaller_operand, larger_operand]``, and
 ``outputs[tap, signed_grid_value]``. The parent ordering in an operation key
 only removes duplicate choices; it does not order operands relative to the

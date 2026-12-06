@@ -28,6 +28,42 @@ def _design(values: list[int], graph: SharingConfig) -> FIRDesigner:
     )
 
 
+def _check_ordered_realization(block: pyo.Block) -> None:
+    for slot, active in block.used.items():
+        if pyo.value(active) < 0.5:
+            continue
+        operands = []
+        for side in (0, 1):
+            parents = [
+                p
+                for a, i, p in block.sources
+                if a == slot and i == side and pyo.value(block.sources[a, i, p]) > 0.5
+            ]
+            assert len(parents) == 1
+            parent = parents[0]
+            assert parent < slot
+            assert pyo.value(block.depth[parent]) < pyo.value(block.depth[slot])
+            operands.append(round(pyo.value(block.value[parent])))
+        left_shift = next(
+            s
+            for a, s in block.left_shift
+            if a == slot and pyo.value(block.left_shift[a, s]) > 0.5
+        )
+        downshift = next(
+            s
+            for a, s in block.right_shift
+            if a == slot and pyo.value(block.right_shift[a, s]) > 0.5
+        )
+        left_sign = -1 if pyo.value(block.subtract_left[slot]) > 0.5 else 1
+        right_sign = -1 if pyo.value(block.subtract[slot]) > 0.5 else 1
+        output = round(pyo.value(block.value[slot]))
+        assert output % 2 == 1
+        assert (
+            left_sign * (operands[0] << left_shift) + right_sign * operands[1]
+            == output << downshift
+        )
+
+
 @pytest.mark.parametrize("config", [CSD, ORDERED, HYPERGRAPH])
 def test_named_configurations_and_customization(config: SharingConfig) -> None:
     assert config == SharingConfig(approach=config.approach)
@@ -46,20 +82,22 @@ def test_named_configurations_and_customization(config: SharingConfig) -> None:
         bounds=Bound(lower=[13, 15], upper=[13, 15]),
     )
     assert pyo.check_optimal_termination(designer.solve())
-    assert designer.objective_value == (4 if config is HYPERGRAPH else 5)
+    assert designer.objective_value == (5 if config is CSD else 4)
 
 
 @pytest.mark.parametrize("approach", ["csd", "ordered", "hypergraph"])
 def test_known_sharing_and_realization(approach: str) -> None:
     designer = _design([13, 15], SharingConfig(approach=approach, max_depth=2))
     assert pyo.check_optimal_termination(designer.solve())
-    # 15=16-1, 13=15-2 needs two multiplier adders. Magnitude ordering
-    # forbids the second edge; CSD partitions need another intermediate.
-    assert designer.objective_value == (4 if approach == "hypergraph" else 5)
+    # 15=16-1, 13=15-2 needs two multiplier adders. CSD partitions
+    # need another intermediate; topological node ordering permits this.
+    assert designer.objective_value == (5 if approach == "csd" else 4)
     model = designer._problem
     block = model.SharedSubexpressions if approach == "csd" else model.Sharing
     assert pyo.value(block.structural_adders) == 2
-    if approach != "csd":
+    if approach == "ordered":
+        _check_ordered_realization(block)
+    if approach == "hypergraph":
         for key, selected in block.operations.items():
             if pyo.value(selected) < 0.5:
                 continue
@@ -68,8 +106,6 @@ def test_known_sharing_and_realization(approach: str) -> None:
             assert abs((operand << shift) + sign * other) == output << downshift
             assert pyo.value(block.depth[output]) > pyo.value(block.depth[left])
             assert pyo.value(block.depth[output]) > pyo.value(block.depth[right])
-            if approach == "ordered":
-                assert output > max(left, right)
     assert all(
         c.body.polynomial_degree() in (0, 1)
         for c in model.component_data_objects(pyo.Constraint)
@@ -107,11 +143,7 @@ def reference_costs() -> dict:
                             edges.add((raw, left, right))
     costs = {}
     for approach in ("ordered", "hypergraph"):
-        allowed = [
-            edge
-            for edge in edges
-            if approach == "hypergraph" or max(edge[1:]) < edge[0]
-        ]
+        allowed = edges
         states = {frozenset((1,))}
         table = {}
         for cost in range(1, 4):
@@ -264,7 +296,7 @@ def test_conversions_and_cache_preserve_every_option(approach: str) -> None:
         bounds=Bound(lower=[13, 15], upper=[13, 15]),
     )
     assert pyo.check_optimal_termination(designer.solve())
-    cost = 4 if approach == "hypergraph" else 5
+    cost = 5 if approach == "csd" else 4
     assert designer.objective_value == 3 * cost + 1
     cache = (
         designer._problem._sharing_costs
@@ -321,6 +353,7 @@ def test_sharing_budget_in_bound_solver(approach: str) -> None:
     "name",
     [
         "max_depth",
+        "max_adders",
         "max_subexpression_value",
         "max_subexpression_terms",
         "max_candidates",
@@ -440,3 +473,63 @@ def test_fundamental_space_limits_output_choices_before_enumeration(
     assert len(designer._problem.Sharing.outputs) < 100
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [1])
+
+
+@pytest.mark.parametrize("approach", ["csd", "ordered", "hypergraph"])
+@pytest.mark.parametrize("limit", [1, 2])
+def test_multiplier_adder_limit(approach: str, limit: int) -> None:
+    designer = _design([13], SharingConfig(approach=approach, max_adders=limit))
+    result = pyo.SolverFactory("highs").solve(designer._problem, load_solutions=False)
+    expected = (
+        pyo.TerminationCondition.optimal
+        if limit == 2
+        else pyo.TerminationCondition.infeasible
+    )
+    assert result.solver.termination_condition == expected
+
+
+def test_ordered_large_value_space_does_not_tabulate_fundamentals() -> None:
+    designer = _design(
+        [511],
+        SharingConfig(max_adders=1, max_subexpression_value=1023, max_candidates=100),
+    )
+    block = designer._problem.Sharing
+    assert len(block.value) == 2
+    assert not hasattr(block, "operations")
+    assert pyo.check_optimal_termination(designer.solve())
+    assert designer.objective_value == 1
+    _check_ordered_realization(block)
+
+
+@pytest.mark.parametrize("reverse_subtract", [False, True])
+def test_ordered_normalization_and_both_subtraction_orientations(
+    reverse_subtract: bool,
+) -> None:
+    target = 13 if reverse_subtract else 5
+    designer = _design(
+        [target], SharingConfig(max_adders=3, max_subexpression_value=15)
+    )
+    block = designer._problem.Sharing
+    if reverse_subtract:
+        block.value[1].fix(15)
+        block.value[2].fix(13)
+        block.sources[2, 0, 0].fix(1)
+        block.sources[2, 1, 1].fix(1)
+        block.left_shift[2, 1].fix(1)
+        block.subtract_left[2].fix(1)
+        block.used[3].fix(0)
+    else:
+        block.value[1].fix(3)
+        block.value[2].fix(7)
+        block.value[3].fix(5)
+        block.sources[3, 0, 1].fix(1)
+        block.sources[3, 1, 2].fix(1)
+        block.right_shift[3, 1].fix(1)
+    assert pyo.check_optimal_termination(designer.solve())
+    _check_ordered_realization(block)
+
+
+def test_ordered_coefficient_set_with_no_feasible_value_is_infeasible() -> None:
+    designer = _design([3], SharingConfig(coefficient_values=[5], max_adders=1))
+    result = pyo.SolverFactory("highs").solve(designer._problem, load_solutions=False)
+    assert result.solver.termination_condition == pyo.TerminationCondition.infeasible

@@ -59,6 +59,9 @@ example, including a separate validation grid.
 Error specifications and objectives
 -----------------------------------
 
+See :ref:`convex variable-filter design <ref-farrow2005>` and
+:ref:`unequal-order Farrow subfilters <ref-farrow2003>` for related formulations.
+
 Frequency and delay arrays define a Cartesian grid. Desired values, weights,
 and error bounds broadcast to ``(len(frequencies), len(delays))``. A 1D array
 varies along delay; use ``values[:, None]`` for frequency-dependent data.
@@ -82,6 +85,7 @@ feasibility tolerances. Supply a configured Pyomo solver to control tolerances,
 time limits, and gaps.
 
 The optional ``method="linear"`` uses an inscribed regular polygon. It is
+based on :ref:`finite-angle complex-error approximation <ref-complex1987>` and is
 conservative: satisfying the polygon guarantees the circular error bound at
 each design point. Increasing ``projection_count`` reduces conservatism;
 the worst radial factor is :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, where :math:`K` is ``projection_count``. This formulation is
