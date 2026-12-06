@@ -1,6 +1,16 @@
 Constraint
 ==========
 
+:class:`~fird.constraint.FlatnessConstraint` imposes exact zero derivatives
+of the signed zero-phase amplitude at a frequency normalized to Nyquist.
+For example, ``FlatnessConstraint(0, order=4)`` sets derivatives one through
+four to zero at DC; symmetry may already enforce some of them. Set the
+response value separately, for example with ``LinearConstraint([0], [1], [0])``.
+These are hard linear equalities, subject to solver feasibility tolerances,
+and introduce no error variable. They cannot be converted to an objective.
+Fixed-point coefficients can make exact flatness infeasible. Cascade filters
+are currently unsupported. See :ref:`sphx_glr_examples_flatness.py`.
+
 :class:`~fird.constraint.L1CoefficientsConstraint` bounds the sum of absolute
 independent coefficients by default. Set ``whole_filter=True`` to bound
 the absolute sum of the complete impulse response, counting symmetry pairs

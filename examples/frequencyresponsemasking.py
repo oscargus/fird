@@ -92,3 +92,26 @@ freqz_fir(
 ax.set_ylim(-100, 5)
 ax.legend()
 fig.show()
+
+# %%
+# Plot the interpolated model and both masks at the final sample rate to show
+# the repeated model passbands and the regions selected by each mask.
+joint_prototype = designer.get_impulse_response("prototype")
+joint_expanded = np.zeros(3 * (len(joint_prototype) - 1) + 1)
+joint_expanded[::3] = joint_prototype
+fig, axes = plt.subplots(3, 1, figsize=(8, 10), layout="constrained")
+for ax, (title, initial_taps, joint_taps) in zip(
+    axes,
+    [
+        ("Model filter (interpolated)", expanded, joint_expanded),
+        ("Masking filter A", ha, designer.get_impulse_response("mask_a")),
+        ("Masking filter C", hc, designer.get_impulse_response("mask_c")),
+    ],
+    strict=True,
+):
+    freqz_fir(initial_taps, ax=ax, style="magnitude", label="Initial design")
+    freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint FRM design")
+    ax.set_title(title)
+    ax.set_ylim(-100, 5)
+    ax.legend()
+fig.show()

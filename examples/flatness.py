@@ -1,0 +1,59 @@
+"""
+=====================================
+Low-pass design with endpoint flatness
+=====================================
+
+Compare a minimax low-pass design with and without exact flatness at DC and
+Nyquist. The response values and derivatives are hard constraints; only the
+sampled band approximation error is minimized. Flatness at isolated points
+does not impose a continuous-frequency ripple bound.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pyomo.environ as pyo
+
+from fird.constraint import FlatnessConstraint, LinearConstraint
+from fird.designer import FIRDesigner
+from fird.objective import PiecewiseLinearObjective
+
+# %%
+# Prescribe unity DC gain and a zero at Nyquist for both designs. The flat
+# design also has zero derivatives through order four at both endpoints.
+# For an even-order symmetric FIR, odd derivatives already vanish there;
+# the extra independent equalities constrain the second and fourth derivatives.
+endpoints = LinearConstraint([0, 1], [1, 0], [0, 0])
+flatness = [FlatnessConstraint(0, order=4), FlatnessConstraint(1, order=4)]
+frequencies = np.linspace(0, 1, 2001)
+fig, axes = plt.subplots(2, 1, figsize=(8, 7), layout="constrained")
+
+for label, constraints in [
+    ("Endpoint values only", [endpoints]),
+    ("Flat through fourth derivative", [endpoints, *flatness]),
+]:
+    designer = FIRDesigner(
+        20,
+        PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0]),
+        constraints,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    taps = designer.get_impulse_response()
+    # Remove linear phase to display the signed real amplitude.
+    positions = np.arange(len(taps)) - 20 / 2
+    amplitude = np.cos(np.pi * np.outer(frequencies, positions)) @ taps
+    print(f"{label}: minimax error = {designer.objective_value:.6g}")
+    axes[0].plot(frequencies, amplitude, label=label)
+    axes[1].plot(
+        frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
+    )
+
+# %%
+# Extra flatness conditions consume design freedom, trading band error for
+# a locally flatter response. No flatness error variable is introduced.
+axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
+axes[1].set(ylabel="Magnitude (dB)", ylim=(-120, 5))
+for ax in axes:
+    ax.set_xlabel("Frequency normalized to Nyquist")
+    ax.grid(True)
+    ax.legend()
+fig.show()

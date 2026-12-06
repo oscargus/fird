@@ -215,3 +215,28 @@ freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint re-optimization
 ax.set_ylim(-140, 5)
 ax.legend()
 fig.show()
+
+# %%
+# Plot the jointly optimized stages at the final sample rate and their total
+# response, with the same passband zoom as the alternating designs above.
+h1_joint = joint.get_impulse_response("first")
+h2_joint = joint.get_impulse_response("second")
+upsampled_h1_joint = expand(h1_joint, 2)
+fig, ax = plt.subplots()
+freqz_fir(upsampled_h1_joint, ax=ax, style="magnitude", label="First stage (upsampled)")
+freqz_fir(h2_joint, ax=ax, style="magnitude", label="Second stage")
+freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint cascade")
+total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+ax.set_ylim((-140, 5))
+ax.legend()
+axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
+freqz_fir(upsampled_h1_joint, ax=axins, style="magnitude")
+freqz_fir(h2_joint, ax=axins, style="magnitude")
+freqz_fir(combined_joint, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, plot_db=True)
+axins.set_xlim(0, 0.2 * math.pi)
+axins.set_ylim(-0.1, 0.1)
+axins.xaxis.label.set_visible(False)
+axins.yaxis.label.set_visible(False)
+ax.indicate_inset_zoom(axins, edgecolor="black")
+fig.show()

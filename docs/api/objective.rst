@@ -3,6 +3,13 @@ Objective
 
 .. _Objectives:
 
+Hard specifications such as :class:`~fird.constraint.FlatnessConstraint`
+remain constraints alongside an objective. Exact flatness introduces no error
+variable and does not support ``to_objective()``. One could instead penalize
+derivative residuals, but that would be a soft specification allowing nonzero
+derivatives. Objectives in general do not require an error variable; coefficient
+and hardware objectives below minimize their respective costs directly.
+
 For background on FIR design using linear programming, see
 :ref:`Rabiner's formulations <ref-rabiner1972>` and
 :ref:`METEOR's constraint-based design <ref-meteor>`.

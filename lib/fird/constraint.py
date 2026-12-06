@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
+from numbers import Integral, Real
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -96,6 +97,96 @@ class Constraint(ABC):
            Not all constraints can be converted to objectives.
         """
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
+
+
+class FlatnessConstraint(Constraint):
+    r"""
+    Set successive derivatives of the real zero-phase FIR amplitude to zero.
+
+    Impose :math:`H_R^{(k)}(f_0)=0` for :math:`k=1,\ldots,r`, where
+    ``frequency`` is :math:`f_0` and ``order`` is :math:`r`. These are exact
+    linear equalities (subject to solver feasibility tolerances), with no
+    error variable. The response value itself is unconstrained; use a separate
+    :class:`LinearConstraint` with zero deviation to prescribe it.
+
+    Parameters
+    ----------
+    frequency : float
+        Frequency normalized to Nyquist, in [0, 1].
+    order : int
+        Positive highest derivative order. All lower positive orders are
+        included, even when some vanish automatically by symmetry.
+
+    Notes
+    -----
+    Flatness refers to the signed real amplitude used by
+    :class:`LinearConstraint`, not the complex frequency response or its phase.
+    Supports all four linear-phase FIR types, ``period``, fixed-point
+    coefficients, and fixed or adaptive gain. Common nonzero derivative and
+    coefficient scale factors are removed from each homogeneous equality.
+    Cascade filters are unsupported: their frequency dependence would also
+    need to be differentiated. This constraint cannot be converted to an
+    objective; penalizing derivative residuals would be a different, soft
+    specification.
+    """
+
+    __slots__ = ("frequency", "order")
+
+    def __init__(self, frequency: float, order: int) -> None:
+        if (
+            not isinstance(frequency, Real)
+            or not np.isfinite(frequency)
+            or not 0 <= frequency <= 1
+        ):
+            raise ValueError("frequency must be finite and in [0, 1]")
+        if isinstance(order, bool) or not isinstance(order, Integral) or order < 1:
+            raise ValueError("order must be a positive integer")
+        self.frequency = float(frequency)
+        self.order = int(order)
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        even_symmetry: bool = True,
+        cascade_filter: npt.ArrayLike | None = None,
+        period: int = 1,
+        **kwargs: object,
+    ) -> None:
+        if cascade_filter is not None:
+            raise ValueError("FlatnessConstraint does not support cascade filters")
+        indices = np.asarray(list(coefficients), dtype=float)
+        positions = indices + 0.5 if odd_order else indices
+        largest_position = np.max(positions, initial=0)
+        if largest_position == 0:
+            return  # A constant response has no nonzero derivatives.
+        for derivative in range(1, self.order + 1):
+            # cos(x)^(k) = cos(x + k*pi/2), and likewise for sin.
+            # Drop the common (pi * period * largest_position)**k factor.
+            cycles = positions * period * self.frequency + derivative / 2
+            if even_symmetry:
+                trig = np.cos(np.pi * cycles)
+                structural_zeros = np.remainder(cycles, 1) == 0.5
+            else:
+                trig = np.sin(np.pi * cycles)
+                structural_zeros = np.remainder(cycles, 1) == 0
+            # Avoid spurious rows from roundoff in sin(n*pi) or cos((n+.5)*pi).
+            trig[structural_zeros] = 0
+            basis = (positions / largest_position) ** derivative * trig
+            if not np.any(basis):
+                continue
+            problem.constraints.add(
+                pyo.quicksum(
+                    value * coefficient
+                    for value, coefficient in zip(
+                        basis, coefficients.values(), strict=True
+                    )
+                    if value != 0
+                )
+                == 0
+            )
 
 
 class PiecewiseQuadraticConstraint(Constraint):

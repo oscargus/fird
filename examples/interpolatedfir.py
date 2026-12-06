@@ -77,3 +77,21 @@ freqz_fir(
 ax.set_ylim(-120, 5)
 ax.legend()
 fig.show()
+
+# %%
+# Plot each filter at the final sample rate to show the model's images and
+# how the masking filter suppresses them.
+joint_prototype = designer.get_impulse_response("prototype")
+joint_expanded = np.zeros(factor * (len(joint_prototype) - 1) + 1)
+joint_expanded[::factor] = joint_prototype
+for title, sequential_taps, joint_taps in [
+    ("Model filter (interpolated)", expanded, joint_expanded),
+    ("Masking filter", hm, designer.get_impulse_response("mask")),
+]:
+    fig, ax = plt.subplots()
+    freqz_fir(sequential_taps, ax=ax, style="magnitude", label="Sequential design")
+    freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint design")
+    ax.set_title(title)
+    ax.set_ylim(-120, 5)
+    ax.legend()
+    fig.show()

@@ -97,10 +97,19 @@ Not yet supported
 
 - Complex-valued coefficient vectors. Farrow desired frequency responses may
   be complex, but the optimized coefficients are real.
-- Joint optimization of multiple cascaded filter stages.
+- General-phase FIR design with independently optimized real taps, including
+  arbitrary phase or group-delay specifications.
+- Semidefinite programming (SDP) formulations for enforcing FIR response bounds
+  over continuous frequency bands without gridding, using positive
+  trigonometric polynomials or equivalent linear matrix inequalities for
+  suitable spectral masks.
 - General nonzero-target analytic frequency-delay error integrals for Farrow
   filters; the analytic Farrow integral objective currently targets zero
   stopband response.
+- Joint coefficient selection and subexpression sharing across Farrow
+  subfilters, extending the sharing methods available for FIR designs.
+- Explicit multirate signal-flow models with alias-cancellation and
+  perfect-reconstruction constraints for analysis/synthesis filter banks.
 
 Outside the current scope
 ^^^^^^^^^^^^^^^^^^^^^^^^^

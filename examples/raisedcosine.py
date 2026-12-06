@@ -3,7 +3,8 @@
 Raised cosine filter design
 ===========================
 
-Design a raised cosine filter with a rolloff of 0.3.
+Design raised cosine and root raised cosine filters with a rolloff of 0.3,
+minimizing either the peak error or the integrated squared error.
 """
 
 import matplotlib.pyplot as plt
@@ -75,4 +76,74 @@ ax[0].stem(h, label="Root-raised cosine")
 ax[0].legend()
 ax[1].stem(np.convolve(h, h), label="Convolved with itself")
 ax[1].legend()
+fig.show()
+
+# %%
+# Quadratically minimized raised cosine error
+# -----------------------------------------
+# :class:`~fird.objective.RaisedCosineQuadraticObjective` minimizes the
+# integrated squared amplitude error over the full Nyquist interval [0, 1].
+# The target is integrated analytically, without a frequency grid. Use the
+# same rolloff and filter order as above to compare with the minimax design.
+
+from fird.objective import RaisedCosineQuadraticObjective  # noqa: E402
+
+o = RaisedCosineQuadraticObjective(0.3)
+d = FIRDesigner(22, o)
+d.solve()
+h = d.get_impulse_response()
+print(f"Raised cosine integrated squared error: {d.objective_value:.6g}")
+fig, ax = plt.subplots(2, 1)
+o.plot(ax[0], label="Desired")
+freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
+ax[0].legend()
+ax[1].stem(h)
+fig.tight_layout()
+fig.show()
+
+# %%
+# The same quadratic objective can be combined with a
+# :class:`~fird.constraint.NyquistConstraint` to enforce the zero coefficients
+# and center coefficient exactly while minimizing the remaining squared error.
+
+c = NyquistConstraint(2)
+d = FIRDesigner(22, o, c)
+d.solve()
+h = d.get_impulse_response()
+print(f"Nyquist raised cosine integrated squared error: {d.objective_value:.6g}")
+fig, ax = plt.subplots(2, 1)
+o.plot(ax[0], label="Desired")
+freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
+ax[0].legend()
+ax[1].stem(h)
+fig.tight_layout()
+fig.show()
+
+# %%
+# Quadratically minimized root raised cosine error
+# ------------------------------------------------
+# :class:`~fird.objective.RootRaisedCosineQuadraticObjective` analytically
+# integrates the squared error against the root raised cosine amplitude.
+# As above, inspect the self-convolution: it approximates a Nyquist pulse,
+# but exact Nyquist coefficients are not imposed by this objective.
+
+from fird.objective import RootRaisedCosineQuadraticObjective  # noqa: E402
+
+o = RootRaisedCosineQuadraticObjective(0.3)
+d = FIRDesigner(12, o)
+d.solve()
+h = d.get_impulse_response()
+print(f"Root raised cosine integrated squared error: {d.objective_value:.6g}")
+fig, ax = plt.subplots()
+o.plot(ax, label="Desired")
+freqz_fir(h, ax=ax, magnitude_scale="linear", style="magnitude")
+ax.legend()
+fig.show()
+
+fig, ax = plt.subplots(2, 1)
+ax[0].stem(h, label="Root-raised cosine (least squares)")
+ax[0].legend()
+ax[1].stem(np.convolve(h, h), label="Convolved with itself")
+ax[1].legend()
+fig.tight_layout()
 fig.show()
