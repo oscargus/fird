@@ -1,10 +1,13 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from types import NotImplementedType
 from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
+from pyomo.common.modeling import unique_component_name
+from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
 from fird._spt import _spt_terms
@@ -24,7 +27,7 @@ class Objective(ABC):
     def __init__(self) -> None: ...
 
     @abstractmethod
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -37,14 +40,15 @@ class Objective(ABC):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
+    ) -> NumericValue | float:
         """
-        Add objective to an FIR filter optimization problem.
+        Build the expression to minimize and add any auxiliary model components.
 
         Parameters
         ----------
         problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
-            Model to add the objective to, with a ``constraints`` ConstraintList.
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
         coefficients : :class:`~pyomo.core.base.var.Var`
             Coefficient variables.
         odd_order : bool, default: True
@@ -65,8 +69,48 @@ class Objective(ABC):
             Binary variables saying if a coefficient is non-zero or not.
         L1_coefficients : :class:`~pyomo.core.base.var.Var`, optional
             Variables with absolute value of the coefficients.
+
+        Returns
+        -------
+        pyomo.core.expr.numeric_expr.NumericValue or float
+            Scalar Pyomo expression representing the objective cost, or a
+            numeric constant for an empty compound objective. The caller wraps
+            it in a minimizing :class:`~pyomo.core.base.objective.Objective`.
+
+        Notes
+        -----
+        This method does not create or replace a Pyomo objective. It can mutate
+        the model by adding auxiliary components. Error and norm variables
+        represent upper bounds that become tight when minimized with positive
+        weights. Subclasses implement this method to support both standalone
+        and compound objectives. Implementations requiring absolute-value or
+        nonzero indicators declare ``_need_L1`` or ``_need_Linf`` respectively
+        so the designer supplies the corresponding coefficient variables.
         """
         ...
+
+    def __mul__(self, scale: object) -> "CompoundObjective | NotImplementedType":
+        """Scale this objective by a finite nonnegative integer or float."""
+        if not isinstance(scale, (int, float)):
+            return NotImplemented
+        return CompoundObjective([self], [scale])
+
+    def __rmul__(self, scale: object) -> "CompoundObjective | NotImplementedType":
+        """Support scalar multiplication with the weight on the left."""
+        return self.__mul__(scale)
+
+    def __add__(self, other: object) -> "CompoundObjective | NotImplementedType":
+        """Combine two objectives into a sum."""
+        if not isinstance(other, Objective):
+            return NotImplemented
+        return CompoundObjective([self, other])
+
+    def __radd__(self, other: object) -> "Objective | NotImplementedType":
+        """Support the initial zero used by Python's sum()."""
+        # Python's sum() starts with zero.
+        if isinstance(other, (int, float)) and other == 0:
+            return self
+        return NotImplemented
 
     def to_constraint(self, bound: float) -> "Constraint":
         """
@@ -87,6 +131,114 @@ class Objective(ABC):
             Not all objectives can be converted to constraints.
         """
         raise TypeError(f"Cannot convert {type(self).__name__} to Constraint")
+
+
+class CompoundObjective(Objective):
+    """
+    Minimize a weighted sum of objectives.
+
+    Parameters
+    ----------
+    objectives : sequence of Objective
+        Objectives to combine. Nested compound objectives are flattened.
+    weights : sequence of int or float, optional
+        Finite nonnegative weights, one per objective. Defaults to all ones.
+        Zero-weight terms are omitted, including their auxiliary constraints.
+
+    Notes
+    -----
+    Objectives also support ``a + b``, ``2 * a``, ``a * 0.5``, and
+    ``sum([a, b])``. Subtraction and negative weights are unsupported because
+    auxiliary error and norm variables are only tight when minimized.
+    """
+
+    def __init__(
+        self,
+        objectives: Sequence[Objective],
+        weights: Sequence[int | float] | None = None,
+    ) -> None:
+        if weights is None:
+            weights = [1] * len(objectives)
+        if len(objectives) != len(weights):
+            raise ValueError("weights must have one entry per objective")
+        terms = []
+        for objective, weight in zip(objectives, weights, strict=True):
+            if not isinstance(objective, Objective):
+                raise TypeError("All terms must be objectives")
+            if not isinstance(weight, (int, float)):
+                raise TypeError("weights must be integers or floats")
+            if not np.isfinite(weight) or weight < 0:
+                raise ValueError("weights must be finite and nonnegative")
+            if weight == 0:
+                continue
+            children = (
+                objective._terms
+                if isinstance(objective, CompoundObjective)
+                else ((objective, 1),)
+            )
+            for child, child_weight in children:
+                combined_weight = weight * child_weight
+                if not np.isfinite(combined_weight):
+                    raise ValueError("combined weights must be finite")
+                if combined_weight:
+                    terms.append((child, combined_weight))
+        self._terms = tuple(terms)
+        self._need_L1 = any(obj._need_L1 for obj, _ in self._terms)
+        self._need_Linf = any(obj._need_Linf for obj, _ in self._terms)
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        **kwargs: object,
+    ) -> NumericValue | float:
+        return pyo.quicksum(
+            weight * objective.expression(problem, coefficients, **kwargs)
+            for objective, weight in self._terms
+        )
+
+
+class MinimaxObjective(Objective):
+    """
+    Minimize the maximum of one or more objective values.
+
+    Parameters
+    ----------
+    objectives : sequence of Objective
+        Nonempty sequence of objectives. Scale individual objectives with
+        finite nonnegative weights before combining them, for example
+        ``MinimaxObjective([2 * error, complexity])``.
+
+    Notes
+    -----
+    Introduces a shared upper bound on the component expressions and minimizes
+    that bound. May be nested within weighted sums or other minimax objectives.
+    Quadratic component expressions introduce quadratic constraints and require
+    a compatible solver; FIRDesigner selects SCIP automatically.
+    """
+
+    def __init__(self, objectives: Sequence[Objective]) -> None:
+        if not objectives:
+            raise ValueError("MinimaxObjective requires at least one objective")
+        if any(not isinstance(obj, Objective) for obj in objectives):
+            raise TypeError("All terms must be objectives")
+        self._objectives = tuple(objectives)
+        self._need_L1 = any(obj._need_L1 for obj in self._objectives)
+        self._need_Linf = any(obj._need_Linf for obj in self._objectives)
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        **kwargs: object,
+    ) -> NumericValue:
+        maximum = pyo.Var(domain=pyo.Reals)
+        problem.add_component(unique_component_name(problem, "maximum"), maximum)
+        for objective in self._objectives:
+            problem.constraints.add(
+                objective.expression(problem, coefficients, **kwargs) <= maximum
+            )
+        return maximum
 
 
 class LinearObjective(Objective):
@@ -138,7 +290,7 @@ class LinearObjective(Objective):
         self._desired_value_points = np.asarray(desired_values)
         self._weight_points = np.asarray(weights)
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -151,10 +303,9 @@ class LinearObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
-        problem.delta = pyo.Var(domain=pyo.NonNegativeReals)
-        delta = problem.delta
-        problem.objective = pyo.Objective(expr=delta)
+    ) -> NumericValue:
+        delta = pyo.Var(domain=pyo.NonNegativeReals)
+        problem.add_component(unique_component_name(problem, "delta"), delta)
         indices = list(coefficients)
         scale = gain * 2 ** (fractional_bits or 0)
         mag_response = (
@@ -188,6 +339,7 @@ class LinearObjective(Objective):
             )
             problem.constraints.add(weight * (response - desired) <= delta)
             problem.constraints.add(weight * (desired - response) <= delta)
+        return delta
 
     def to_constraint(self, bound: float) -> "LinearConstraint":
         """
@@ -390,7 +542,7 @@ class QuadraticObjective(Objective):
             return np.repeat(array[:, None], 2, axis=1)
         return array.reshape(bands, 2).copy()
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -403,7 +555,7 @@ class QuadraticObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
+    ) -> NumericValue:
         cascade_gain = 1.0
         if cascade_filter is not None:
             cascade = np.asarray(cascade_filter, dtype=float)
@@ -460,8 +612,8 @@ class QuadraticObjective(Objective):
                 w0 * d0**2 + (w0 * d1**2 + 2 * w1 * d0 * d1) / 3
             )
         variables = list(coefficients.values())
-        problem.objective = pyo.Objective(
-            expr=pyo.quicksum(
+        return (
+            pyo.quicksum(
                 float(quadratic[i, j])
                 * (1 if i == j else 2)
                 * variables[i]
@@ -790,7 +942,7 @@ class FilterOrderObjective(Objective):
     def __init__(self) -> None:
         pass
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -803,14 +955,12 @@ class FilterOrderObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
+    ) -> NumericValue:
         if Linf_coefficients is None:
             raise ValueError(
                 "Linf_coefficients must be provided for FilterOrderObjective"
             )
-        problem.objective = pyo.Objective(
-            expr=_fir_order(problem, coefficients, Linf_coefficients, odd_order)
-        )
+        return _fir_order(problem, coefficients, Linf_coefficients, odd_order)
 
 
 class MaxNonzeroCoefficientsObjective(Objective):
@@ -830,7 +980,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
     ) -> None:
         pass
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -843,12 +993,12 @@ class MaxNonzeroCoefficientsObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
+    ) -> NumericValue:
         if Linf_coefficients is None:
             raise ValueError(
                 "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
             )
-        problem.objective = pyo.Objective(expr=pyo.quicksum(Linf_coefficients.values()))
+        return pyo.quicksum(Linf_coefficients.values())
 
     def to_constraint(self, bound: int) -> "Constraint":
         """
@@ -889,7 +1039,7 @@ class L1CoefficientsObjective(Objective):
     def __init__(self) -> None:
         pass
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -902,14 +1052,12 @@ class L1CoefficientsObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
+    ) -> NumericValue:
         if L1_coefficients is None:
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
-        problem.objective = pyo.Objective(
-            expr=pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
-        )
+        return pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
 
 
 class ComplexityObjective(Objective):
@@ -950,7 +1098,7 @@ class ComplexityObjective(Objective):
             adder_weight, register_weight
         )
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
@@ -963,18 +1111,16 @@ class ComplexityObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
-    ) -> None:
-        problem.objective = pyo.Objective(
-            expr=_fir_complexity(
-                problem,
-                coefficients,
-                Linf_coefficients,
-                odd_order=odd_order,
-                fractional_bits=fractional_bits,
-                period=period,
-                adder_weight=self.adder_weight,
-                register_weight=self.register_weight,
-            )
+    ) -> NumericValue:
+        return _fir_complexity(
+            problem,
+            coefficients,
+            Linf_coefficients,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+            period=period,
+            adder_weight=self.adder_weight,
+            register_weight=self.register_weight,
         )
 
     def to_constraint(self, bound: float) -> "Constraint":
@@ -1015,18 +1161,18 @@ class SPTTermObjective(Objective):
     def __init__(self) -> None:
         pass
 
-    def add_to_problem(
+    def expression(
         self,
         problem: pyo.ConcreteModel,
         coefficients: pyo.Var,
         *,
         fractional_bits: int | None = None,
         **kwargs: object,
-    ) -> None:
+    ) -> NumericValue:
         terms = _spt_terms(
             problem, [(i, var, fractional_bits) for i, var in coefficients.items()]
         )
-        problem.objective = pyo.Objective(expr=pyo.quicksum(terms))
+        return pyo.quicksum(terms)
 
     def to_constraint(self, bound: int) -> "Constraint":
         from fird.constraint import SPTTermConstraint  # noqa: PLC0415 -- conversion avoids an import cycle

@@ -3,6 +3,58 @@ Objective
 
 .. _Objectives:
 
+FIR objectives can be combined into a weighted sum using addition and finite,
+nonnegative integer or float weights. Multiplication works on either side,
+parentheses allow nested expressions, and ``sum([a, b, c])`` is supported:
+
+.. code-block:: python
+
+   from fird.objective import QuadraticObjective, L1CoefficientsObjective
+
+   error = QuadraticObjective([0, 0.3, 0.5, 1], [1, 0])
+   objective = 2 * error + 0.01 * L1CoefficientsObjective()
+
+Pass the resulting objective to :class:`~fird.designer.FIRDesigner` as usual.
+It minimizes the sum of the weighted objective values; each minimax term has
+its own error variable. The reported ``objective_value`` is the weighted sum.
+:class:`~fird.objective.CompoundObjective` also accepts a sequence of objectives
+and an optional sequence of weights. A zero weight omits that term and its
+auxiliary requirements. Weights do not normalize the terms, so choose them
+with the objectives' different units and scales in mind. Subtraction and negative
+weights are unsupported. Weighted sums retain the
+solver requirements of their contributing objectives.
+
+:class:`~fird.objective.MinimaxObjective` minimizes the maximum of two or more
+objective values (a single component is also allowed). Scale each component
+to set its relative importance or normalize its units:
+
+.. code-block:: python
+
+   from fird.objective import MinimaxObjective
+
+   objective = MinimaxObjective([2 * error, 0.01 * L1CoefficientsObjective()])
+
+This introduces a shared variable :math:`t`, imposes :math:`J_i\leq t` for
+every component objective :math:`J_i`, and minimizes :math:`t`. The reported
+``objective_value`` is the maximum of the component costs. Minimax objectives
+can be nested or combined with weighted sums. Non-dominating auxiliary costs
+need not be individually tight, but their maximum has the correct optimum.
+
+Linear components introduce only linear constraints. A quadratic component
+introduces a quadratic constraint: for example, minimizing
+:math:`\max\{(h-1)^2,h^2\}` imposes :math:`(h-1)^2\leq t` and
+:math:`h^2\leq t`. These models select SCIP automatically, including for
+continuous coefficients; linear minimax models use HiGHS.
+
+For direct Pyomo integration, :meth:`~fird.objective.Objective.expression`
+returns the scalar expression to minimize and adds any necessary auxiliary
+variables and constraints to the supplied model. The model must provide a
+``constraints`` ConstraintList. This method does not install a Pyomo objective;
+:class:`~fird.designer.FIRDesigner` wraps the returned expression in one
+minimizing ``pyo.Objective``. Custom objectives implement ``expression`` using
+the documented parameters to participate in weighted sums, minimax objectives,
+and standalone designs.
+
 :class:`QuadraticObjective(bounds, desired_values, weights=None) <fird.objective.QuadraticObjective>` minimizes the exact
 integral of :math:`W\left(f\right)E\left(f\right)^2` over the supplied bands. It takes no sampling-point
 argument. Desired values and weights accept either one constant value per band

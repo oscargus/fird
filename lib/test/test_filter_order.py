@@ -71,7 +71,7 @@ def test_fir_zero_filter_order(upper_order: int) -> None:
 
 def test_fir_requires_indicators() -> None:
     with pytest.raises(ValueError, match="Linf_coefficients"):
-        FilterOrderObjective().add_to_problem(pyo.ConcreteModel(), None)
+        FilterOrderObjective().expression(pyo.ConcreteModel(), None)
 
 
 @pytest.mark.parametrize(("aggregation", "expected"), [("total", 4), ("maximum", 3)])

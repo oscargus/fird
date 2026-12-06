@@ -139,17 +139,19 @@ class FIRDesigner:
             self._Linf_coefficients = self._problem.FilterTapNZ
             if not even_symmetry and not self._odd_order:
                 self._Linf_coefficients[0].fix(0)
-        objective.add_to_problem(
-            self._problem,
-            self._coefficients,
-            odd_order=self._odd_order,
-            fractional_bits=self._fractional_bits,
-            even_symmetry=even_symmetry,
-            cascade_filter=cascade_filter,
-            period=period,
-            gain=gain,
-            L1_coefficients=self._L1_coefficients,
-            Linf_coefficients=self._Linf_coefficients,
+        self._problem.objective = pyo.Objective(
+            expr=objective.expression(
+                self._problem,
+                self._coefficients,
+                odd_order=self._odd_order,
+                fractional_bits=self._fractional_bits,
+                even_symmetry=even_symmetry,
+                cascade_filter=cascade_filter,
+                period=period,
+                gain=gain,
+                L1_coefficients=self._L1_coefficients,
+                Linf_coefficients=self._Linf_coefficients,
+            )
         )
         if constraints is not None:
             if isinstance(constraints, Constraint):
@@ -214,7 +216,9 @@ class FIRDesigner:
         solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             A Pyomo solver name or a configured solver instance. If omitted,
             use SCIP's Python interface for mixed-integer quadratic problems
-            (MIQP), and HiGHS otherwise. Both solvers are installed with fird.
+            (MIQP) or nonlinear constraints, and HiGHS otherwise. Quadratic
+            minimax components introduce quadratic constraints even with
+            continuous coefficients. Both solvers are installed with fird.
             Explicit solver choices are preserved.
             For example, to configure a solver:
 
@@ -236,7 +240,13 @@ class FIRDesigner:
             for variable in self._problem.component_data_objects(pyo.Var, active=True)
         )
         if solver is None:
-            solver = "scip_direct" if is_miqp else "highs"
+            nonlinear_constraints = any(
+                constraint.body.polynomial_degree() not in (0, 1)
+                for constraint in self._problem.component_data_objects(
+                    pyo.Constraint, active=True
+                )
+            )
+            solver = "scip_direct" if is_miqp or nonlinear_constraints else "highs"
         if isinstance(solver, str):
             name = solver
             solver = pyo.SolverFactory(name)

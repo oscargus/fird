@@ -35,6 +35,11 @@ Supported features
 - Least-squares FIR design with analytically integrated :math:`W\left(f\right)E\left(f\right)^2`
   objectives, including linearly interpolated targets and weights; see
   :class:`~fird.objective.QuadraticObjective`.
+- Compound FIR objectives using addition and finite nonnegative integer or
+  float weights, for example ``error + 0.01 * complexity``; see
+  :class:`~fird.objective.CompoundObjective`.
+- Minimax optimization of multiple FIR objectives, including scaled objectives
+  and weighted sums; see :class:`~fird.objective.MinimaxObjective`.
 - Continuous coefficients or direct optimization on a fixed-point coefficient
   grid with a specified number of fractional bits.
 - Coefficient gain scaling while keeping frequency specifications normalized
@@ -91,9 +96,9 @@ Not yet supported
 Outside the current scope
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- A dedicated multi-objective optimization interface. Use hard constraints to
-  express requirements and optimize one objective; open an issue to discuss
-  use cases requiring multiple objectives.
+- Dedicated Pareto-front or lexicographic multi-objective optimization.
+  Weighted sums and minimax combinations of FIR objectives are supported; use hard constraints to
+  express requirements that must hold independently of objective weights.
 - IIR filter design, including stability and implementation-structure choices.
 
 Choosing an optimization solver
@@ -125,7 +130,7 @@ when no solver is supplied:
      - SCIP
      - Gurobi, CPLEX
    * - QCQP / MIQCP
-     - Quadratic Farrow error bounds, with continuous or integer variables
+     - Quadratic FIR minimax objectives or Farrow error bounds, with continuous or integer variables
      - SCIP
      - Gurobi, CPLEX
 

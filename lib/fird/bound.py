@@ -466,10 +466,10 @@ class _FeasibilityObjective(Objective):
     def __init__(self) -> None:
         pass
 
-    def add_to_problem(
+    def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
-    ) -> None:
-        problem.objective = pyo.Objective(expr=0)
+    ) -> float:
+        return 0
 
 
 class _FarrowFeasibilityObjective(FarrowObjective):
