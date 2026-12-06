@@ -38,6 +38,15 @@ weighted sums or minimax combinations. See :doc:`designer` for details.
 See :ref:`finite-wordlength integer optimization <ref-wordlength1980>` for
 background on directly optimizing quantized coefficients.
 
+:class:`~fird.objective.L1CoefficientsObjective` counts independent coefficients
+once by default. Set ``whole_filter=True`` to minimize the absolute sum of
+the full impulse response instead: symmetry pairs count twice, and an
+even-order filter's center tap counts once. This counts unit current sources
+in a semi-digital FIR DAC when ``fractional_bits=0``; see
+:ref:`sphx_glr_examples_semidigitalfir.py`. Coefficient gain is included in
+the cost. Cascades and zeros inserted by ``period`` do not add to it.
+``to_constraint(bound)`` preserves this counting option.
+
 :class:`~fird.objective.MinimaxObjective` minimizes the maximum of two or more
 objective values (a single component is also allowed). Scale each component
 to set its relative importance or normalize its units:

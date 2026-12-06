@@ -1351,18 +1351,31 @@ class MaxNonzeroCoefficientsObjective(Objective):
 
 class L1CoefficientsObjective(Objective):
     r"""
-    Minimize the sum of absolute independent coefficients in physical units.
+    Minimize a sum of absolute coefficients in physical units.
 
     Minimize :math:`\left\lVert c\right\rVert_1=\sum_i\left|c_i\right|`.
 
-    Symmetry-related copies are counted once, including for fixed-point designs.
+    Parameters
+    ----------
+    whole_filter : bool, default: False
+        If False, count each independent coefficient once. If True, count
+        every tap in the full impulse response: symmetry pairs count twice
+        and the center tap of an even-order filter counts once. Inserted
+        zeros from ``period`` and any cascade filter do not contribute.
+
+    Notes
+    -----
+    The sum includes the designer's gain and uses physical coefficient
+    values, including for fixed-point designs.
     """
 
     _need_L1 = True
     _supports_adaptive_gain = True
 
-    def __init__(self) -> None:
-        pass
+    def __init__(self, *, whole_filter: bool = False) -> None:
+        if not isinstance(whole_filter, bool):
+            raise TypeError("whole_filter must be a bool")
+        self.whole_filter = whole_filter
 
     def expression(
         self,
@@ -1380,9 +1393,18 @@ class L1CoefficientsObjective(Objective):
     ) -> NumericValue:
         if L1_coefficients is None:
             raise ValueError(
-                "L1_coefficients must be provided for L1CoefficientsConstraint"
+                "L1_coefficients must be provided for L1CoefficientsObjective"
             )
-        return pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
+        return pyo.quicksum(
+            (2 if self.whole_filter and (odd_order or i != 0) else 1) * value
+            for i, value in L1_coefficients.items()
+        ) / 2 ** (fractional_bits or 0)
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """Return an L1 bound preserving the coefficient-counting convention."""
+        from fird.constraint import L1CoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return L1CoefficientsConstraint(bound, whole_filter=self.whole_filter)
 
 
 class ComplexityObjective(Objective):

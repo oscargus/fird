@@ -706,25 +706,33 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
 class L1CoefficientsConstraint(Constraint):
     r"""
-    Bound the sum of absolute independent coefficients in physical units.
+    Bound a sum of absolute coefficients in physical units.
 
     Enforce :math:`\left\lVert c\right\rVert_1=\sum_i\left|c_i\right|\leq B`, where :math:`B` is ``l1bound``.
 
-    Symmetry-related copies are counted once. The bound includes the designer's
-    gain and does not depend on the number of fractional bits.
+    The bound includes the designer's gain and does not depend on the number
+    of fractional bits.
 
     Parameters
     ----------
     l1bound : float
-        Upper bound on the sum of absolute independent coefficients.
+        Upper bound on the sum of absolute coefficients.
+    whole_filter : bool, default: False
+        If False, count each independent coefficient once. If True, count
+        every tap in the full impulse response: symmetry pairs count twice
+        and the center tap of an even-order filter counts once. Inserted
+        zeros from ``period`` and any cascade filter do not contribute.
     """
 
-    __slots__ = ("_l1bound",)
+    __slots__ = ("_l1bound", "whole_filter")
 
     _need_L1 = True
 
-    def __init__(self, l1bound: float) -> None:
+    def __init__(self, l1bound: float, *, whole_filter: bool = False) -> None:
+        if not isinstance(whole_filter, bool):
+            raise TypeError("whole_filter must be a bool")
         self._l1bound = l1bound
+        self.whole_filter = whole_filter
 
     def add_to_problem(
         self,
@@ -745,14 +753,18 @@ class L1CoefficientsConstraint(Constraint):
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
         problem.constraints.add(
-            pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
+            pyo.quicksum(
+                (2 if self.whole_filter and (odd_order or i != 0) else 1) * value
+                for i, value in L1_coefficients.items()
+            )
+            / 2 ** (fractional_bits or 0)
             <= self._l1bound
         )
 
     def to_objective(self) -> "Objective":
         from fird.objective import L1CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return L1CoefficientsObjective()
+        return L1CoefficientsObjective(whole_filter=self.whole_filter)
 
 
 class NyquistConstraint(Constraint):

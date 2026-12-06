@@ -1,6 +1,15 @@
 Constraint
 ==========
 
+:class:`~fird.constraint.L1CoefficientsConstraint` bounds the sum of absolute
+independent coefficients by default. Set ``whole_filter=True`` to bound
+the absolute sum of the complete impulse response, counting symmetry pairs
+twice and an even-order filter's center tap once. For example,
+``L1CoefficientsConstraint(128, whole_filter=True)`` limits an integer-tap
+semi-digital FIR DAC to 128 unit sources. The bound includes coefficient
+gain, excludes cascade filters, and is unaffected by zeros inserted through
+``period``. Conversion with ``to_objective()`` preserves the option.
+
 .. _Constraints:
 
 See :ref:`linear programming foundations <ref-rabiner1972>` for joint

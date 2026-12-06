@@ -1,6 +1,21 @@
 References
 ==========
 
+.. _ref-sdfir2019:
+
+Semi-digital FIR DAC optimization
+--------------------------------
+
+- M. Reza Sadeghifar, O. Gustafsson, and J. J. Wikner,
+  "`Optimization problem formulation for semi-digital FIR digital-to-analog
+  converter considering coefficients precision and analog metrics
+  <https://doi.org/10.1007/s10470-018-1370-7>`__,"
+  *Analog Integrated Circuits and Signal Processing*, vol. 99,
+  pp. 287-298, 2019.
+
+See :ref:`sphx_glr_examples_semidigitalfir.py` for integer tap optimization
+with an analog hardware objective and fixed or adapted gain.
+
 .. _ref-rabiner1972:
 
 Linear programming foundations
