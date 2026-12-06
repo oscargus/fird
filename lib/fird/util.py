@@ -29,7 +29,7 @@ def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
     """
     Insert zeros/expand array.
 
-    Insert *m* - 1 zeros between every element of *a*.
+    Insert :math:`m-1` zeros between every element of *a*.
     Useful for upsampling impulse responses.
 
     Parameters
@@ -121,9 +121,14 @@ def coefficient_value_statistics(
     *,
     max_spt_terms: int | None = None,
 ) -> CoefficientValueStatistics:
-    """
+    r"""
     Count representable values in a finite physical coefficient interval.
 
+    For interval :math:`\left[l,u\right]` and :math:`F` fractional bits, count
+    :math:`q\,2^{-F}` for integers
+    :math:`\left\lceil2^F l\right\rceil\leq q\leq\left\lfloor2^F u\right\rfloor`.
+    Without a term limit the count is
+    :math:`\max\left(0,\left\lfloor2^F u\right\rfloor-\left\lceil2^F l\right\rceil+1\right)`.
     Endpoints are rounded inwards to the fixed-point grid. Optionally count
     only values whose canonical signed-digit representation has at most
     ``max_spt_terms`` nonzero digits. Counts are exact Python integers; a digit
@@ -134,6 +139,22 @@ def coefficient_value_statistics(
     maximum, and ``fixed_value`` when exactly one value remains. Empty
     intervals have zero counts and None extrema. ``fractional_bits`` and an
     optional term limit must be nonnegative integers.
+
+    Parameters
+    ----------
+    lower, upper : float
+        Finite physical endpoints :math:`l` and :math:`u`.
+    fractional_bits : int
+        Nonnegative fractional precision :math:`F`.
+    max_spt_terms : int, optional
+        Maximum number :math:`K` of nonzero CSD digits per value. None
+        counts every fixed-point value in the interval.
+
+    Returns
+    -------
+    CoefficientValueStatistics
+        Counts by sign, zero membership, extrema, and the sole candidate
+        when exactly one value is possible.
     """
     if (
         isinstance(fractional_bits, bool)

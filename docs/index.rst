@@ -32,18 +32,20 @@ Supported features
 - Linear-phase FIR filters with symmetric or antisymmetric coefficients.
 - Weighted minimax objectives and response bounds specified by samples,
   functions, or piecewise linear specifications.
-- Least-squares FIR design with analytically integrated ``W * error**2``
+- Least-squares FIR design with analytically integrated :math:`W\left(f\right)E\left(f\right)^2`
   objectives, including linearly interpolated targets and weights; see
   :class:`~fird.objective.QuadraticObjective`.
 - Continuous coefficients or direct optimization on a fixed-point coefficient
   grid with a specified number of fractional bits.
 - Coefficient gain scaling while keeping frequency specifications normalized
   to a unity-gain response.
-- Coefficient bounds, fixed coefficient values, L1 coefficient norms, and
+- Coefficient bounds, fixed coefficient values, :math:`\ell_1` coefficient norms, and
   nonzero coefficient-count objectives and constraints.
 - :doc:`Coefficient bound solvers <api/bound>` that minimize and maximize each FIR
   or Farrow coefficient under the supplied constraints and export reusable
-  bound constraints.
+  coefficient bounds.
+- Signed-power-of-two term objectives and total/per-coefficient budgets with
+  nonadjacent signed digits, for FIR and Farrow filters.
 - Nyquist coefficient constraints for interpolation filters.
 - Design of one stage of a multistage filter using the known cascade response
   for supported frequency specifications.
@@ -57,7 +59,7 @@ Supported features
   over a frequency-delay grid. Peak-error bounds use convex quadratic
   constraints or a conservative linear polygon approximation.
 - Farrow objectives for peak complex error, sampled weighted least squares,
-  analytically integrated stopband energy, L1 coefficient norm, and nonzero
+  analytically integrated stopband energy, :math:`\ell_1` coefficient norm, and nonzero
   tap count.
 - Exact Farrow DC-gain constraints valid for every delay, together with
   branch-specific coefficient bounds, fixed taps, and complexity limits.
@@ -79,7 +81,6 @@ Not yet supported
   be complex, but the optimized coefficients are real.
 - Joint optimization of multiple cascaded filter stages.
 - Automatic minimization of FIR order or Farrow subfilter lengths.
-- Coefficient sets restricted to powers of two or signed-digit representations.
 - General nonzero-target analytic frequency-delay error integrals for Farrow
   filters; the analytic Farrow integral objective currently targets zero
   stopband response.

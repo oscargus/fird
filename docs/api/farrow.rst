@@ -1,12 +1,12 @@
 Farrow filter design
 ====================
 
-``FarrowDesigner`` jointly optimizes all subfilters in
+:class:`~fird.farrow.FarrowDesigner` jointly optimizes all subfilters in
 
 .. math::
 
-   H(f,\mu)=\sum_{p=0}^{P}\mu^p
-     \sum_{n=0}^{L_p-1} c_{p,n}\exp(-j\pi f(n+o_p)).
+   H\left(f,\mu\right)=\sum_{p=0}^{P}\mu^p
+     \sum_{n=0}^{L_p-1} c_{p,n}\exp\left(-j\pi f\left(n+o_p\right)\right).
 
 Frequency is normalized to Nyquist, and delays are in samples. ``lengths``
 specifies the number of taps in each branch, so the polynomial order is
@@ -15,7 +15,7 @@ specifies the number of taps in each branch, so the polynomial order is
 The default offsets are zero, meaning left alignment. For example, lengths
 ``[9, 7, 5]`` with offsets ``[0, 1, 2]`` share a center at sample four.
 
-The default desired response is ``exp(-1j*pi*f*(base_delay + mu))``. The
+The default desired response is :math:`D\left(f,\mu\right)=\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``. The
 default ``base_delay`` is half the largest occupied tap index. Thus the delay
 grid supplies the variable part, not the complete filter delay. Symmetry is
 optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
@@ -62,10 +62,17 @@ Desired values may also be a callable of frequency-column and delay-row arrays,
 returning a complex array with the same broadcast rules. The default models
 fractional delay; explicit desired values can describe other variable filters.
 
-``FarrowMinimaxObjective`` minimizes the largest weighted complex error,
-``max(W * abs(H-D))``. The default quadratic method introduces a nonnegative
-variable ``t`` and the convex constraints ``W**2 * abs(H-D)**2 <= t``.
-The reported ``objective_value`` is ``sqrt(t)``, in amplitude units. As with
+:class:`~fird.farrow.FarrowMinimaxObjective` minimizes the largest weighted complex error,
+:math:`\max_{i,k}W_{i,k}\left|E_{i,k}\right|`, where
+:math:`E_{i,k}=\frac{H\left(f_i,\mu_k\right)}{g}-D_{i,k}` and :math:`g` is ``gain``.
+The default quadratic method introduces a nonnegative variable :math:`t` and
+convex constraints
+
+.. math::
+
+   W_{i,k}^2 \left|E_{i,k}\right|^2 \leq t,\qquad t\geq0.
+
+The reported ``objective_value`` is :math:`\sqrt{t}`, in amplitude units. As with
 other squared-error formulations, very small errors may require tighter solver
 feasibility tolerances. Supply a configured Pyomo solver to control tolerances,
 time limits, and gaps.
@@ -73,17 +80,17 @@ time limits, and gaps.
 The optional ``method="linear"`` uses an inscribed regular polygon. It is
 conservative: satisfying the polygon guarantees the circular error bound at
 each design point. Increasing ``projection_count`` reduces conservatism;
-the worst radial factor is ``1/cos(pi/projection_count)``. This formulation is
+the worst radial factor is :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, where :math:`K` is ``projection_count``. This formulation is
 an LP, or a MILP for integer coefficients.
 
-``FarrowResponseConstraint`` imposes a hard error bound with the same two
+:class:`~fird.farrow.FarrowResponseConstraint` imposes a hard error bound with the same two
 methods. Its bounds have amplitude units and apply after weighting. Multiple
 instances can describe different bands or delay regions. Convert a minimax
 objective into a hard bound with ``objective.to_constraint(bound)``.
 
-``FarrowLeastSquaresObjective`` minimizes the sampled sum ``sum(W*abs(H-D)**2)``.
+:class:`~fird.farrow.FarrowLeastSquaresObjective` minimizes the sampled sum :math:`\sum_{i,k}W_{i,k}\left|E_{i,k}\right|^2`.
 Here energy weights enter once; it is a sum rather than an integral.
-``FarrowStopbandEnergyObjective`` analytically integrates ``W*abs(H)**2`` over
+:class:`~fird.farrow.FarrowStopbandEnergyObjective` analytically integrates :math:`W\left|\frac{H\left(f,\mu\right)}{g}\right|^2` over
 paired frequency bands and a delay interval, with constant weights per band.
 For example::
 
@@ -112,22 +119,22 @@ optimized on their grids, rather than quantized after optimization.
 ``gain`` scales actual coefficients while normalizing response specifications
 by that gain. Bounds and coefficient norms apply to the actual coefficients.
 
-``FarrowBound`` from ``fird.bound``, passed as ``bounds=...``, bounds selected branches using scalars or
+:class:`~fird.bound.FarrowBound` from ``fird.bound``, passed as ``bounds=...``, bounds selected branches using scalars or
 one scalar/local-tap array per selected branch, and
-``FarrowFixedCoefficientConstraint`` fixes an individual local tap.
-``FarrowDCConstraint`` requires unity DC gain for every delay through exact
+:class:`~fird.farrow.FarrowFixedCoefficientConstraint` fixes an individual local tap.
+:class:`~fird.farrow.FarrowDCConstraint` requires unity DC gain for every delay through exact
 polynomial coefficient identities; its optional gain changes that target.
 
 Use :doc:`FarrowBoundSolver <bound>` to compute individual feasible coefficient
 ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 
-``FarrowCoefficientObjective("l1")`` minimizes the sum of absolute coefficients.
-``FarrowCoefficientObjective("nonzero")`` minimizes nonzero tap count using
+:class:`FarrowCoefficientObjective("l1") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|` over selected branches.
+:class:`FarrowCoefficientObjective("nonzero") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\mathbf{1}_{c_{p,n}\ne0}` using
 binary indicators. The latter requires finite coefficient bounds on the selected
 branches. It counts symmetric copies separately, so it is not a hardware-specific
 multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 ``to_constraint(bound)``; the corresponding explicit constraint is
-``FarrowCoefficientNormConstraint``. The L1 objective is a sparsity surrogate,
+:class:`~fird.farrow.FarrowCoefficientNormConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
 whereas the nonzero objective counts taps directly.
 
 SCIP is selected for quadratic constraints and mixed-integer quadratic
@@ -153,13 +160,13 @@ API
 Signed-power-of-two terms
 -------------------------
 
-``FarrowSPTTermObjective(subfilters=None)`` minimizes the nonzero CSD digits of
+:class:`FarrowSPTTermObjective(subfilters=None) <fird.farrow.FarrowSPTTermObjective>` minimizes the nonzero CSD digits of
 selected local taps, counting symmetry copies separately. Every selected branch
 requires fixed-point precision and finite bounds on unfixed taps; unselected
-branches can remain continuous and unbounded. Mixed precisions are supported.
+branches can remain continuous and unbounded. Mixed precisions are supported: :math:`c_{p,n}=2^{-F_p}q_{p,n}` with :math:`q_{p,n}\in\mathbb{Z}`.
 
-``FarrowSPTTermConstraint(max_terms=None, per_coefficient_terms=None,
-subfilters=None)`` limits total and/or per-tap counts. Per-tap limits accept a
+:class:`FarrowSPTTermConstraint(max_terms=None, per_coefficient_terms=None,
+subfilters=None) <fird.farrow.FarrowSPTTermConstraint>` limits total and/or per-tap counts. Per-tap limits accept a
 scalar for all selected taps, or a sequence with one scalar/local-tap array per
 selected branch, in selection order. For example::
 

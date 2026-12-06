@@ -1,7 +1,7 @@
 """
-==============================
-Maximize stopband attenuation.
-==============================
+=============================
+Maximize stopband attenuation
+=============================
 
 Often one wants to maximize the stopband attenuation of a filter subject to a given passband ripple and filter order.
 This can be done by minimizing the approximation error in the stopband subject to a constraint on the passband ripple.

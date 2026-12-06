@@ -92,15 +92,15 @@ energy, as shown in the [stopband-energy example](examples/minimizestopbandenerg
 
 A Farrow filter evaluates a polynomial in a variable delay parameter, with one
 FIR subfilter per polynomial power. All subfilter coefficients are optimized
-jointly.
+jointly, with $H\left(z,\mu\right)=\sum_{p=0}^{P}\mu^p C_p\left(z\right)$.
 
 ```python
 import numpy as np
 import pyomo.environ as pyo
 
+from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
-    FarrowCoefficientBoundConstraint,
     FarrowDCConstraint,
     FarrowMinimaxObjective,
 )
@@ -112,10 +112,8 @@ objective = FarrowMinimaxObjective(
 designer = FarrowDesigner(
     lengths=[5, 3, 3],
     objective=objective,
-    constraints=[
-        FarrowCoefficientBoundConstraint(-2, 2),
-        FarrowDCConstraint(),
-    ],
+    constraints=FarrowDCConstraint(),
+    bounds=FarrowBound(lower=-2, upper=2),
     tap_offsets=[0, 1, 1],
     symmetry="alternating",
 )

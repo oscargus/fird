@@ -3,14 +3,14 @@ Objective
 
 .. _Objectives:
 
-``QuadraticObjective(bounds, desired_values, weights=None)`` minimizes the exact
-integral of ``W * error**2`` over the supplied bands. It takes no sampling-point
+:class:`QuadraticObjective(bounds, desired_values, weights=None) <fird.objective.QuadraticObjective>` minimizes the exact
+integral of :math:`W\left(f\right)E\left(f\right)^2` over the supplied bands. It takes no sampling-point
 argument. Desired values and weights accept either one constant value per band
 or two endpoint values per band for linear interpolation. Frequencies are
 normalized so that Nyquist is 1, and gaps between bands are excluded.
 
-For example, ``QuadraticObjective([0.5, 1], [0])`` minimizes the stopband error
-integral from 0.5 to 1. Combine it with a ``LinearConstraint`` on the passband;
+For example, :class:`QuadraticObjective([0.5, 1], [0]) <fird.objective.QuadraticObjective>` minimizes the stopband error
+integral from 0.5 to 1. Combine it with a :class:`~fird.constraint.LinearConstraint` on the passband;
 see :ref:`sphx_glr_examples_minimizestopbandenergy.py`.
 
 Continuous designs select ``highs`` by default. Integer coefficients or binary
@@ -19,18 +19,31 @@ are installed with fird. Explicit solver choices override automatic selection.
 General cascaded responses are currently unsupported; a cascade with constant
 magnitude is supported.
 
-``SPTTermObjective()`` minimizes the total number of nonzero signed-power-of-two
+:class:`SPTTermObjective() <fird.objective.SPTTermObjective>` minimizes the total number of nonzero signed-power-of-two
 terms across independent FIR coefficients. It requires ``fractional_bits`` and
-finite native bounds (``Bound``) for every unfixed coefficient. Binary positive
+finite native bounds (:class:`~fird.bound.Bound`) for every unfixed coefficient. Binary positive
 and negative digits represent each grid integer; at most one sign may be active
 at a position and adjacent positions cannot both be active. A carry position is
-included, so values such as 7 can use 8 - 1. Symmetry-related copies count once;
+included, so :math:`7=2^3-2^0` uses two terms. Symmetry-related copies count once;
 actual coefficient gain is included in the count.
 
-Use ``SPTTermConstraint(max_terms=10)`` for a total budget, or
-``SPTTermConstraint(per_coefficient_terms=2)`` for a common per-coefficient
+For :math:`F` fractional bits, each physical coefficient is represented by
+
+.. math::
+
+   c_i=2^{-F}\sum_{b=0}^{B_i-1}2^b\left(p_{i,b}-n_{i,b}\right),\qquad
+   p_{i,b},n_{i,b}\in\left\{0,1\right\}.
+
+Let :math:`a_{i,b}=p_{i,b}+n_{i,b}`. The CSD constraints are
+:math:`a_{i,b}\leq1` and :math:`a_{i,b}+a_{i,b+1}\leq1`.
+The term count of coefficient :math:`i` is :math:`T_i=\sum_ba_{i,b}`;
+the objective minimizes :math:`\sum_iT_i`. Total and per-coefficient limits
+are :math:`\sum_iT_i\leq T_{\max}` and :math:`T_i\leq K_i`, respectively.
+
+Use :class:`SPTTermConstraint(max_terms=10) <fird.constraint.SPTTermConstraint>` for a total budget, or
+:class:`SPTTermConstraint(per_coefficient_terms=2) <fird.constraint.SPTTermConstraint>` for a common per-coefficient
 budget. Both arguments can be combined; a sequence supplies individual limits
-in center-out order. ``SPTTermObjective().to_constraint(10)`` creates the total
+in center-out order. :meth:`SPTTermObjective().to_constraint(10) <fird.objective.SPTTermObjective.to_constraint>` creates the total
 budget constraint.
 
 ``coefficient_value_statistics(lower, upper, fractional_bits,

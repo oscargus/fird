@@ -3,7 +3,7 @@ Constraint
 
 .. _Constraints:
 
-``SPTTermConstraint(max_terms=None, per_coefficient_terms=None)`` limits
+:class:`SPTTermConstraint(max_terms=None, per_coefficient_terms=None) <fird.constraint.SPTTermConstraint>` limits
 nonzero canonical signed digits. Supply a total budget, per-coefficient limits
 (a scalar or sequence in center-out order), or both. Fixed-point precision and
 finite bounds are required. See :doc:`objective` for the shared digit model

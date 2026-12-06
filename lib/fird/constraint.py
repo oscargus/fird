@@ -96,19 +96,21 @@ class LinearConstraint(Constraint):
 
     .. math::
 
-        \left|H_R(\omega) - D(\omega)\right|  \leq \delta(\omega)
+        \left|H_R\left(f\right) - D\left(f\right)\right|  \leq \delta\left(f\right)
 
-    where :math:`H_R(\omega)` is the zero-phase magnitude response.
+    where :math:`H_R\left(f\right)` is the gain-normalized zero-phase magnitude response.
     For antisymmetric filters, the real amplitude is defined by removing both
     the linear phase and the factor :math:`-j` from the frequency response.
     This can be rewritten as
 
     .. math::
 
-         -\delta(\omega) \leq H_R(\omega) - D(\omega) \leq \delta(\omega)
+         -\delta\left(f\right) \leq H_R\left(f\right) - D\left(f\right) \leq \delta\left(f\right)
 
-    The values are represented as arrays with *frequencies* :math:`= \omega`,
-    *desired_values* :math:`= D(\omega)`, and *deviations* :math:`= \delta(\omega)`.
+    Frequencies are normalized to Nyquist; angular frequency is :math:`\omega=\pi f`.
+
+    The values are represented as arrays with *frequencies* :math:`= f`,
+    *desired_values* :math:`= D\left(f\right)`, and *deviations* :math:`= \delta\left(f\right)`.
 
     Parameters
     ----------
@@ -121,8 +123,8 @@ class LinearConstraint(Constraint):
 
     See Also
     --------
-    PiecewiseLinearConstraint
-    FunctionLinearConstraint
+    fird.constraint.PiecewiseLinearConstraint
+    fird.constraint.FunctionLinearConstraint
     """
 
     __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
@@ -193,7 +195,7 @@ class LinearConstraint(Constraint):
 
         Returns
         -------
-        LinearObjective
+        :class:`~fird.objective.LinearObjective`
             An objective whose largest allowed deviation has weight one.
 
         Raises
@@ -234,7 +236,7 @@ class LinearConstraint(Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
-        frequency_scale : float, default: pi
+        frequency_scale : float, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
         zero_phase : bool, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude
@@ -244,7 +246,7 @@ class LinearConstraint(Constraint):
         deviation_line : str, default: 'r'
             Matplotlib line definition string for the deviation values. Set to None to not plot deviation line.
         plot_db : bool, optional
-            If True, plot :math:`20\log_{10}` of the constraint magnitudes.
+            If True, plot :math:`20\log_{10}\left|A\left(f\right)\right|` for constraint amplitude :math:`A\left(f\right)`.
         """
         if desired_line is not None:
             ax.plot(
@@ -474,13 +476,21 @@ class FunctionLinearConstraint(LinearConstraint):
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
-    """
+    r"""
     Limit the number of nonzero independent coefficients.
 
-    FIRDesigner fixes sparsity indicators from coefficient variable bounds:
+    Enforce :math:`\left\lVert c\right\rVert_0=\sum_i\mathbf{1}_{c_i\ne0}\leq K`,
+    where :math:`K` is ``max_nonzero_coefficients``.
+
+    :class:`~fird.designer.FIRDesigner` fixes sparsity indicators from coefficient variable bounds:
     intervals excluding zero always count, and zero intervals never count.
     Remaining indicators use the finite endpoints for their linking bounds.
     Symmetry-related coefficient copies are counted once.
+
+    Parameters
+    ----------
+    max_nonzero_coefficients : int
+        Maximum number :math:`K` of nonzero independent coefficients.
     """
 
     __slots__ = ("_max_nonzero",)
@@ -521,8 +531,10 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
 
 class L1CoefficientsConstraint(Constraint):
-    """
+    r"""
     Bound the sum of absolute independent coefficients in physical units.
+
+    Enforce :math:`\left\lVert c\right\rVert_1=\sum_i\left|c_i\right|\leq B`, where :math:`B` is ``l1bound``.
 
     Symmetry-related copies are counted once. The bound includes the designer's
     gain and does not depend on the number of fractional bits.
@@ -570,11 +582,11 @@ class L1CoefficientsConstraint(Constraint):
 
 
 class NyquistConstraint(Constraint):
-    """
+    r"""
     Nyquist (Mth-band) filter constraint.
 
-    In a Nyquist filter, the middle tap is of magnitude 1/*m*
-    and every *m*-th coefficient is 0.
+    In a Nyquist filter, the middle tap has magnitude :math:`\frac{1}{m}`
+    and every :math:`m`-th coefficient away from the center is zero.
 
     The middle tap is scaled by the designer's gain. Set ``gain=m`` in
     :class:`~fird.designer.FIRDesigner` for an interpolation filter with
@@ -583,8 +595,8 @@ class NyquistConstraint(Constraint):
     .. note::
 
         For fixed-point designs, the middle tap is rounded to the nearest fixed-point value.
-        The actual value may therefore deviate slightly from gain/*m* when it
-        is not exactly representable.
+        If :math:`\frac{g}{m}` is not exactly representable, the actual value may
+        deviate slightly from it. Here :math:`g` is ``gain``.
 
     Parameters
     ----------
@@ -628,7 +640,7 @@ class NyquistConstraint(Constraint):
 
 
 class SPTTermConstraint(Constraint):
-    """
+    r"""
     Limit total and/or per-coefficient nonzero CSD digits for an FIR filter.
 
     Parameters
@@ -643,7 +655,10 @@ class SPTTermConstraint(Constraint):
     Notes
     -----
     Requires fixed-point coefficients and finite bounds on each unfixed tap.
-    Nonzero signed digits cannot be adjacent. Bounds and limits that leave a
+    If :math:`T_i` is the number of nonzero CSD digits of coefficient :math:`i`,
+    the total budget is :math:`\sum_iT_i\leq T_{\max}` and individual budgets
+    are :math:`T_i\leq K_i`. Nonzero signed digits cannot be adjacent.
+    Bounds and limits that leave a
     single representable value fix that coefficient before solving.
     """
 

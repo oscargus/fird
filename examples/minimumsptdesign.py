@@ -1,7 +1,7 @@
 """
-===========================================
+============================================
 Minimum-SPT design and possible-value counts
-===========================================
+============================================
 
 Compute fixed-point coefficient bounds for a lowpass specification. Display
 possible-value statistics before minimizing signed-power-of-two (SPT) terms.

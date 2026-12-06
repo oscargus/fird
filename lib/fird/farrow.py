@@ -1,8 +1,8 @@
-"""
+r"""
 Joint optimization of polynomial Farrow subfilters.
 
 Frequencies are normalized to Nyquist. Delays and tap offsets are in samples.
-The polynomial basis is ``mu**p``; subfilter p multiplies that power of mu.
+The polynomial basis is :math:`\mu^p`; subfilter :math:`p` multiplies that power of :math:`\mu`.
 """
 
 from abc import ABC, abstractmethod
@@ -182,17 +182,20 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
     desired_values : array or callable, optional
         Complex target broadcasting to ``(len(frequencies), len(delays))``.
         A callable receives frequency column and delay row arrays. The default
-        is ``exp(-1j*pi*f*(base_delay + mu))``. Use ``values[:, None]`` for a
+        is :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is
+        ``base_delay``. Use ``values[:, None]`` for a
         frequency-dependent vector; a 1D array varies along delay.
     weights : array, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
     method : {"quadratic", "linear"}, default: "quadratic"
         Quadratic constraints give exact sampled complex-error minimax via
-        ``W**2 * (Re(E)**2 + Im(E)**2) <= t``. The reported objective is sqrt(t).
+        :math:`W^2\left[\left(\operatorname{Re}E\right)^2+\left(\operatorname{Im}E\right)^2\right]\leq t`,
+        where :math:`E=\frac{H}{g}-D` and :math:`g` is the coefficient gain.
+        The reported objective is :math:`\sqrt{t}`.
         Linear constraints use a conservative inscribed polygon approximation.
     projection_count : int, default: 16
         Number of polygon sides for the linear method. More sides reduce the
-        conservatism (worst radial factor ``1/cos(pi/projection_count)``).
+        conservatism (worst radial factor :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, with :math:`K` equal to ``projection_count``).
 
     Notes
     -----
@@ -271,10 +274,10 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
 
 
 class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
-    """
+    r"""
     Bound weighted complex error on a frequency-delay grid.
 
-    Arguments follow FarrowMinimaxObjective, with an additional ``error_bounds``
+    Arguments follow :class:`~fird.farrow.FarrowMinimaxObjective`, with an additional ``error_bounds``
     array of nonnegative amplitude bounds broadcasting to the grid shape.
     Quadratic constraints are convex because the bound is a fixed constant.
     The linear method guarantees the bounds using an inscribed polygon.
@@ -288,7 +291,7 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
     desired_values : array-like or callable, optional
         Complex target broadcasting to the grid shape. A callable receives
         frequency-column and delay-row arrays. Defaults to the fractional-delay
-        response ``exp(-1j*pi*f*(base_delay + mu))``.
+        response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
     weights : array-like, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
     method : {"quadratic", "linear"}, default: "quadratic"
@@ -335,10 +338,14 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
 
 
 class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
-    """
-    Minimize the sampled sum ``sum(W * abs(H-D)**2)``.
+    r"""
+    Minimize sampled weighted squared error.
 
-    Arguments follow FarrowMinimaxObjective without method/projection arguments.
+    The objective is :math:`\sum_{i,k}W_{i,k}\left|\frac{H\left(f_i,\mu_k\right)}{g}-D_{i,k}\right|^2`.
+
+    Here :math:`g` is the coefficient gain.
+
+    Arguments follow :class:`~fird.farrow.FarrowMinimaxObjective` without method/projection arguments.
     Weights enter once, unlike amplitude weights in minimax specifications.
     This is a sampled sum, not an analytic integral. Quadrature weights can be
     included in ``weights`` when an approximate integral is desired.
@@ -350,7 +357,7 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
     desired_values : array-like or callable, optional
         Complex target broadcasting to the grid shape. A callable receives
         frequency-column and delay-row arrays. Defaults to the fractional-delay
-        response ``exp(-1j*pi*f*(base_delay + mu))``.
+        response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
     weights : array-like, default: 1
         Positive squared-error weights broadcasting to the grid shape.
     """
@@ -374,7 +381,11 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
 
 class FarrowStopbandEnergyObjective(FarrowObjective):
     r"""
-    Analytically integrate ``W * abs(H(f, mu))**2`` over frequency and delay.
+    Minimize analytically integrated weighted stopband energy.
+
+    Integrate :math:`W\left|\frac{H\left(f,\mu\right)}{g}\right|^2` over frequency and delay.
+
+    Here :math:`g` is the coefficient gain.
 
     Parameters
     ----------
@@ -524,7 +535,7 @@ class FarrowDCConstraint(FarrowConstraint):
     """
     Set normalized DC gain for every delay, exactly as a polynomial identity.
 
-    ``gain`` defaults to one: branch zero sums to designer.gain and all higher
+    ``gain`` defaults to one: branch zero sums to ``designer.gain`` and all higher
     branches sum to zero. This applies over the entire delay axis, not a grid.
 
     Parameters
@@ -604,13 +615,15 @@ def _complexity_terms(
 
 
 class FarrowCoefficientObjective(FarrowObjective):
-    """
-    Minimize ``'l1'`` coefficient norm or ``'nonzero'`` tap count.
+    r"""
+    Minimize the sum of absolute coefficients or the nonzero tap count.
+
+    The absolute-value sum is the :math:`\ell_1` coefficient norm.
 
     All taps are counted, including symmetric copies; this is a tap count, not
     an implementation-specific count of unique multipliers. Nonzero count uses
     binary indicators and requires finite coefficient bounds. ``subfilters``
-    optionally selects branches. L1 is a convex surrogate for sparsity.
+    optionally selects branches. The :math:`\ell_1` norm is a convex surrogate for sparsity.
 
     Parameters
     ----------
@@ -655,8 +668,10 @@ class FarrowCoefficientObjective(FarrowObjective):
 
 
 class FarrowCoefficientNormConstraint(FarrowConstraint):
-    """
-    Limit L1 coefficient norm or nonzero tap count.
+    r"""
+    Limit the sum of absolute coefficients or the nonzero tap count.
+
+    The absolute-value sum is the :math:`\ell_1` coefficient norm.
 
     Parameters
     ----------
@@ -669,7 +684,7 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
 
     See Also
     --------
-    FarrowCoefficientObjective
+    fird.farrow.FarrowCoefficientObjective
     """
 
     def __init__(
@@ -698,7 +713,9 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
 
 class FarrowDesigner:
     r"""
-    Optimize all coefficients of ``H(z, mu) = sum(mu**p * C_p(z))`` jointly.
+    Optimize the coefficients of a polynomial Farrow filter jointly.
+
+    Its transfer function is :math:`H\left(z,\mu\right)=\sum_{p=0}^{P}\mu^p C_p\left(z\right)`.
 
     Parameters
     ----------
@@ -709,7 +726,7 @@ class FarrowDesigner:
         Peak error, sampled least squares, integrated energy, or complexity.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
-    bounds : ~fird.bound.FarrowBound, optional
+    bounds : ~fird.bound.:class:`~fird.bound.FarrowBound`, optional
         Native bounds on actual coefficient values, including gain.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).
@@ -724,9 +741,9 @@ class FarrowDesigner:
         use offsets to align centers when desired.
     base_delay : float, optional
         Fixed part of the default target delay. Defaults to half the maximum
-        occupied tap index. Actual target delay is ``base_delay + mu``.
+        occupied tap index. Actual target delay is :math:`\tau_0+\mu`, where :math:`\tau_0` is ``base_delay``.
     gain : float, default: 1
-        Positive coefficient gain. Responses/objectives use H/gain; coefficient
+        Positive coefficient gain. Responses/objectives use :math:`\frac{H}{g}`, where :math:`g` is ``gain``; coefficient
         bounds and complexity use actual coefficients on their original grids.
 
     Notes
@@ -958,8 +975,8 @@ class FarrowDesigner:
     def frequency_response(
         self, frequencies: npt.ArrayLike, delays: npt.ArrayLike
     ) -> np.ndarray:
-        """
-        Return normalized complex H with shape (frequencies, delays).
+        r"""
+        Return normalized complex :math:`\frac{H\left(f,\mu\right)}{g}` with shape ``(frequencies, delays)``.
 
         Parameters
         ----------
@@ -989,13 +1006,21 @@ def _farrow_spt_entries(
 
 
 class FarrowSPTTermObjective(FarrowObjective):
-    """
+    r"""
     Minimize nonzero CSD digits over selected Farrow branches.
 
     Selected branches require fixed-point coefficients and finite bounds on
     unfixed taps. Mixed fractional precision is supported. Digits are signed
     and nonadjacent. Local taps, including symmetric copies, count separately.
-    Omitted ``subfilters`` selects all branches in polynomial order.
+    For branch precision :math:`F_p`, use
+    :math:`c_{p,n}=2^{-F_p}\sum_b2^b d_{p,n,b}` with
+    :math:`d_{p,n,b}\in\left\{-1,0,1\right\}` and nonadjacent nonzero digits.
+    Minimize :math:`\sum_{p,n,b}\left|d_{p,n,b}\right|` over selected branches.
+
+    Parameters
+    ----------
+    subfilters : sequence of int, optional
+        Selected branches, defaulting to all branches in polynomial order.
     """
 
     def __init__(self, *, subfilters: Sequence[int] | None = None) -> None:

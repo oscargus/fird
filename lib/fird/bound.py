@@ -39,14 +39,23 @@ def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None
 
 
 class Bound:
-    """
+    r"""
     Bounds on independent FIR coefficients, ordered from the center outwards.
 
     Keyword-only ``lower`` and ``upper`` are scalars or one-dimensional arrays with one
     entry per independent coefficient. None, NaN and infinite entries leave
     that endpoint unbounded. Values use actual coefficient units, including
     gain. Fixed-point endpoints are rounded inwards to the coefficient grid.
+    With :math:`F` fractional bits and :math:`q_i=2^F c_i`, the native
+    integer bounds are :math:`\left\lceil2^F l_i\right\rceil\leq q_i\leq\left\lfloor2^F u_i\right\rfloor`.
     Instances can be reused with compatible designs.
+
+    Parameters
+    ----------
+    lower, upper : scalar or array-like, optional
+        Physical coefficient endpoints :math:`l_i` and :math:`u_i`, given
+        as scalars or one entry per independent coefficient. Omitted,
+        infinite, or NaN endpoints leave that side unbounded.
     """
 
     __slots__ = ("_lower", "_upper")
@@ -63,7 +72,17 @@ class Bound:
     def apply_to(
         self, coefficients: pyo.Var, fractional_bits: int | None = None
     ) -> None:
-        """Intersect coefficient variable bounds with these intervals."""
+        r"""
+        Intersect coefficient variable bounds with these intervals.
+
+        Parameters
+        ----------
+        coefficients : pyomo.environ.Var
+            Independent coefficient variables, using integer grid indices
+            :math:`q_i` for fixed-point designs.
+        fractional_bits : int, optional
+            Fractional precision :math:`F`. None selects continuous values.
+        """
         shape = (len(coefficients),)
         lower = np.broadcast_to(
             np.asarray(-np.inf if self._lower is None else self._lower), shape
@@ -164,7 +183,16 @@ class FarrowBound:
     def apply_to(
         self, coefficients: pyo.Var, fractional_bits: Sequence[int | None]
     ) -> None:
-        """Intersect native coefficient bounds, rounding to each branch's grid."""
+        r"""
+        Intersect native coefficient bounds, rounding to each branch's grid.
+
+        Parameters
+        ----------
+        coefficients : pyomo.environ.Var
+            Coefficient variables indexed by branch and local tap.
+        fractional_bits : sequence of int or None
+            Precision :math:`F_p` per branch; None selects continuous values.
+        """
         branches = [[] for _ in fractional_bits]
         for (p, _), var in coefficients.items():
             branches[p].append(var)
@@ -349,11 +377,11 @@ class BoundSolver(_CoefficientBoundSolver):
     """
     Bound each independent FIR coefficient subject to a set of constraints.
 
-    Parameters follow FIRDesigner without an objective: ``filter_order`` and
+    Parameters follow :class:`~fird.designer.FIRDesigner` without an objective: ``filter_order`` and
     ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
     cascade_filter, period, gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
-    from the center outwards, as in Bound.
+    from the center outwards, as in :class:`~fird.bound.Bound`.
 
     This performs two optimization solves per independent coefficient. It does
     not optimize filter order or relax fixed-point/sparsity requirements.
@@ -364,8 +392,8 @@ class BoundSolver(_CoefficientBoundSolver):
         Nonnegative order of the FIR filter.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : Bound, optional
-        Initial native coefficient bounds, as in FIRDesigner.
+    bounds : :class:`~fird.bound.Bound`, optional
+        Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : int, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
     even_symmetry : bool, default: True
@@ -450,7 +478,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
     """
     Bound every local Farrow coefficient, preserving unequal branch lengths.
 
-    Parameters follow FarrowDesigner without an objective: ``lengths`` and
+    Parameters follow :class:`~fird.farrow.FarrowDesigner` without an objective: ``lengths`` and
     ``constraints``, plus bounds, tap_offsets, fractional_bits, symmetry, base_delay,
     and gain. All branch coefficients are bounded, including symmetric copies.
     There are two solves per local tap. The default solver is SCIP for quadratic
@@ -462,14 +490,14 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Number of local taps per polynomial branch.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : FarrowBound, optional
-        Initial native coefficient bounds, as in FarrowDesigner.
+    bounds : :class:`~fird.bound.FarrowBound`, optional
+        Initial native coefficient bounds, as in :class:`~fird.farrow.FarrowDesigner`.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch; defaults to zero.
     fractional_bits : int or sequence of int or None, optional
         Fractional bits per branch. None uses continuous coefficients.
     symmetry : {None, "alternating"} or sequence, optional
-        Branch symmetry, as in FarrowDesigner. Defaults to no symmetry.
+        Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : float, optional
         Fixed target delay; defaults to half the largest occupied tap index.
     gain : float, default: 1
@@ -517,7 +545,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Return per-tap bounds for ``FarrowDesigner(bounds=...)``.
 
         Padding expands endpoints in actual coefficient units; see
-        BoundSolver.to_bound. Reuse with the same branch layout, precision,
+        :meth:`~fird.bound.BoundSolver.to_bound`. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
 
         Parameters

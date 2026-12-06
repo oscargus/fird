@@ -1,7 +1,7 @@
 """
-=========================
-Finite wordlength design.
-=========================
+========================
+Finite wordlength design
+========================
 
 It is almost always better to design filters taking the finite wordlength of the coefficients into account compared to rounding the coefficients after design.
 """

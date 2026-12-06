@@ -21,9 +21,9 @@ from fird.farrow import (
 )
 
 # %%
-# Three polynomial branches, centered on sample 2. Branch p multiplies mu**p.
+# Three polynomial branches, centered on sample 2. Branch :math:`p` multiplies :math:`\mu^p`.
 # Alternating symmetry reduces the independent coefficients. The total delay
-# is 2 + mu samples, with mu in [-0.5, 0.5]. Frequencies use Nyquist = 1.
+# is :math:`2+\mu` samples, with :math:`\mu\in\left[-0.5,0.5\right]`. Frequencies use Nyquist = 1.
 lengths = [5, 3, 3]
 offsets = [0, 1, 1]
 frequencies = np.linspace(0, 0.6, 25)

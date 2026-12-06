@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class FIRDesigner:
-    """
+    r"""
     Base class for designing FIR filters.
 
     Parameters
@@ -27,7 +27,7 @@ class FIRDesigner:
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
-    bounds : ~fird.bound.Bound, optional
+    bounds : :class:`~fird.bound.Bound`, optional
         Native bounds on independent coefficients in physical units. Finite
         endpoints also tighten sparsity links and identify mandatory nonzeros.
     fractional_bits : int, optional
@@ -44,7 +44,7 @@ class FIRDesigner:
         using the response divided by this gain, including when a cascade filter is
         supplied. Returned coefficients retain the gain and, for fixed-point designs,
         are optimized directly on the specified fractional-bit grid. Coefficient
-        bounds, L1 limits, and bigM apply to the actual, unnormalized coefficients.
+        bounds, :math:`\ell_1` limits, and ``bigM`` apply to the actual, unnormalized coefficients.
         For an interpolating Nyquist filter, set gain to the Nyquist factor.
     bigM : float, default: 100
         Fallback magnitude limit for sparsity links on unbounded coefficient
