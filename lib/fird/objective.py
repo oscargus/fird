@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 class Objective(ABC):
     _need_L1: bool = False
     _need_Linf: bool = False
+    _supports_adaptive_gain: bool = False
 
     @abstractmethod
     def __init__(self) -> None: ...
@@ -93,6 +94,10 @@ class Objective(ABC):
         and compound objectives. Implementations requiring absolute-value or
         nonzero indicators declare ``_need_L1`` or ``_need_Linf`` respectively
         so the designer supplies the corresponding coefficient variables.
+        Custom coefficient/complexity objectives can opt into adaptive gain
+        with ``_supports_adaptive_gain = True``. Their expression must remain
+        valid when the shared gain multiplier varies; response error
+        minimization currently requires fixed gain.
         """
         ...
 
@@ -192,6 +197,9 @@ class CompoundObjective(Objective):
         self._terms = tuple(terms)
         self._need_L1 = any(obj._need_L1 for obj, _ in self._terms)
         self._need_Linf = any(obj._need_Linf for obj, _ in self._terms)
+        self._supports_adaptive_gain = all(
+            obj._supports_adaptive_gain for obj, _ in self._terms
+        )
 
     def expression(
         self,
@@ -232,6 +240,9 @@ class MinimaxObjective(Objective):
         self._objectives = tuple(objectives)
         self._need_L1 = any(obj._need_L1 for obj in self._objectives)
         self._need_Linf = any(obj._need_Linf for obj in self._objectives)
+        self._supports_adaptive_gain = all(
+            obj._supports_adaptive_gain for obj in self._objectives
+        )
 
     def expression(
         self,
@@ -562,6 +573,7 @@ class QuadraticObjective(Objective):
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
+        _desired_scale: NumericValue | float = 1,
     ) -> NumericValue:
         cascade_gain = 1.0
         if cascade_filter is not None:
@@ -630,10 +642,11 @@ class QuadraticObjective(Objective):
                 if quadratic[i, j] != 0
             )
             - 2
+            * _desired_scale
             * pyo.quicksum(
                 float(value) * var for value, var in zip(linear, variables, strict=True)
             )
-            + float(constant)
+            + float(constant) * _desired_scale**2
         )
 
     def to_constraint(self, bound: float) -> "QuadraticConstraint":
@@ -969,6 +982,7 @@ class FilterOrderObjective(Objective):
     """
 
     _need_Linf = True
+    _supports_adaptive_gain = True
 
     def __init__(self) -> None:
         pass
@@ -1005,6 +1019,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
     """
 
     _need_Linf = True
+    _supports_adaptive_gain = True
 
     def __init__(
         self,
@@ -1066,6 +1081,7 @@ class L1CoefficientsObjective(Objective):
     """
 
     _need_L1 = True
+    _supports_adaptive_gain = True
 
     def __init__(self) -> None:
         pass
@@ -1140,6 +1156,7 @@ class ComplexityObjective(Objective):
     """
 
     _need_Linf = True
+    _supports_adaptive_gain = True
 
     def __init__(
         self,
@@ -1244,7 +1261,8 @@ class SubexpressionSharingObjective(Objective):
     The zero filter costs zero; symmetry copies share coefficient products.
     Counts additions and subtractions, excluding registers, word widths,
     pipeline stages, and cascade hardware. This optimizes within CSD pattern
-    sharing, not unrestricted adder graphs. The designer's gain remains fixed.
+    sharing, not unrestricted adder graphs. With ``unity_gain=False``, the
+    designer jointly adapts gain while counting the actual integer coefficients.
     Compatible specifications produce MILPs; quadratic costs or constraints
     retain their existing solver requirements.
 
@@ -1255,6 +1273,7 @@ class SubexpressionSharingObjective(Objective):
     """
 
     _need_Linf = True
+    _supports_adaptive_gain = True
 
     def __init__(
         self, *, max_pattern_terms: int | None = None, max_patterns: int = 10000
@@ -1312,6 +1331,8 @@ class SPTTermObjective(Objective):
     Bounds determine the digit widths, including a possible carry digit.
     Counts use actual coefficients including gain; symmetry copies count once.
     """
+
+    _supports_adaptive_gain = True
 
     def __init__(self) -> None:
         pass

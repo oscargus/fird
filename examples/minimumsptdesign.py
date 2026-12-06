@@ -26,10 +26,15 @@ from fird.util import coefficient_value_statistics
 filter_order = 16
 fractional_bits = 8
 per_coefficient_terms = 2
+unity_gain = False
 specification = PiecewiseLinearConstraint(
     [0, 0.25, 0.5, 1], [1, 1, 0, 0], [0.06, 0.04], points=41
 )
-bound_solver = BoundSolver(filter_order, specification, fractional_bits=fractional_bits)
+# Adapt gain in both stages so the statistics cover the full coefficient range.
+# Set unity_gain=True in both stages to retain a fixed passband gain.
+bound_solver = BoundSolver(
+    filter_order, specification, fractional_bits=fractional_bits, unity_gain=unity_gain
+)
 bound_solver.solve()
 bounds = bound_solver.to_bound()
 lower, upper = bound_solver.get_bounds()
@@ -99,19 +104,24 @@ designer = FIRDesigner(
     [specification, SPTTermConstraint(per_coefficient_terms=per_coefficient_terms)],
     bounds=bounds,
     fractional_bits=fractional_bits,
+    unity_gain=unity_gain,
 )
 pyo.assert_optimal_termination(designer.solve())
 print(f"Minimum total SPT terms: {designer.objective_value:.0f}")
 h = designer.get_impulse_response()
+print(f"Adapted passband gain: {designer.gain:.6g}")
 term_counts = [round(pyo.value(value)) for value in designer._problem.SPTTerms.values()]
 
 # %%
 # Plot the final response on an independent grid, plus the terms used per tap.
 frequencies = np.linspace(0, 1, 2049)
 response = np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(h)))) @ h
+response /= designer.gain
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 axes[0].plot(frequencies, 20 * np.log10(np.maximum(np.abs(response), 1e-8)))
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude (dB)", ylim=(-80, 3))
+axes[0].set(
+    xlabel="Frequency / Nyquist", ylabel="Normalized magnitude (dB)", ylim=(-80, 3)
+)
 axes[0].grid()
 axes[1].bar(indices, term_counts)
 axes[1].axhline(

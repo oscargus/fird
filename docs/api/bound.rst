@@ -39,6 +39,16 @@ The utility ``fird.util.coefficient_value_statistics`` reports grid-value
 counts, signs, extrema, and optional SPT-limited counts. See
 :ref:`sphx_glr_examples_minimumsptdesign.py` for visualizing these statistics.
 
+For adaptive-gain FIR designs, use ``unity_gain=False`` with the same ``gain``
+and ``fractional_bits`` in both :class:`~fird.bound.BoundSolver` and the final
+designer. Each endpoint solve then ranges over the shared gain multiplier
+:math:`s\in[2/3,4/3]`. Feed these actual coefficient endpoints directly to
+``coefficient_value_statistics``; do not divide them by the nominal or adapted
+gain before counting CSD/SPT values. Bounds computed at fixed gain can exclude
+adaptive solutions. Interval statistics count candidate grid values and do
+not encode correlations with other coefficients or the shared gain; retain
+the original constraints in the final design.
+
 FIR example::
 
     from fird.bound import BoundSolver

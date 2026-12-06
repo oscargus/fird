@@ -24,6 +24,13 @@ with the objectives' different units and scales in mind. Subtraction and negativ
 weights are unsupported. Weighted sums retain the
 solver requirements of their contributing objectives.
 
+Fixed-point coefficient/complexity objectives also support
+``FIRDesigner(..., unity_gain=False)`` to adapt a shared passband gain from
+2/3 to 4/3 times the supplied ``gain``. Response targets and tolerances are
+relative to this gain; hardware costs count the actual integer coefficients.
+Response error objectives currently require fixed gain, including within
+weighted sums or minimax combinations. See :doc:`designer` for details.
+
 :class:`~fird.objective.MinimaxObjective` minimizes the maximum of two or more
 objective values (a single component is also allowed). Scale each component
 to set its relative importance or normalize its units:

@@ -16,6 +16,13 @@ whether :math:`0\in\mathcal{V}`, and attainable extrema. A unique candidate
 can be fixed before solving. These are per-coefficient possibilities;
 frequency-response constraints can still couple the coefficients.
 
+Endpoints use actual coefficient units. For an adaptive-gain FIR design,
+compute them with ``BoundSolver(..., unity_gain=False)`` using the final
+design's ``gain`` and ``fractional_bits``. The statistics then cover the
+adaptive coefficient range, including CSD/SPT limits, without normalizing the
+coefficients by gain. The shared gain introduces additional correlations that
+interval counts do not represent.
+
 .. automodule:: fird.util
    :members:
    :exclude-members: TypedDict, ceil, floor, lru_cache, Integral

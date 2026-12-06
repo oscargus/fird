@@ -133,7 +133,11 @@ def coefficient_value_statistics(
     only values whose canonical signed-digit representation has at most
     ``max_spt_terms`` nonzero digits. Counts are exact Python integers; a digit
     recurrence avoids enumerating the interval. Gain is already included in
-    the supplied physical endpoints.
+    the supplied physical endpoints. For adaptive-gain FIR designs, obtain
+    endpoints with ``BoundSolver(..., unity_gain=False)`` and the same gain
+    and precision as the final design. Do not normalize these endpoints by
+    gain: CSD/SPT counts describe the actual coefficient grid. Interval counts
+    do not encode correlations between coefficients and the shared gain.
 
     Returns counts by sign, whether zero is possible, attainable minimum and
     maximum, and ``fixed_value`` when exactly one value remains. Empty

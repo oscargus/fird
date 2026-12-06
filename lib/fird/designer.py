@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from numbers import Integral
 from typing import TYPE_CHECKING
 
 import apytypes as apy
@@ -47,6 +48,15 @@ class FIRDesigner:
         are optimized directly on the specified fractional-bit grid. Coefficient
         bounds, :math:`\ell_1` limits, and ``bigM`` apply to the actual, unnormalized coefficients.
         For an interpolating Nyquist filter, set gain to the Nyquist factor.
+    unity_gain : bool, default: True
+        Keep the supplied gain fixed. If False, optimize a shared multiplier
+        in [2/3, 4/3] around ``gain``. Requires nonnegative integer
+        ``fractional_bits`` and a coefficient/complexity objective; response
+        error objectives are currently unsupported, including in compound or
+        minimax objectives. Frequency targets and tolerances are relative to
+        the adapted gain. Coefficient bounds, L1 limits, and hardware counts
+        still use actual coefficients. Read :attr:`gain` after solving to
+        obtain the adapted gain; returned coefficients retain it.
     bigM : float, default: 100
         Fallback magnitude limit for sparsity links on unbounded coefficient
         sides. Finite coefficient endpoints replace this value on their side.
@@ -81,10 +91,27 @@ class FIRDesigner:
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
+        unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
+        if not isinstance(unity_gain, bool):
+            raise TypeError("unity_gain must be a bool")
+        if not unity_gain:
+            if (
+                isinstance(fractional_bits, bool)
+                or not isinstance(fractional_bits, Integral)
+                or fractional_bits < 0
+            ):
+                raise ValueError(
+                    "unity_gain=False requires nonnegative integer fractional_bits"
+                )
+            if not objective._supports_adaptive_gain:
+                raise ValueError(
+                    "unity_gain=False currently supports only coefficient/complexity "
+                    "objectives, not response error minimization"
+                )
 
         # Determine if L1 or Linf variables are needed
         need_L1 = objective._need_L1
@@ -100,6 +127,8 @@ class FIRDesigner:
 
         self._problem = pyo.ConcreteModel(name="fird")
         self._problem.constraints = pyo.ConstraintList()
+        if not unity_gain:
+            self._problem.GainScale = pyo.Var(bounds=(2 / 3, 4 / 3), initialize=1)
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
         self._fractional_bits = fractional_bits
@@ -296,6 +325,11 @@ class FIRDesigner:
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
         return impulse_response / frac_scale
+
+    @property
+    def gain(self) -> float:
+        """Coefficient gain, including the optimized multiplier when enabled."""
+        return self._gain * pyo.value(getattr(self._problem, "GainScale", 1))
 
     @property
     def objective_value(self) -> float:

@@ -463,6 +463,8 @@ class FarrowBound:
 
 
 class _FeasibilityObjective(Objective):
+    _supports_adaptive_gain = True
+
     def __init__(self) -> None:
         pass
 
@@ -604,7 +606,7 @@ class BoundSolver(_CoefficientBoundSolver):
 
     Parameters follow :class:`~fird.designer.FIRDesigner` without an objective: ``filter_order`` and
     ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
-    cascade_filter, period, gain, and bigM settings. Constraints are the same
+    cascade_filter, period, gain, unity_gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
     from the center outwards, as in :class:`~fird.bound.Bound`.
 
@@ -629,6 +631,11 @@ class BoundSolver(_CoefficientBoundSolver):
         Filter period relative to the frequency specification.
     gain : float, default: 1
         Positive coefficient gain used to normalize response specifications.
+    unity_gain : bool, default: True
+        If False, bound coefficients over the shared adaptive gain range
+        [2/3, 4/3] times ``gain``. Requires fixed-point coefficients. Use the
+        same setting in the final design and for bounds used in CSD/SPT
+        statistics. Returned endpoints remain in actual coefficient units.
     bigM : float, default: 100
         Bound on actual coefficient magnitudes used by sparsity constraints.
     """
@@ -644,6 +651,7 @@ class BoundSolver(_CoefficientBoundSolver):
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
+        unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
         if (
@@ -668,6 +676,7 @@ class BoundSolver(_CoefficientBoundSolver):
             cascade_filter=cascade_filter,
             period=period,
             gain=gain,
+            unity_gain=unity_gain,
             bigM=bigM,
         )
         coefficients = list(designer._coefficients.values())

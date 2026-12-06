@@ -123,6 +123,9 @@ class QuadraticConstraint(Constraint):
     symmetry, and fixed-point scaling. Only constant-magnitude cascades are
     supported. Nonconstant quadratic constraints select SCIP automatically,
     giving a QCQP for continuous designs or MIQCP with integer variables.
+    With adaptive gain, the squared-error bound is relative to the effective
+    gain: the homogeneous quadratic error is bounded by ``bound`` times the
+    gain multiplier squared. This can produce a nonconvex quadratic constraint.
     """
 
     def __init__(
@@ -145,8 +148,14 @@ class QuadraticConstraint(Constraint):
         coefficients: pyo.Var,
         **kwargs: object,
     ) -> None:
-        expression = self._objective.expression(problem, coefficients, **kwargs)
-        problem.constraints.add(pyo.inequality(None, expression, self.bound))
+        gain_scale = getattr(problem, "GainScale", 1)
+        expression = self._objective.expression(
+            problem, coefficients, _desired_scale=gain_scale, **kwargs
+        )
+        if isinstance(gain_scale, int):
+            problem.constraints.add(pyo.inequality(None, expression, self.bound))
+        else:
+            problem.constraints.add(expression <= self.bound * gain_scale**2)
 
     def to_objective(self) -> "QuadraticObjective":
         """Return an independent objective with the same quadratic specification."""
@@ -221,6 +230,7 @@ class LinearConstraint(Constraint):
         # doc-string inherited
         indices = list(coefficients)
         scale = gain * 2 ** (fractional_bits or 0)
+        gain_scale = getattr(problem, "GainScale", 1)
         mag_response = (
             np.ones_like(self._frequencies)
             if cascade_filter is None
@@ -250,9 +260,15 @@ class LinearConstraint(Constraint):
                 * mag
                 / scale
             )
-            problem.constraints.add(
-                pyo.inequality(desired - deviation, response, desired + deviation)
-            )
+            if isinstance(gain_scale, int):
+                problem.constraints.add(
+                    pyo.inequality(desired - deviation, response, desired + deviation)
+                )
+            else:
+                # Scale both sides, including zero-target stopband tolerances.
+                # Separate inequalities keep variable bounds out of ranged rows.
+                problem.constraints.add(response >= (desired - deviation) * gain_scale)
+                problem.constraints.add(response <= (desired + deviation) * gain_scale)
 
     def to_objective(self) -> "LinearObjective":
         """
@@ -659,9 +675,12 @@ class NyquistConstraint(Constraint):
 
     .. note::
 
-        For fixed-point designs, the middle tap is rounded to the nearest fixed-point value.
+        With fixed gain, the middle tap is rounded to the nearest fixed-point value.
         If :math:`\frac{g}{m}` is not exactly representable, the actual value may
         deviate slightly from it. Here :math:`g` is ``gain``.
+        With ``unity_gain=False``, the center tap instead equals the adapted
+        gain divided by :math:`m` exactly; its integer grid restricts the
+        available gain multipliers. Zero-tap conditions are unchanged.
 
     Parameters
     ----------
@@ -696,7 +715,15 @@ class NyquistConstraint(Constraint):
             if i and (i % self._m) == 0:
                 problem.constraints.add(var == 0)
             if i == 0:
-                if fractional_bits is None:
+                if hasattr(problem, "GainScale"):
+                    problem.constraints.add(
+                        var
+                        == gain
+                        * 2 ** (fractional_bits or 0)
+                        * problem.GainScale
+                        / self._m
+                    )
+                elif fractional_bits is None:
                     problem.constraints.add(var == gain / self._m)
                 else:
                     problem.constraints.add(
