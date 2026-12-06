@@ -5,8 +5,8 @@ Adaptive passband gain
 ----------------------
 
 For fixed-point FIR complexity minimization, pass ``unity_gain=False`` to
-:class:`~fird.designer.FIRDesigner`. The default True keeps the existing
-fixed-gain behavior, including when ``gain`` differs from one. With adaptation,
+:class:`~fird.designer.FIRDesigner`. The default True fixes the gain,
+including when ``gain`` differs from one. With adaptation,
 one shared multiplier :math:`s\in[2/3,4/3]` scales the supplied ``gain``
 :math:`g`; the effective gain is :math:`gs`. For example::
 

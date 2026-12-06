@@ -210,9 +210,9 @@ For jointly optimizing FIR coefficients and shared CSD subexpressions:
   <https://doi.org/10.1109/MWSCAS.2002.1186957>`__,"
   *Proc. Midwest Symposium on Circuits and Systems*, vol. 3, pp. III-9–III-12, 2002.
 
-See :class:`~fird.objective.SubexpressionSharingObjective` and the
-``subexpression_sharing=True`` variant of
-:class:`~fird.objective.ComplexityObjective`.
+See :class:`~fird.objective.SharingObjective` and
+``ComplexityObjective(sharing=CSD)``, using :data:`~fird.sharing.CSD`.
+The :doc:`sharing methods <api/sharing>` page covers all approaches.
 
 For optimization-based Farrow filter design:
 

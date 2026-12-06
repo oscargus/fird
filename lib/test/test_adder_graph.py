@@ -1,7 +1,7 @@
 """Independent checks of finite sharing searches and graph depth."""
 
 import warnings
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from itertools import combinations
 
 import numpy as np
@@ -15,9 +15,8 @@ from fird.objective import (
     ComplexityObjective,
     L1CoefficientsObjective,
     SharingObjective,
-    SubexpressionSharingObjective,
 )
-from fird.sharing import SharingBoundsWarning, SharingConfig
+from fird.sharing import CSD, HYPERGRAPH, ORDERED, SharingBoundsWarning, SharingConfig
 
 
 def _design(values: list[int], graph: SharingConfig) -> FIRDesigner:
@@ -27,6 +26,27 @@ def _design(values: list[int], graph: SharingConfig) -> FIRDesigner:
         fractional_bits=0,
         bounds=Bound(lower=values, upper=values),
     )
+
+
+@pytest.mark.parametrize("config", [CSD, ORDERED, HYPERGRAPH])
+def test_named_configurations_and_customization(config: SharingConfig) -> None:
+    assert config == SharingConfig(approach=config.approach)
+    customized = replace(config, max_depth=2)
+    assert customized.max_depth == 2
+    assert config.max_depth is None
+    objective = ComplexityObjective(sharing=customized, register_weight=0)
+    constraint = objective.to_constraint(5)
+    assert constraint.sharing is customized
+    assert constraint.to_objective().sharing is customized
+    designer = FIRDesigner(
+        2,
+        objective,
+        constraint,
+        fractional_bits=0,
+        bounds=Bound(lower=[13, 15], upper=[13, 15]),
+    )
+    assert pyo.check_optimal_termination(designer.solve())
+    assert designer.objective_value == (4 if config is HYPERGRAPH else 5)
 
 
 @pytest.mark.parametrize("approach", ["csd", "ordered", "hypergraph"])
@@ -234,10 +254,8 @@ def test_conversions_and_cache_preserve_every_option(approach: str) -> None:
     constraint = objective.to_constraint(5)
     assert isinstance(constraint, SharingConstraint)
     assert constraint.to_objective().graph == graph
-    hardware = ComplexityObjective(
-        adder_graph=graph, adder_weight=2, register_weight=0.5
-    )
-    assert hardware.to_constraint(20).to_objective().adder_graph == graph
+    hardware = ComplexityObjective(sharing=graph, adder_weight=2, register_weight=0.5)
+    assert hardware.to_constraint(20).to_objective().sharing == graph
     designer = FIRDesigner(
         2,
         objective + hardware,
@@ -254,24 +272,6 @@ def test_conversions_and_cache_preserve_every_option(approach: str) -> None:
         else designer._problem._graph_costs
     )
     assert len(cache) == 1
-
-
-def test_csd_compatibility_wrapper() -> None:
-    graph = SharingConfig(approach="csd", max_subexpression_terms=2, max_candidates=500)
-    costs = []
-    for objective in (
-        SharingObjective(graph=graph),
-        SubexpressionSharingObjective(max_pattern_terms=2, max_patterns=500),
-    ):
-        designer = FIRDesigner(
-            4,
-            objective,
-            fractional_bits=0,
-            bounds=Bound(lower=[3, 13, 25], upper=[3, 13, 25]),
-        )
-        assert pyo.check_optimal_termination(designer.solve())
-        costs.append(designer.objective_value)
-    assert costs == [7, 7]
 
 
 def test_candidate_guards_and_unknown_taps() -> None:
@@ -338,14 +338,12 @@ def test_invalid_subexpressions(values: list) -> None:
         SharingConfig(subexpression_values=values)
 
 
-def test_invalid_method_and_legacy_conflict() -> None:
+def test_invalid_method_and_sharing_type() -> None:
     with pytest.raises(ValueError, match="approach"):
         SharingConfig(approach="unknown")
     for kind, args in ((ComplexityObjective, ()), (ComplexityConstraint, (10,))):
-        with pytest.raises(ValueError, match="legacy"):
-            kind(*args, adder_graph=SharingConfig(), subexpression_sharing=True)
         with pytest.raises(TypeError, match="SharingConfig"):
-            kind(*args, adder_graph=True)
+            kind(*args, sharing=True)
 
 
 @pytest.mark.parametrize("approach", ["csd", "ordered", "hypergraph"])

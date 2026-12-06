@@ -1,5 +1,4 @@
 .. _Sharing:
-.. _SubexpressionSharing:
 
 Sharing methods
 ===============
@@ -25,12 +24,12 @@ Configure the search with :class:`~fird.sharing.SharingConfig`::
     objective = SharingObjective(graph=graph)
     adder_limit = objective.to_constraint(12)
     hardware = ComplexityObjective(
-        adder_graph=graph, adder_weight=1, register_weight=0.25
+        sharing=graph, adder_weight=1, register_weight=0.25
     )
 
 ``SharingObjective()`` defaults to magnitude-ordered adder graphs. The
-``adder_graph=None`` default on :class:`~fird.objective.ComplexityObjective`
-retains independent CSD multipliers. Both objective/constraint conversions
+``sharing=None`` default on :class:`~fird.objective.ComplexityObjective`
+uses independent CSD multipliers. Both objective/constraint conversions
 preserve the complete configuration. Configurations are immutable snapshots
 of their input collections; equal settings reuse one model block.
 
@@ -57,7 +56,7 @@ Choosing an approach
      - No magnitude ordering. Selected edges must form an acyclic realization
        rooted at the input, enforced with depth inequalities.
 
-The CSD method retains the pattern formulation of
+The CSD method uses the pattern formulation of
 `Gustafsson and Wanhammar, MWSCAS 2002
 <https://doi.org/10.1109/MWSCAS.2002.1186957>`__.
 The unordered formulation uses the directed-hypergraph/Steiner construction
@@ -162,8 +161,8 @@ multiplier additions. The zero filter costs zero.
 
 Depth excludes symmetry and accumulation adders, whose counts remain in the
 total cost. Registers, pipeline placement, word widths, and cascade hardware
-are excluded by ``SharingObjective``. ``ComplexityObjective(adder_graph=...)``
-adds its existing weighted, period-scaled order/register cost.
+are excluded by ``SharingObjective``. ``ComplexityObjective(sharing=...)``
+adds its weighted, period-scaled order/register cost.
 
 Requirements and gain
 ---------------------
@@ -207,20 +206,30 @@ result. ``operation_values[key]`` contains a witness
 ``abs((left << shift) + sign*right) == result << right_shift``.
 ``multiplier_adders``, ``structural_adders``, and ``total_adders`` give the costs.
 
-CSD blocks retain the name ``SharedSubexpressions``, ``available`` patterns,
+CSD blocks are named ``SharedSubexpressions`` and expose ``available`` patterns
 and ``uses[tap, sign, shift, pattern]``. Depth-limited searches also expose
 pattern ``depth`` and ``construction`` choices. Equal configurations reuse
 one block; different configurations have separate realization models.
 
-Compatibility
--------------
+Named configurations
+--------------------
 
-``SubexpressionSharingObjective`` and ``SubexpressionSharingConstraint`` remain
-compatibility wrappers selecting ``approach="csd"``. Their ``max_pattern_terms``
-maps to ``max_subexpression_terms`` and ``max_patterns`` to ``max_candidates``.
-The legacy ``ComplexityObjective(subexpression_sharing=True)`` and constraint
-variant retain CSD sharing. Do not mix explicit ``adder_graph`` settings with
-legacy sharing arguments; conflicting settings raise ValueError.
+The immutable :data:`~fird.sharing.CSD`, :data:`~fird.sharing.ORDERED`, and
+:data:`~fird.sharing.HYPERGRAPH` constants select each approach with default
+limits. Use them directly or customize a copy with ``dataclasses.replace``::
+
+    from dataclasses import replace
+    from fird.sharing import CSD, ORDERED, HYPERGRAPH
+
+    objective = SharingObjective(graph=CSD)
+    constraint = objective.to_constraint(12)
+    hardware = ComplexityObjective(sharing=HYPERGRAPH)
+    bounded_search = replace(ORDERED, max_depth=3, max_subexpression_value=255)
+    hardware_limit = ComplexityObjective(sharing=bounded_search).to_constraint(20)
+
+``sharing=None`` selects independent CSD multipliers for complexity costs;
+``sharing=CSD`` selects shared CSD patterns. Approach and search limits are
+configured through ``SharingConfig``.
 
 See :ref:`sphx_glr_examples_subexpressionsharing.py` for an executable example.
 
@@ -231,3 +240,12 @@ Configuration API
    :members:
 
 .. autoclass:: fird.sharing.SharingBoundsWarning
+
+.. autodata:: fird.sharing.CSD
+   :no-value:
+
+.. autodata:: fird.sharing.ORDERED
+   :no-value:
+
+.. autodata:: fird.sharing.HYPERGRAPH
+   :no-value:

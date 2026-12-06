@@ -23,9 +23,10 @@ from fird.objective import (
     MinimaxObjective,
     Objective,
     QuadraticObjective,
+    SharingObjective,
     SPTTermObjective,
-    SubexpressionSharingObjective,
 )
+from fird.sharing import CSD
 from fird.util import coefficient_value_statistics
 
 
@@ -35,8 +36,8 @@ from fird.util import coefficient_value_statistics
     [
         (SPTTermObjective(), 2, 1),
         (ComplexityObjective(), 1, 0),
-        (ComplexityObjective(subexpression_sharing=True), 1, 0),
-        (SubexpressionSharingObjective(), 1, 0),
+        (ComplexityObjective(sharing=CSD), 1, 0),
+        (SharingObjective(graph=CSD), 1, 0),
         (2 * SPTTermObjective(), 4, 2),
         (MinimaxObjective([SPTTermObjective(), SPTTermObjective()]), 2, 1),
     ],

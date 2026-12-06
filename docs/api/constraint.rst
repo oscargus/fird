@@ -35,7 +35,7 @@ weight to zero omits variables and constraints used only for register cost.
 See :class:`~fird.objective.ComplexityObjective` for the folded direct-form
 hardware model, coefficient requirements, and symmetry conventions.
 
-Pass a :class:`~fird.sharing.SharingConfig` as ``adder_graph`` on
+Pass a :class:`~fird.sharing.SharingConfig` as ``sharing`` on
 :class:`~fird.constraint.ComplexityConstraint` to select sharing method,
 candidate spaces, and multiplier depth. A zero adder weight omits the graph.
 
@@ -44,8 +44,7 @@ multiplier and structural adders without register cost. Convert from
 :class:`~fird.objective.SharingObjective` using
 ``objective.to_constraint(bound)``, or back with ``constraint.to_objective()``.
 The integer budget asserts existence of an implementation within the chosen
-search space. See :doc:`sharing` for all methods, requirements, depth semantics,
-and the legacy CSD compatibility interfaces.
+search space. See :doc:`sharing` for all methods, requirements, and depth semantics.
 
 :class:`SPTTermConstraint(max_terms=None, per_coefficient_terms=None) <fird.constraint.SPTTermConstraint>` limits
 nonzero canonical signed digits. Supply a total budget, per-coefficient limits

@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator
 from itertools import combinations, pairwise, product
-from numbers import Integral
 
 import pyomo.environ as pyo
 from pyomo.common.modeling import unique_component_name
@@ -10,26 +9,6 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._spt import _csd_digits, _prepare_spt, _spt_terms
 from fird.sharing import SharingConfig
-
-
-def _sharing_options(
-    max_pattern_terms: int | None, max_patterns: int
-) -> tuple[int | None, int]:
-    if max_pattern_terms is not None:
-        if (
-            isinstance(max_pattern_terms, bool)
-            or not isinstance(max_pattern_terms, Integral)
-            or max_pattern_terms < 1
-        ):
-            raise ValueError("max_pattern_terms must be a positive integer or None")
-        max_pattern_terms = int(max_pattern_terms)
-    if (
-        isinstance(max_patterns, bool)
-        or not isinstance(max_patterns, Integral)
-        or max_patterns < 1
-    ):
-        raise ValueError("max_patterns must be a positive integer")
-    return max_pattern_terms, int(max_patterns)
 
 
 def _normalize(value: int) -> int:
@@ -52,24 +31,23 @@ def _variable_patterns(width: int, limit: int | None) -> Iterator[int]:
 
 def _patterns(
     coefficients: pyo.Var,
-    limit: int | None,
-    maximum: int,
-    config: SharingConfig | None = None,
+    config: SharingConfig,
 ) -> dict[int, dict[int, int]]:
     patterns = {}
+    limit = config.max_subexpression_terms
 
     def add(value: int) -> None:
-        if config is not None and not config._allows(value):
+        if not config._allows(value):
             return
         if value not in patterns:
-            if len(patterns) >= maximum:
+            if len(patterns) >= config.max_candidates:
                 raise ValueError(
-                    "Subexpression sharing exceeds max_patterns; tighten coefficient "
-                    "bounds, set max_pattern_terms, or increase max_patterns"
+                    "Sharing CSD patterns exceeds max_candidates; tighten coefficient "
+                    "bounds, set max_subexpression_terms, or increase max_candidates"
                 )
             patterns[value] = _csd_digits(value)
 
-    if config is not None and config.subexpression_values is not None:
+    if config.subexpression_values is not None:
         for value in config.subexpression_values:
             if value != 1 and (limit is None or len(_csd_digits(value)) <= limit):
                 add(value)
@@ -83,7 +61,7 @@ def _patterns(
         ),
         default=0,
     )
-    if config is not None and config.max_subexpression_value is not None:
+    if config.max_subexpression_value is not None:
         width = min(width, config.max_subexpression_value.bit_length() + 1)
     for value in _variable_patterns(width, limit):
         add(value)
@@ -104,13 +82,11 @@ def _fir_shared_adders(
     *,
     odd_order: bool,
     fractional_bits: int | None,
-    max_pattern_terms: int | None,
-    max_patterns: int,
-    config: SharingConfig | None = None,
+    config: SharingConfig,
 ) -> NumericValue:
     if indicators is None:
         raise ValueError("Linf_coefficients must be provided for subexpression sharing")
-    options = (odd_order, max_pattern_terms, max_patterns, config)
+    options = (odd_order, config)
     cache = getattr(problem, "_sharing_costs", {})
     if options in cache:
         return cache[options]
@@ -119,7 +95,7 @@ def _fir_shared_adders(
     # Their interval hull is a valid native tightening; output selectors below
     # retain the holes in the set.
     choices = None
-    if config is not None and config.coefficient_values is not None:
+    if config.coefficient_values is not None:
         from fird._adder_graph import _coefficient_choices, _select_coefficients  # noqa: PLC0415 -- avoids the graph/CSD helper import cycle
 
         _prepare_spt([(i, var, fractional_bits) for i, var in coefficients.items()])
@@ -132,7 +108,7 @@ def _fir_shared_adders(
     terms = _spt_terms(
         problem, [(i, var, fractional_bits) for i, var in coefficients.items()]
     )
-    patterns = _patterns(coefficients, max_pattern_terms, max_patterns, config)
+    patterns = _patterns(coefficients, config)
     block = pyo.Block(concrete=True)
     problem.add_component(unique_component_name(problem, "SharedSubexpressions"), block)
     block.constraints = pyo.ConstraintList()
@@ -140,7 +116,7 @@ def _fir_shared_adders(
     block.uses = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
     block.filter_active = pyo.Var(domain=pyo.Binary)
 
-    depth = config.max_depth if config is not None else None
+    depth = config.max_depth
     if depth is not None:
         # Larger limits cannot constrain any pattern chain plus output tree.
         width_limit = max(
@@ -211,7 +187,7 @@ def _fir_shared_adders(
                     ):
                         continue
                     use = block.uses[index, sign, shift, value]
-                    if config is not None and len(block.uses) > config.max_candidates:
+                    if len(block.uses) > config.max_candidates:
                         raise ValueError("Sharing CSD uses exceeds max_candidates")
                     if value != 1:
                         block.constraints.add(use <= block.available[value])

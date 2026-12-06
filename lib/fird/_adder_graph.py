@@ -78,24 +78,6 @@ def _prepare_sharing(
     _prepare_spt(entries)
 
 
-def _sharing_graph(
-    graph: SharingConfig | None, legacy: bool, terms: int | None, maximum: int
-) -> SharingConfig | None:
-    if graph is not None:
-        if not isinstance(graph, SharingConfig):
-            raise TypeError("adder_graph must be a SharingConfig or None")
-        if legacy or terms is not None or maximum != 10000:
-            raise ValueError("do not combine adder_graph with legacy sharing options")
-        return graph
-    return (
-        SharingConfig(
-            approach="csd", max_subexpression_terms=terms, max_candidates=maximum
-        )
-        if legacy
-        else None
-    )
-
-
 def _fir_sharing_adders(
     problem: pyo.ConcreteModel,
     coefficients: pyo.Var,
@@ -113,8 +95,6 @@ def _fir_sharing_adders(
             indicators,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
-            max_pattern_terms=config.max_subexpression_terms,
-            max_patterns=config.max_candidates,
             config=config,
         )
     return _fir_graph_adders(

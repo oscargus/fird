@@ -66,7 +66,7 @@ for approach in ("csd", "ordered", "hypergraph"):
 
 # %%
 # A total-complexity objective can also price the effective delay-line length:
-# ComplexityObjective(adder_graph=SharingConfig(), register_weight=0.25).
+# ComplexityObjective(sharing=SharingConfig(), register_weight=0.25).
 # Check the sampled specification on an independent, denser frequency grid.
 frequencies = np.linspace(0, 1, 2001)
 magnitude = magnitude_response(h, frequencies)

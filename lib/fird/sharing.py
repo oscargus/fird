@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from numbers import Integral
 from types import MappingProxyType
+from typing import Final
 
 from fird._spt import _csd_digits
 
@@ -150,3 +151,13 @@ class SharingConfig:
         if isinstance(self.coefficient_values, Mapping):
             return self.coefficient_values.get(index)
         return self.coefficient_values
+
+
+#: CSD pattern sharing with unrestricted depth and default candidate limits.
+CSD: Final = SharingConfig(approach="csd")
+
+#: Magnitude-ordered adder graphs with default search settings.
+ORDERED: Final = SharingConfig(approach="ordered")
+
+#: Unordered directed-hypergraph sharing with default search settings.
+HYPERGRAPH: Final = SharingConfig(approach="hypergraph")

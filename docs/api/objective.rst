@@ -206,9 +206,9 @@ Sharing methods
 
 :class:`~fird.objective.SharingObjective` selects CSD pattern sharing,
 magnitude-ordered adder graphs, or unordered hypergraphs through
-:class:`~fird.sharing.SharingConfig`. Use ``ComplexityObjective(adder_graph=...)``
+:class:`~fird.sharing.SharingConfig`. Use ``ComplexityObjective(sharing=...)``
 to include register cost. See :doc:`sharing` for candidate-space restrictions,
-depth limits, hardware accounting, examples, and compatibility interfaces.
+depth limits, hardware accounting, and examples.
 
 API
 ---
