@@ -1,7 +1,7 @@
 """
-========================================
+=========================================
 Semi-digital FIR DAC with integer weights
-========================================
+=========================================
 
 Minimize the number of unit current sources in a semi-digital FIR DAC,
 following the magnitude-constrained formulations in Sections 7.1 and 7.2 of
@@ -25,7 +25,8 @@ from fird.util import magnitude_response
 
 # %%
 # Frequencies are normalized to Nyquist, so the DAC pulse response is
-# P(f) = sinc(f/2), and |NTF(f)| = |1 - exp(-j*pi*f)|**2.
+# :math:`P(f) = \operatorname{sinc}(f/2)`, and
+# :math:`|\mathrm{NTF}(f)| = |1 - e^{-j\pi f}|^2`.
 # As in the paper's magnitude examples, use OSR = 128 and 0.2 dB passband
 # ripple. For this demonstration, choose nominal gain 2**12 and a flat
 # -40 dB mask instead of the paper's communication-standard emission mask.
@@ -48,8 +49,8 @@ stopband_pulse = np.sinc(stopband_frequencies / 2)
 stopband_ntf = (2 * np.sin(np.pi * stopband_frequencies / 2)) ** 2
 
 # %%
-# The signal path uses H_R * P, whereas the shaped-noise path uses
-# H_R * |NTF| * P. Absorb these positive frequency-dependent factors into
+# The signal path uses :math:`H_R P`, whereas the shaped-noise path uses
+# :math:`H_R |\mathrm{NTF}| P`. Absorb these positive frequency-dependent factors into
 # the desired values and deviations instead of using one shared cascade.
 # In particular, the NTF must not appear in the signal passband constraint.
 passband = LinearConstraint(

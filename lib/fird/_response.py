@@ -1,0 +1,254 @@
+"""Shared real-variable formulations of complex sampled responses."""
+
+from collections.abc import Callable, Sequence
+from numbers import Integral
+
+import numpy as np
+import numpy.typing as npt
+import pyomo.environ as pyo
+from pyomo.common.modeling import unique_component_name
+from pyomo.core.expr.numeric_expr import NumericValue
+from pyomo.repn import generate_standard_repn
+from scipy.special import erf, wofz
+
+
+def _response_method(method: str, projection_count: int) -> None:
+    if method not in ("quadratic", "linear"):
+        raise ValueError("method must be 'quadratic' or 'linear'")
+    if (
+        isinstance(projection_count, bool)
+        or not isinstance(projection_count, Integral)
+        or projection_count < 4
+    ):
+        raise ValueError("projection_count must be an integer >= 4")
+
+
+def _chirp_integral(
+    dispersion: float, rates: np.ndarray, lower: float, upper: float
+) -> np.ndarray:
+    r"""
+    Integrate :math:`e^{j(K\omega^2+r\omega)}/(2\pi)` in closed form.
+
+    Complete the square as in Eghbali et al., JLT 32(8), equations (12)-(13).
+    Scaled complementary error functions avoid subtracting two values close
+    to one and avoid cancellation in the large completing-the-square phase.
+    """
+    width = upper - lower
+    midpoint = (upper + lower) / 2
+    if dispersion == 0:
+        return (
+            width
+            / (2 * np.pi)
+            * np.exp(1j * rates * midpoint)
+            * np.sinc(rates * width / (2 * np.pi))
+        )
+    root = np.sqrt(complex(0, -dispersion))
+    # This ordering avoids overflowing rates/(2*K) for very small nonzero K.
+    shift = (-1j * rates / 2) / root
+    zlo, zhi = root * lower + shift, root * upper + shift
+    result = np.empty(rates.shape, dtype=complex)
+    positive = (zlo.real >= 0) & (zhi.real >= 0)
+    negative = (zlo.real <= 0) & (zhi.real <= 0) & ~positive
+    for mask, sign in ((positive, 1), (negative, -1)):
+        phase_lo = np.exp(1j * (dispersion * lower**2 + rates[mask] * lower))
+        phase_hi = np.exp(1j * (dispersion * upper**2 + rates[mask] * upper))
+        result[mask] = sign * (
+            phase_lo * wofz(1j * sign * zlo[mask])
+            - phase_hi * wofz(1j * sign * zhi[mask])
+        )
+    crossing = ~(positive | negative)
+    result[crossing] = np.exp(
+        -1j * (rates[crossing] / 4 / dispersion) * rates[crossing]
+    ) * (erf(zhi[crossing]) - erf(zlo[crossing]))
+    return result / (4 * np.sqrt(np.pi) * root)
+
+
+def _complex_errors(
+    basis: np.ndarray,
+    components: Sequence[tuple],
+    desired: np.ndarray,
+    weights: np.ndarray,
+) -> list[tuple]:
+    """Form complex response errors without complex solver expressions."""
+    errors = []
+    for row, target, weight in zip(
+        basis.reshape(-1, len(components)),
+        desired.ravel(),
+        weights.ravel(),
+        strict=True,
+    ):
+        real = pyo.quicksum(
+            float(b.real) * a - float(b.imag) * c
+            for b, (a, c) in zip(row, components, strict=True)
+        )
+        imag = pyo.quicksum(
+            float(b.imag) * a + float(b.real) * c
+            for b, (a, c) in zip(row, components, strict=True)
+        )
+        errors.append((real - float(target.real), imag - float(target.imag), weight))
+    return errors
+
+
+def _explicit_errors(problem: pyo.ConcreteModel, errors: list[tuple]) -> list[tuple]:
+    # Keep squared errors diagonal after a solver expands its expressions.
+    # The affine equalities preserve the exact response and target semantics.
+    real_errors = pyo.Var(range(len(errors)), domain=pyo.Reals)
+    imag_errors = pyo.Var(range(len(errors)), domain=pyo.Reals)
+    problem.add_component(
+        unique_component_name(problem, "response_real_error"), real_errors
+    )
+    problem.add_component(
+        unique_component_name(problem, "response_imag_error"), imag_errors
+    )
+    for i, (real, imag, _) in enumerate(errors):
+        problem.constraints.add(real_errors[i] == real)
+        problem.constraints.add(imag_errors[i] == imag)
+    return [
+        (real_errors[i], imag_errors[i], weight)
+        for i, (_, _, weight) in enumerate(errors)
+    ]
+
+
+def _diagonal_quadratic(
+    problem: pyo.ConcreteModel, expression: NumericValue
+) -> NumericValue:
+    """Expose a convex dense quadratic through linear links and squared variables."""
+    repn = generate_standard_repn(expression)
+    if not repn.is_quadratic() or all(a is b for a, b in repn.quadratic_vars):
+        return expression
+    variables = list({id(v): v for pair in repn.quadratic_vars for v in pair}.values())
+    indices = {id(v): i for i, v in enumerate(variables)}
+    gram = np.zeros((len(variables), len(variables)))
+    for (a, b), coefficient in zip(
+        repn.quadratic_vars, repn.quadratic_coefs, strict=True
+    ):
+        i, j = indices[id(a)], indices[id(b)]
+        gram[i, j] += float(coefficient) / 2
+        gram[j, i] += float(coefficient) / 2
+    eigenvalues, eigenvectors = np.linalg.eigh(gram)
+    tolerance = (
+        100 * np.finfo(float).eps * len(variables) * max(1, np.max(np.abs(eigenvalues)))
+    )
+    if np.min(eigenvalues) < -tolerance:
+        return expression
+    factor = np.sqrt(np.maximum(eigenvalues, 0))[:, None] * eigenvectors.T
+    transformed = pyo.Var(range(len(factor)), domain=pyo.Reals)
+    problem.add_component(
+        unique_component_name(problem, "quadratic_factor"), transformed
+    )
+    for i, row in enumerate(factor):
+        problem.constraints.add(
+            transformed[i]
+            == pyo.quicksum(float(c) * v for c, v in zip(row, variables, strict=True))
+        )
+    return (
+        pyo.quicksum(transformed[i] ** 2 for i in transformed)
+        + pyo.quicksum(
+            float(c) * v
+            for c, v in zip(repn.linear_coefs, repn.linear_vars, strict=True)
+        )
+        + float(repn.constant)
+    )
+
+
+class _FIRResponseSpecification:
+    _supports_complex_response = True
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        self.frequencies = np.asarray(frequencies, dtype=float).copy()
+        if (
+            self.frequencies.ndim != 1
+            or not self.frequencies.size
+            or not np.all(np.isfinite(self.frequencies))
+            or np.any(np.abs(self.frequencies) > 1)
+        ):
+            raise ValueError(
+                "frequencies must be a nonempty finite 1D array in [-1, 1]"
+            )
+        self.desired_values = (
+            desired_values
+            if callable(desired_values)
+            else self._values(desired_values, "desired_values", complex)
+        )
+        self.weights = self._values(weights, "weights", float)
+        if np.any(self.weights <= 0):
+            raise ValueError("weights must be strictly positive")
+
+    def _values(self, values: npt.ArrayLike, name: str, dtype: type) -> np.ndarray:
+        try:
+            result = np.broadcast_to(
+                np.asarray(values, dtype=dtype), self.frequencies.shape
+            ).copy()
+        except ValueError as exc:
+            raise ValueError(f"{name} must broadcast to the frequency grid") from exc
+        if not np.all(np.isfinite(result)):
+            raise ValueError(f"{name} must be finite")
+        return result
+
+    def _errors(self, problem: pyo.ConcreteModel) -> list[tuple]:
+        if not hasattr(problem, "_fir_response"):
+            raise ValueError("sampled response specifications require FIRDesigner")
+        if hasattr(problem, "GainScale"):
+            raise ValueError("sampled response specifications require fixed gain")
+        components, period, cascade, gain = problem._fir_response
+        basis = np.exp(
+            -1j
+            * np.pi
+            * self.frequencies[:, None]
+            * period
+            * np.arange(len(components))
+        )
+        if hasattr(problem, "_fir_response_reduction"):
+            components, indices, signs = problem._fir_response_reduction
+            # Combine mirrored basis columns before building solver expressions.
+            reduced = np.zeros((len(self.frequencies), len(components)), dtype=complex)
+            np.add.at(reduced.T, indices, (basis * signs).T)
+            basis = reduced
+        if cascade is not None:
+            cascade = np.asarray(cascade, dtype=complex)
+            if (
+                cascade.ndim != 1
+                or not cascade.size
+                or not np.all(np.isfinite(cascade))
+            ):
+                raise ValueError("cascade_filter must be a nonempty finite 1D array")
+            basis *= np.polynomial.polynomial.polyval(
+                np.exp(-1j * np.pi * self.frequencies), cascade
+            )[:, None]
+        desired = self.desired_values
+        if callable(desired):
+            desired = self._values(desired(self.frequencies), "desired_values", complex)
+        return _complex_errors(basis / gain, components, desired, self.weights)
+
+
+def _sampled_error_bounds(
+    problem: pyo.ConcreteModel,
+    errors: list[tuple],
+    bounds: Sequence,
+    method: str,
+    projection_count: int,
+    *,
+    squared_bound: bool = False,
+) -> None:
+    if method == "quadratic" and (
+        hasattr(problem, "_fir_response") or hasattr(problem, "coefficients_imag")
+    ):
+        errors = _explicit_errors(problem, errors)
+    for (real, imag, weight), bound in zip(errors, bounds, strict=True):
+        if method == "quadratic":
+            problem.constraints.add(
+                (weight * real) ** 2 + (weight * imag) ** 2
+                <= (bound if squared_bound else bound**2)
+            )
+        else:
+            radius = np.cos(np.pi / projection_count)
+            for theta in 2 * np.pi * np.arange(projection_count) / projection_count:
+                problem.constraints.add(
+                    weight * (float(np.cos(theta)) * real + float(np.sin(theta)) * imag)
+                    <= float(radius) * bound
+                )

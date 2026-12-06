@@ -3,6 +3,11 @@
 Joint FIR design
 ================
 
+``solve(objective_scale=..., constraint_scale=...)`` applies temporary
+:ref:`numerical scaling <solver-scaling>` to the complete joint objective and
+active constraints in all view and coefficient-bank blocks. Reported objective
+values retain their original units.
+
 :class:`~fird.joint.JointFIRDesigner` optimizes several named filters using
 overlapping coefficient banks. Each filter has its own tap map, gain, response
 specifications, and hardware constraints. One joint solve enforces every

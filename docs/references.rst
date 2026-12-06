@@ -1,10 +1,32 @@
 References
 ==========
 
+.. _ref-scip-parameters:
+
+SCIP numerical tolerances
+--------------------------------
+
+- SCIP Optimization Suite contributors,
+  "`List of all SCIP parameters <https://www.scipopt.org/doc/html/PARAMETERS.php>`__,"
+  *SCIP online documentation*, 2026 (accessed 6 December 2026).
+  See ``numerics/feastol`` and ``numerics/dualfeastol`` for representative
+  feasibility defaults; solver versions and user settings can change them.
+
+.. _ref-highs-options:
+
+HiGHS numerical tolerances
+--------------------------------
+
+- HiGHS development team,
+  "`List of options <https://ergo-code.github.io/HiGHS/stable/options/definitions/>`__,"
+  *HiGHS online documentation*, 2026 (accessed 6 December 2026).
+  See ``primal_feasibility_tolerance``, ``dual_feasibility_tolerance``, and
+  ``mip_abs_gap`` for representative feasibility and absolute-gap defaults.
+
 .. _ref-sdfir2019:
 
 Semi-digital FIR DAC optimization
---------------------------------
+---------------------------------
 
 - M. Reza Sadeghifar, O. Gustafsson, and J. J. Wikner,
   "`Optimization problem formulation for semi-digital FIR digital-to-analog
@@ -230,6 +252,68 @@ Unequal-order Farrow subfilters
 
   Discusses minimax design using linear-phase Farrow subfilters of unequal
   orders to reduce arithmetic complexity.
+
+.. _ref-chromatic-dispersion2014:
+
+Chromatic-dispersion compensation
+---------------------------------
+
+- A. Eghbali, H. Johansson, O. Gustafsson, and S. J. Savory,
+  "`Optimal Least-Squares FIR Digital Filters for Compensation of Chromatic
+  Dispersion in Digital Coherent Optical Receivers
+  <https://doi.org/10.1109/JLT.2014.2307916>`__,"
+  *Journal of Lightwave Technology*, vol. 32, no. 8, pp. 1449-1456,
+  April 15, 2014.
+
+  `Author manuscript
+  <https://liu.diva-portal.org/smash/get/diva2%3A712955/FULLTEXT01.pdf>`__.
+
+Equations (6), (10), and (12)-(13) give the integrated complex squared-error
+criterion, Hermitian Toeplitz Gram matrix, and closed-form chirp cross terms.
+Equation (17) adds diagonal regularization for band-limited designs.
+:class:`~fird.objective.ChromaticDispersionObjective` builds this quadratic
+criterion in the optimization variables, allowing additional constraints.
+See :ref:`sphx_glr_examples_chromaticdispersion.py` for compensation over a
+limited symmetric band with magnitude limits outside that band.
+
+.. _ref-bruekers2009:
+
+Symmetry in complex FIR filters
+-------------------------------
+
+- A. A. M. L. Bruekers,
+  "`Symmetry and efficiency in complex FIR filters
+  <https://doi.org/10.6100/IR652955>`__,"
+  PhD thesis, Electrical Engineering, Technische Universiteit Eindhoven,
+  Eindhoven, 2009.
+
+  `University publication record
+  <https://research.tue.nl/en/publications/symmetry-and-efficiency-in-complex-fir-filters/>`__.
+
+Background on symmetry and efficient implementations of complex FIR filters.
+See :ref:`fir-complex-symmetry` for the supported symmetry options and the
+distinction between ordinary and conjugate tap symmetry.
+
+.. _ref-complex2006:
+
+Constrained complex-response FIR design
+---------------------------------------
+
+- J. Liang, S. Wang, S. Yang, and X. Wang,
+  "`Constrained Complex Chebyshev and Least-Square Design of Finite-Impulse
+  Response Filters
+  <https://new.eurasip.org/Proceedings/Ext/ISCCSP2006/defevent/papers/cr1041.pdf>`__,"
+  *Proc. Second International Symposium on Communications, Control and Signal
+  Processing (ISCCSP)*, Marrakech, Morocco, March 2006.
+
+Equations (4)-(5) formulate sampled complex least-squares and minimax design
+with response equalities and circular error bounds. Section III separates
+real and imaginary coefficient components and derives second-order cone
+formulations; equations (11)-(12) describe the circular bounds and
+equations (20)-(22) the minimax epigraph.
+These provide background for fird's full-response specifications. fird uses
+real quadratic objectives and constraints, or conservative finite-angle linear
+approximations, rather than constructing the paper's SOCP model directly.
 
 .. _ref-complex1987:
 

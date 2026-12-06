@@ -6,10 +6,35 @@ from numbers import Integral
 import pyomo.environ as pyo
 from pyomo.core.base.var import VarData
 
+from fird._solution import _solution_value
 from fird.util import coefficient_value_statistics
 
 # Each entry identifies a coefficient and its fractional precision.
 SPTEntry = tuple[Hashable, VarData, int | None]
+
+
+def _spt_component(component: str) -> str:
+    if component not in ("both", "real", "imag"):
+        raise ValueError("component must be 'both', 'real', or 'imag'")
+    return component
+
+
+def _fir_spt_entries(
+    problem: pyo.ConcreteModel,
+    coefficients: pyo.Var,
+    fractional_bits: int | None,
+    component: str,
+) -> list[SPTEntry]:
+    if not hasattr(problem, "FilterTapImag"):
+        if component == "imag":
+            raise ValueError("imaginary SPT terms require complex coefficients")
+        return [(i, var, fractional_bits) for i, var in coefficients.items()]
+    return [
+        ((i, part), var, fractional_bits)
+        for part, variables in (("real", coefficients), ("imag", problem.FilterTapImag))
+        if component in ("both", part)
+        for i, var in variables.items()
+    ]
 
 
 def _term_limit(value: int) -> int:
@@ -60,7 +85,7 @@ def _spt_terms(problem: pyo.ConcreteModel, entries: Sequence[SPTEntry]) -> list:
             continue
         if var.fixed:
             problem.SPTTerms[index] = (
-                len(_csd_digits(round(pyo.value(var)))) + problem.SPTZero
+                len(_csd_digits(round(_solution_value(var)))) + problem.SPTZero
             )
             problem._spt_widths[index] = 0
             continue
@@ -104,7 +129,9 @@ def _spt_limits(
         if limit is None:
             continue
         scale = 2**bits
-        low, high = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+        low, high = (
+            (_solution_value(var), _solution_value(var)) if var.fixed else var.bounds
+        )
         statistics = coefficient_value_statistics(
             low / scale, high / scale, bits, max_spt_terms=limit
         )

@@ -7,6 +7,7 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._solution import _solution_value
 from fird._spt import SPTEntry, _csd_digits, _spt_terms
 from fird.sharing import SharingConfig
 
@@ -69,7 +70,9 @@ def _adder_cost(
             # zero taps. Negative costs require both directions of this link.
             width = problem._spt_widths[index]
             maximum = (
-                (width + 1) // 2 if width else len(_csd_digits(round(pyo.value(var))))
+                (width + 1) // 2
+                if width
+                else len(_csd_digits(round(_solution_value(var))))
             )
             problem.constraints.add(term >= indicator)
             problem.constraints.add(term <= maximum * indicator)

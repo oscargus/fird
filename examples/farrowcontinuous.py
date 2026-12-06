@@ -40,7 +40,7 @@ for power, coefficients in enumerate(designer.get_subfilters()):
 # %%
 # Evaluate at five representative delays, including delays between design
 # points. Each printed row corresponds to one curve in each plot. Complex
-# error is |H(f, mu) - exp(-j*pi*f*(4 + mu))|, including phase and gain error.
+# error is :math:`|H(f, \mu) - e^{-j\pi f(4 + \mu)}|`, including phase and gain error.
 frequencies = np.linspace(0, 0.8, 801)
 delays = np.linspace(-0.5, 0.5, 5)
 responses = designer.frequency_response(frequencies, delays)

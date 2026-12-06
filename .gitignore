@@ -6,3 +6,6 @@ __pycache__/
 # Distribution / packaging
 build/
 *.egg-info/
+
+docs/examples/
+docs/sg_execution_times.rst

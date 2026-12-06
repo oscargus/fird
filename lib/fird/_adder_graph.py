@@ -10,6 +10,7 @@ from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._sharing import _fir_shared_adders, _normalize, _variable_patterns
+from fird._solution import _solution_value
 from fird._spt import _prepare_spt
 from fird.sharing import SharingBoundsWarning, SharingConfig
 
@@ -134,7 +135,9 @@ def _coefficient_choices(
     total = 0
     for index, var in coefficients.items():
         low, high = (
-            (round(pyo.value(var)), round(pyo.value(var))) if var.fixed else var.bounds
+            (round(_solution_value(var)), round(_solution_value(var)))
+            if var.fixed
+            else var.bounds
         )
         low, high = int(low), int(high)
         allowed = config._coefficients(index)
@@ -163,7 +166,9 @@ def _maximum_coefficient(coefficients: pyo.Var, config: SharingConfig) -> int:
     maximum = 0
     for index, var in coefficients.items():
         low, high = (
-            (round(pyo.value(var)), round(pyo.value(var))) if var.fixed else var.bounds
+            (round(_solution_value(var)), round(_solution_value(var)))
+            if var.fixed
+            else var.bounds
         )
         allowed = config._coefficients(index)
         candidate = (

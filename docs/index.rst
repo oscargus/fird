@@ -31,6 +31,13 @@ Supported features
 ^^^^^^^^^^^^^^^^^^
 
 - Linear-phase FIR filters with symmetric or antisymmetric coefficients.
+- Continuous or fixed-point real or complex FIR taps with sampled full complex-response
+  least-squares or minimax objectives, arbitrary phase targets, and sampled
+  complex-error bounds. Complex designs may have independent taps or ordinary
+  even/odd or conjugate tap symmetry; see :doc:`api/designer`.
+- Analytic least-squares chromatic-dispersion compensation, with additional
+  response constraints; see :class:`~fird.objective.ChromaticDispersionObjective`
+  and :ref:`sphx_glr_examples_chromaticdispersion.py`.
 - Weighted minimax objectives and response bounds specified by samples,
   functions, or piecewise linear specifications.
 - Least-squares FIR design with analytically integrated :math:`W\left(f\right)E\left(f\right)^2`
@@ -68,6 +75,9 @@ Supported features
 - Farrow specifications with complex desired responses and weights varying
   over a frequency-delay grid. Peak-error bounds use convex quadratic
   constraints or a conservative linear polygon approximation.
+- Continuous or fixed-point complex Farrow taps for sampled response-error specifications,
+  including mixed precision across branches.
+  FIR and Farrow complex-response grids may include negative frequencies.
 - Farrow objectives for peak complex error, sampled weighted least squares,
   analytically integrated stopband energy, :math:`\ell_1` coefficient norm, and nonzero
   tap count.
@@ -83,6 +93,10 @@ Supported features
   sharing, coefficient-decimated views, and joint coefficient bounds.
 - Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
   and access to solver settings.
+- Separate real and imaginary coefficient endpoints for complex FIR and Farrow
+  designs, including fixed-point grids and symmetry; see :doc:`api/bound`.
+- Native complex component bounds and SPT digit objectives and budgets for
+  both components; see :ref:`complex-spt` and :ref:`sphx_glr_examples_complexspt.py`.
 
 Response bounds based on samples must be checked between design points when
 continuous-frequency or continuous-delay guarantees are required. FIR sparsity
@@ -95,10 +109,11 @@ the supported sampled FIR specifications.
 Not yet supported
 ^^^^^^^^^^^^^^^^^
 
-- Complex-valued coefficient vectors. Farrow desired frequency responses may
-  be complex, but the optimized coefficients are real.
-- General-phase FIR design with independently optimized real taps, including
-  arbitrary phase or group-delay specifications.
+- Complex coefficient norms and
+  hardware-cost models. Complex taps
+  currently support response-error specifications only.
+- Direct group-delay constraints. Arbitrary phase may be specified through
+  sampled complex-response targets.
 - Semidefinite programming (SDP) formulations for enforcing FIR response bounds
   over continuous frequency bands without gridding, using positive
   trigonometric polynomials or equivalent linear matrix inequalities for

@@ -1,6 +1,31 @@
 Constraint
 ==========
 
+Complex-response error bounds
+-----------------------------
+
+:class:`~fird.constraint.ResponseErrorConstraint` imposes sampled circular bounds
+
+.. math::
+
+   W_i\left|H(f_i)/g-D_i\right|\leq\delta_i.
+
+Targets, weights, and bounds broadcast to the frequency grid. A zero target
+gives a magnitude limit. For example, ``ResponseErrorConstraint(frequencies, 0, 1.1)``
+limits magnitude to :math:`1.1` at those points. ``method="linear"`` uses a
+conservative inscribed polygon; the default quadratic formulation is exact at
+the grid points. Neither method guarantees bounds between points.
+
+See :ref:`Liang et al. <ref-complex2006>`, equations (11)-(12), for the equivalent
+second-order cone formulation of circular complex-error bounds. fird's default
+method expresses these bounds as real quadratic inequalities.
+
+:class:`~fird.constraint.ResponseLeastSquaresConstraint` bounds the sampled
+weighted squared-error sum. :class:`~fird.constraint.ChromaticDispersionConstraint`
+bounds the analytic chromatic-dispersion error integral, including any
+coefficient-energy regularization. Objective/constraint conversion preserves
+the target, weights, method, and applicable integration parameters.
+
 :class:`~fird.constraint.FlatnessConstraint` imposes exact zero derivatives
 of the signed zero-phase amplitude at a frequency normalized to Nyquist.
 For example, ``FlatnessConstraint(0, order=4)`` sets derivatives one through
@@ -107,6 +132,11 @@ nonzero canonical signed digits. Supply a total budget, per-coefficient limits
 (a scalar or sequence in center-out order), or both. Fixed-point precision and
 finite bounds are required. See :doc:`objective` for the shared digit model
 and :ref:`sphx_glr_examples_minimumsptdesign.py` for an example.
+
+For complex taps, ``component="both"`` sums the total real and imaginary digit
+counts. Per-coefficient limits apply independently to each selected component;
+use ``component="real"`` and ``component="imag"`` in separate constraints for
+different budgets. See :ref:`complex-spt` for equations and counting conventions.
 
 .. inheritance-diagram:: fird.constraint
    :parts: 1

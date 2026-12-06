@@ -80,7 +80,7 @@ fig.show()
 
 # %%
 # Quadratically minimized raised cosine error
-# -----------------------------------------
+# -------------------------------------------
 # :class:`~fird.objective.RaisedCosineQuadraticObjective` minimizes the
 # integrated squared amplitude error over the full Nyquist interval [0, 1].
 # The target is integrated analytically, without a frequency grid. Use the

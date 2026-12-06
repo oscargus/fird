@@ -1,6 +1,161 @@
 Objective
 =========
 
+For numerical conditioning, use ``designer.solve(objective_scale=...)`` to
+scale the complete objective temporarily, including weighted sums and minimax
+combinations. This preserves specification weights and reported objective units.
+The solve-time ``constraint_scale`` similarly scales active constraint equations.
+See :ref:`solver-scaling`.
+
+Full complex-response objectives
+--------------------------------
+
+See :ref:`Liang et al. <ref-complex2006>`, equations (4)-(5), for constrained
+complex least-squares and minimax criteria. Their Section III gives real-variable
+SOCP formulations; the quadratic methods below express the errors directly as
+real sums of squares.
+
+:class:`~fird.objective.ResponseLeastSquaresObjective` minimizes the sampled sum
+
+.. math::
+
+   J_{\mathrm{LS}}=\sum_i W_i\left|\frac{H(f_i)}{g}-D_i\right|^2.
+
+Targets may be complex arrays or callables receiving the frequency grid.
+Weights are positive, enter once, and may include quadrature weights when an
+approximate integral is desired. Both real and complex coefficients are supported.
+
+:class:`~fird.objective.ResponseMinimaxObjective` minimizes peak weighted complex
+error. Its quadratic method minimizes a nonnegative squared-error epigraph:
+
+.. math::
+
+   \min t,\qquad
+   W_i^2\left[\left(\operatorname{Re}E_i\right)^2+
+   \left(\operatorname{Im}E_i\right)^2\right]\leq t,
+   \qquad E_i=\frac{H(f_i)}{g}-D_i.
+
+A standalone designer reports :math:`\sqrt{t}` in amplitude units. Within
+weighted sums or :class:`~fird.objective.MinimaxObjective`, the quadratic
+expression contributes :math:`t`, in squared-error units. With ``method="linear"``,
+an inscribed polygon gives a conservative approximation in amplitude units
+throughout; ``projection_count`` controls its angular resolution.
+See :ref:`finite-angle complex approximation <ref-complex1987>`.
+All sampled specifications require independent checks between design points.
+
+Chromatic-dispersion compensation
+---------------------------------
+
+:class:`~fird.objective.ChromaticDispersionObjective` implements the
+:ref:`analytic least-squares formulation of Eghbali et al. <ref-chromatic-dispersion2014>`.
+For Nyquist-normalized frequency :math:`f`, target delay :math:`\tau`, and signed
+dispersion parameter :math:`K`, the desired compensator is
+
+.. math::
+
+   D(f)=\exp\left[jK(\pi f)^2-j\tau\pi f\right],\qquad
+   K=\frac{D_{\mathrm{fiber}}\lambda^2z}{4\pi cT^2}.
+
+Here :math:`D_{\mathrm{fiber}}` is the fiber dispersion in SI units,
+:math:`\lambda` is wavelength, :math:`z` is distance, :math:`c` is the speed of
+light, and :math:`T` is the sampling period. The dispersion parameter may have
+either sign. The default target delay is half the physical FIR order.
+
+The objective retains the constant target energy and uses the paper's normalization:
+
+.. math::
+
+   J=\frac12\int_l^u\left|\frac{H(f)}{g}-D(f)\right|^2\,\mathrm{d}f
+     +\epsilon\sum_n\left|\frac{h_n}{g}\right|^2.
+
+``bounds`` supplies the integration endpoints; ``regularization`` supplies
+:math:`\epsilon\geq0`, which defaults to zero. Gram and cross terms are
+integrated in closed form using complex error functions. SciPy supplies the
+special functions; numerical quadrature and frequency sampling are not used
+to build this objective. The resulting quadratic expression can be combined
+with sampled response constraints. Cascades and adaptive gain are unsupported.
+Internally a Gram factorization and linear auxiliary variables expose a
+diagonal sum of squares, preserving convexity recognition in quadratic solvers.
+
+With a symmetric integration band and the default centered delay, the centered
+target :math:`e^{jK(\pi f)^2}` is even: both its real part
+:math:`\cos(K(\pi f)^2)` and imaginary part :math:`\sin(K(\pi f)^2)` are even.
+The continuous optimum can therefore use ordinary complex tap symmetry when
+the remaining constraints preserve reversal. Set ``symmetry="even"`` explicitly;
+see :ref:`fir-complex-symmetry` for the conditions and fixed-point caveat.
+
+For :math:`c=h/g`, angular frequency :math:`\omega=\pi f`, and physical tap
+positions :math:`p_n`, the quadratic criterion is
+
+.. math::
+
+   J=c^H(Q+\epsilon I)c-2\operatorname{Re}(c^Hd)+C,
+   \qquad C=\frac{\Omega_2-\Omega_1}{2\pi},
+
+.. math::
+
+   Q_{nm}=\frac{1}{2\pi}\int_{\Omega_1}^{\Omega_2}
+       e^{j(p_n-p_m)\omega}\,\mathrm{d}\omega,
+   \qquad
+   d_n=\frac{1}{2\pi}\int_{\Omega_1}^{\Omega_2}
+       e^{jK\omega^2+j(p_n-\tau)\omega}\,\mathrm{d}\omega.
+
+With :math:`\Delta=\Omega_2-\Omega_1`, :math:`\bar\Omega=(\Omega_1+\Omega_2)/2`,
+and the normalized convention :math:`\operatorname{sinc}(x)=\sin(\pi x)/(\pi x)`,
+
+.. math::
+
+   Q_{nm}=\frac{\Delta}{2\pi}
+       e^{j(p_n-p_m)\bar\Omega}
+       \operatorname{sinc}\left(\frac{(p_n-p_m)\Delta}{2\pi}\right).
+
+For nonzero :math:`K`, complete the square with
+:math:`s=\sqrt{-jK}` and :math:`r_n=p_n-\tau` to obtain
+
+.. math::
+
+   d_n=\frac{e^{-jr_n^2/(4K)}}{4\sqrt{\pi}\,s}
+       \left[
+       \operatorname{erf}\left(s\Omega_2-\frac{jr_n}{2s}\right)
+       -\operatorname{erf}\left(s\Omega_1-\frac{jr_n}{2s}\right)
+       \right].
+
+The implementation evaluates an equivalent scaled complementary-error-function
+form to avoid cancellation. At zero dispersion, it uses the exact limit
+
+.. math::
+
+   d_n=\frac{\Delta}{2\pi}e^{jr_n\bar\Omega}
+       \operatorname{sinc}\left(\frac{r_n\Delta}{2\pi}\right).
+
+For even or odd tap symmetry, let :math:`T` expand the independent normalized
+complex taps :math:`x` to the full vector, :math:`c=Tx`. Substitution into the
+paper's quadratic criterion, equations (6) and (10), gives the reduced form
+
+.. math::
+
+   Q_s=T^T(Q+\epsilon I)T,\qquad d_s=T^Td,\qquad
+   J=x^HQ_sx-2\operatorname{Re}(x^Hd_s)+C.
+
+The centered basis consists entirely of cosines for even tap symmetry or
+:math:`-j` times sines for odd tap symmetry, so :math:`Q_s` is real, including
+on asymmetric integration bands. Writing :math:`x=a+jb` separates the criterion:
+
+.. math::
+
+   J=a^TQ_sa+b^TQ_sb
+     -2a^T\operatorname{Re}d_s-2b^T\operatorname{Im}d_s+C.
+
+The implementation factors this smaller real matrix before constructing the
+solver expressions. It removes the mixed real/imaginary quadratic terms and
+approximately halves the factor variables and linking equalities. The full-tap
+regularization is preserved, including the multiplicity of mirrored pairs.
+
+See :ref:`sphx_glr_examples_chromaticdispersion.py` for compensation on
+:math:`[-0.8,0.8]` with magnitude limited to :math:`1.1` at design points outside
+that band. Convert the objective to an analytic error bound with
+``objective.to_constraint(bound)``; the bound includes regularization when enabled.
+
 .. _Objectives:
 
 Hard specifications such as :class:`~fird.constraint.FlatnessConstraint`
@@ -280,6 +435,49 @@ a jointly infeasible total budget is reported by the solver.
 
 See :ref:`sphx_glr_examples_minimumsptdesign.py` for intermediate statistics
 plots followed by a minimum-SPT lowpass design.
+
+.. _complex-spt:
+
+Complex SPT digit counts
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+The same SPT objective and constraint classes support fixed-point complex taps.
+``component="both"`` (the default) sums digits in both real components;
+``component="real"`` or ``"imag"`` selects only that component. For complex taps,
+
+.. math::
+
+   h_n=2^{-F}\sum_b2^b\left(d^{(R)}_{n,b}+j d^{(I)}_{n,b}\right),
+   \qquad d^{(R)}_{n,b},d^{(I)}_{n,b}\in\{-1,0,1\},
+
+.. math::
+
+   J_{\mathrm{SPT}}=\sum_{n,b}
+       \left(|d^{(R)}_{n,b}|+|d^{(I)}_{n,b}|\right).
+
+Nonadjacency is imposed separately on each component. This extends the
+:ref:`existing SPT formulation <ref-spt2001>` to the component representation;
+it is a digit count, not a complex multiplier, adder, or sharing cost model.
+FIR symmetry pairs count once, including conjugate pairs. Zero center components
+contribute no digits. Farrow counts local taps, including symmetry copies,
+and supports different branch precisions and selected fixed-point branches.
+
+``max_terms`` limits the sum over selected components. In contrast,
+``per_coefficient_terms`` applies independently to each selected component:
+with ``component="both"``, a limit of two allows up to two real digits and two
+imaginary digits in each tap. An FIR sequence has one entry per independent tap,
+reused for both selected components. Farrow sequences retain their existing
+branch/local-tap shape and are likewise reused. Use separate constraints with
+different ``component`` selectors to specify different limits on each part.
+Conversions between objectives and constraints preserve the selector.
+
+Every selected unfixed component needs finite native bounds and fixed-point
+precision. Use :class:`~fird.bound.ComplexBound` or
+:class:`~fird.bound.FarrowComplexBound`, either manually or from a bound solver's
+``to_bound()``; see :doc:`bound`. Bounds are applied before digit models are built,
+and tighter intervals reduce digit widths. Retain the original response
+constraints alongside exported intervals. See
+:ref:`sphx_glr_examples_complexspt.py` for an end-to-end example.
 
 Sharing methods
 ---------------

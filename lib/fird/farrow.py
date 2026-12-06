@@ -19,16 +19,24 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
+from fird._response import (
+    _complex_errors,
+    _diagonal_quadratic,
+    _response_method,
+    _sampled_error_bounds,
+)
+from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
     _model_progress,
     _solver_logging,
     _solver_name,
 )
-from fird._spt import SPTEntry, _spt_limits, _spt_terms, _term_limit
+from fird._solver_scaling import _solver_scaling
+from fird._spt import SPTEntry, _spt_component, _spt_limits, _spt_terms, _term_limit
 
 if TYPE_CHECKING:
-    from fird.bound import FarrowBound
+    from fird.bound import FarrowBound, FarrowComplexBound
 
 
 def _integer(value: int, name: str, minimum: int = 0) -> int:
@@ -47,6 +55,8 @@ def _vector(values: npt.ArrayLike, name: str) -> npt.NDArray[np.float64]:
 class FarrowConstraint(ABC):
     """Base for constraints on a Farrow design, separate from FIR constraints."""
 
+    _supports_complex_coefficients = False
+
     @abstractmethod
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -61,6 +71,8 @@ class FarrowConstraint(ABC):
 
 class FarrowObjective(ABC):
     """Base for Farrow objectives."""
+
+    _supports_complex_coefficients = False
 
     @abstractmethod
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -82,10 +94,12 @@ class FarrowObjective(ABC):
         designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
-        return float(pyo.value(designer.problem.objective))
+        return float(_solution_value(designer.problem.objective))
 
 
 class _ResponseSpecification:
+    _supports_complex_coefficients = True
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -94,8 +108,8 @@ class _ResponseSpecification:
         weights: npt.ArrayLike = 1,
     ) -> None:
         self.frequencies = _vector(frequencies, "frequencies")
-        if np.any((self.frequencies < 0) | (self.frequencies > 1)):
-            raise ValueError("frequencies must be between 0 and 1 (Nyquist)")
+        if np.any(np.abs(self.frequencies) > 1):
+            raise ValueError("frequencies must be between -1 and 1 (Nyquist)")
         self.delays = _vector(delays, "delays")
         self.desired_values = desired_values
         self.weights = self._values(weights, "weights", dtype=float)
@@ -129,30 +143,12 @@ class _ResponseSpecification:
         elif callable(desired):
             desired = self._values(desired(f, mu), "desired_values", dtype=complex)
         basis = designer._basis(self.frequencies, self.delays)
-        coefficients = list(designer._normalized_coefficients())
-        errors = []
-        for row, target, weight in zip(
-            basis.reshape(-1, len(coefficients)),
-            np.asarray(desired).ravel(),
-            self.weights.ravel(),
-            strict=True,
-        ):
-            real = pyo.quicksum(
-                float(b.real) * c for b, c in zip(row, coefficients, strict=True)
-            )
-            imag = pyo.quicksum(
-                float(b.imag) * c for b, c in zip(row, coefficients, strict=True)
-            )
-            errors.append(
-                (real - float(target.real), imag - float(target.imag), weight)
-            )
-        return errors
+        components = list(designer._normalized_coefficient_components())
+        return _complex_errors(basis, components, np.asarray(desired), self.weights)
 
 
 def _method(method: str, projection_count: int) -> None:
-    if method not in ("quadratic", "linear"):
-        raise ValueError("method must be 'quadratic' or 'linear'")
-    _integer(projection_count, "projection_count", 4)
+    _response_method(method, projection_count)
 
 
 def _error_bounds(
@@ -164,20 +160,14 @@ def _error_bounds(
     *,
     squared_bound: bool = False,
 ) -> None:
-    for (real, imag, weight), bound in zip(errors, bounds, strict=True):
-        if method == "quadratic":
-            rhs = bound if squared_bound else bound**2
-            designer.problem.constraints.add(
-                (weight * real) ** 2 + (weight * imag) ** 2 <= rhs
-            )
-        else:
-            # Inscribed regular polygon: satisfying it guarantees |W*E| <= bound.
-            radius = np.cos(np.pi / projection_count)
-            for theta in 2 * np.pi * np.arange(projection_count) / projection_count:
-                designer.problem.constraints.add(
-                    weight * (float(np.cos(theta)) * real + float(np.sin(theta)) * imag)
-                    <= float(radius) * bound
-                )
+    _sampled_error_bounds(
+        designer.problem,
+        errors,
+        bounds,
+        method,
+        projection_count,
+        squared_bound=squared_bound,
+    )
 
 
 class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
@@ -563,6 +553,8 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
     constraints select SCIP automatically, including for continuous designs.
     """
 
+    _supports_complex_coefficients = True
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -579,9 +571,10 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
         )
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        designer.problem.constraints.add(
-            pyo.inequality(None, self._objective.expression(designer), self.bound)
-        )
+        expression = self._objective.expression(designer)
+        if designer.coefficient_domain == "complex":
+            expression = _diagonal_quadratic(designer.problem, expression)
+        designer.problem.constraints.add(pyo.inequality(None, expression, self.bound))
 
     def to_objective(self) -> FarrowLeastSquaresObjective:
         """Return an independent objective preserving the grid, targets, and weights."""
@@ -1024,19 +1017,29 @@ class FarrowDesigner:
         Peak error, sampled least squares, integrated energy, or complexity.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
-    bounds : ~fird.bound.:class:`~fird.bound.FarrowBound`, optional
+    bounds : FarrowBound or FarrowComplexBound, optional
         Native bounds on actual coefficient values, including gain.
+        Complex designs require :class:`~fird.bound.FarrowComplexBound` with
+        separate component intervals.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).
         To center lengths [9, 7, 5] on sample 4, use offsets [0, 1, 2].
     fractional_bits : int or sequence of int or None, optional
-        Fractional bits per branch. None uses real coefficients. An integer
-        applies to all branches; a sequence allows mixed real/integer branches.
-    symmetry : {None, "alternating"} or sequence, optional
+        Fractional bits per branch. None uses continuous coefficients. An integer
+        applies to all branches; a sequence allows mixed continuous/integer branches.
+        For complex taps, each branch's precision applies to both components.
+    coefficient_domain : {"real", "complex"}, default: "real"
+        Complex taps use real and imaginary component variables, or integer
+        grid indices when that branch has a fractional-bit count.
+        Supports sampled response specifications and SPT digit models.
+    symmetry : {None, "alternating", "conjugate"} or sequence, optional
         Default imposes no symmetry. "alternating" means even symmetry for even
         powers and odd symmetry for odd powers. A sequence contains None,
-        "even", or "odd" for each branch. Symmetry is local to each branch;
+        "even", "odd", or "conjugate" for each branch. Conjugate symmetry
+        makes real components even and imaginary components odd; the string
+        "conjugate" applies it to every branch. Symmetry is local to each branch;
         use offsets to align centers when desired.
+        See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
     base_delay : float, optional
         Fixed part of the default target delay. Defaults to half the maximum
         occupied tap index. Actual target delay is :math:`\tau_0+\mu`, where :math:`\tau_0` is ``base_delay``.
@@ -1049,6 +1052,9 @@ class FarrowDesigner:
     ``problem`` exposes the Pyomo model for additional application-specific
     constraints. Its ``coefficients[p,n]`` variables are integer grid indices
     when fractional_bits is set; use ``coefficient(p,n)`` for actual values.
+    For complex designs, ``coefficients[p,n]`` and ``coefficients_imag[p,n]``
+    are the real and imaginary component variables; use
+    ``coefficient_components(p,n)`` for their physical expressions.
     Quadratic constraints select SCIP by default, including continuous designs.
     Linear models use HiGHS; integer quadratic objectives also select SCIP.
     """
@@ -1059,9 +1065,10 @@ class FarrowDesigner:
         objective: FarrowObjective,
         constraints: FarrowConstraint | Sequence[FarrowConstraint] | None = None,
         *,
-        bounds: "FarrowBound | None" = None,
+        bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
+        coefficient_domain: str = "real",
         symmetry: str | Sequence[str | None] | None = None,
         base_delay: float | None = None,
         gain: float = 1,
@@ -1085,6 +1092,9 @@ class FarrowDesigner:
         )
         if len(self.fractional_bits) != count:
             raise ValueError("fractional_bits must have one entry per subfilter")
+        if coefficient_domain not in ("real", "complex"):
+            raise ValueError("coefficient_domain must be 'real' or 'complex'")
+        self.coefficient_domain = coefficient_domain
         self._scales = tuple(1 if n is None else 2**n for n in self.fractional_bits)
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
@@ -1100,15 +1110,20 @@ class FarrowDesigner:
         if symmetry is None:
             symmetry = [None] * count
         elif isinstance(symmetry, str):
-            if symmetry != "alternating":
-                raise ValueError("symmetry must be None, 'alternating', or a sequence")
-            symmetry = ["even" if p % 2 == 0 else "odd" for p in range(count)]
+            if symmetry == "alternating":
+                symmetry = ["even" if p % 2 == 0 else "odd" for p in range(count)]
+            elif symmetry == "conjugate":
+                symmetry = ["conjugate"] * count
+            else:
+                raise ValueError(
+                    "symmetry must be None, 'alternating', 'conjugate', or a sequence"
+                )
         symmetry = tuple(symmetry)
         if len(symmetry) != count or any(
-            s not in (None, "even", "odd") for s in symmetry
+            s not in (None, "even", "odd", "conjugate") for s in symmetry
         ):
             raise ValueError(
-                "symmetry must have None, 'even', or 'odd' for each subfilter"
+                "symmetry must have None, 'even', 'odd', or 'conjugate' for each subfilter"
             )
         self.symmetry = symmetry
         if not isinstance(objective, FarrowObjective):
@@ -1124,16 +1139,31 @@ class FarrowDesigner:
                 pyo.Reals if self.fractional_bits[p] is None else pyo.Integers
             ),
         )
+        if coefficient_domain == "complex":
+            model.coefficients_imag = pyo.Var(
+                indices,
+                domain=lambda _, p, n: (
+                    pyo.Reals if self.fractional_bits[p] is None else pyo.Integers
+                ),
+            )
         model.constraints = pyo.ConstraintList()
         for p, kind in enumerate(symmetry):
             if kind is not None:
-                sign = 1 if kind == "even" else -1
+                sign = -1 if kind == "odd" else 1
+                imag_sign = -1 if kind in ("odd", "conjugate") else 1
                 for n in range((self.lengths[p] + 1) // 2):
                     mirror = self.lengths[p] - 1 - n
                     if n != mirror or sign == -1:
                         model.constraints.add(
                             model.coefficients[p, n]
                             == sign * model.coefficients[p, mirror]
+                        )
+                    if coefficient_domain == "complex" and (
+                        n != mirror or imag_sign == -1
+                    ):
+                        model.constraints.add(
+                            model.coefficients_imag[p, n]
+                            == imag_sign * model.coefficients_imag[p, mirror]
                         )
         constraints = (
             []
@@ -1144,9 +1174,28 @@ class FarrowDesigner:
         )
         if any(not isinstance(c, FarrowConstraint) for c in constraints):
             raise TypeError("constraints must contain FarrowConstraint instances")
+        if coefficient_domain == "complex" and not all(
+            s._supports_complex_coefficients for s in [objective, *constraints]
+        ):
+            raise ValueError(
+                "complex design requires sampled response objectives and constraints, or SPT specifications"
+            )
         # Establish native bounds before constraints or objectives need indicators.
         if bounds is not None:
-            bounds.apply_to(model.coefficients, self.fractional_bits)
+            from fird.bound import FarrowComplexBound  # noqa: PLC0415 -- bound imports FarrowDesigner
+
+            if coefficient_domain == "complex":
+                if not isinstance(bounds, FarrowComplexBound):
+                    raise ValueError(
+                        "complex design requires FarrowComplexBound component bounds"
+                    )
+                bounds.apply_to(
+                    model.coefficients, model.coefficients_imag, self.fractional_bits
+                )
+            else:
+                if isinstance(bounds, FarrowComplexBound):
+                    raise ValueError("FarrowComplexBound requires complex coefficients")
+                bounds.apply_to(model.coefficients, self.fractional_bits)
         for constraint in constraints:
             constraint.add_to_problem(self)
         objective.add_to_problem(self)
@@ -1167,7 +1216,33 @@ class FarrowDesigner:
         tap : int
             Zero-based local tap index, excluding tap offsets.
         """
+        if self.coefficient_domain == "complex":
+            raise ValueError("use coefficient_components() for complex coefficients")
         return self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
+
+    def coefficient_components(self, subfilter: int, tap: int) -> tuple:
+        """
+        Return real and imaginary Pyomo expressions in physical coefficient units.
+
+        Parameters
+        ----------
+        subfilter : int
+            Zero-based polynomial branch index.
+        tap : int
+            Zero-based local tap index, excluding tap offsets.
+        """
+        real = self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
+        imag = (
+            self.problem.coefficients_imag[subfilter, tap] / self._scales[subfilter]
+            if self.coefficient_domain == "complex"
+            else 0
+        )
+        return real, imag
+
+    def _normalized_coefficient_components(self) -> Iterator[tuple]:
+        for p, n in self.problem.coefficients:
+            real, imag = self.coefficient_components(p, n)
+            yield real / self.gain, imag / self.gain
 
     def _normalized_coefficients(self) -> Iterator[NumericValue]:
         for p, n in self.problem.coefficients:
@@ -1188,6 +1263,8 @@ class FarrowDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        objective_scale: float = 1,
+        constraint_scale: float = 1,
         log: LogDestination = False,
         verbose: bool = False,
     ) -> SolverResults:
@@ -1202,6 +1279,16 @@ class FarrowDesigner:
         ----------
         solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
+        objective_scale : float, default: 1
+            Finite positive multiplier on the complete objective during this solve.
+            Reported objective values retain their original units. Raw solver
+            results, including objective bounds, use the scaled objective units.
+        constraint_scale : float, default: 1
+            Finite positive multiplier on every active constraint body and its
+            endpoints during this solve. Includes auxiliary and user constraints;
+            variable bounds and domains are unchanged. Both scales are temporary
+            and the original expressions are restored even if the solver fails.
+            See :ref:`solver-scaling` for numerical tolerance considerations.
         log : bool, text stream, or logging.Logger, default: False
             Suppress solver progress with False, stream to stdout with True,
             or send output to a writable text stream or logger (INFO level).
@@ -1211,29 +1298,28 @@ class FarrowDesigner:
             Include local DEBUG details such as individual variable fixings.
             Requires an enabled log destination; logger filters still apply.
         """
+        quadratic_constraints = any(
+            c.body.polynomial_degree() not in (0, 1)
+            for c in self.problem.component_data_objects(pyo.Constraint, active=True)
+        )
+        integers = any(
+            v.is_integer() and not v.fixed
+            for v in self.problem.component_data_objects(pyo.Var, active=True)
+        )
+        is_miqp = integers and self.problem.objective.expr.polynomial_degree() == 2
+        if self.coefficient_domain == "complex" and (quadratic_constraints or is_miqp):
+            self.problem.objective.set_value(
+                _diagonal_quadratic(self.problem, self.problem.objective.expr)
+            )
         if solver is None:
-            quadratic_constraints = any(
-                c.body.polynomial_degree() not in (0, 1)
-                for c in self.problem.component_data_objects(
-                    pyo.Constraint, active=True
-                )
-            )
-            integers = any(
-                v.is_integer() and not v.fixed
-                for v in self.problem.component_data_objects(pyo.Var, active=True)
-            )
-            solver = (
-                "scip_direct"
-                if quadratic_constraints
-                or (integers and self.problem.objective.expr.polynomial_degree() == 2)
-                else "highs"
-            )
+            solver = "scip_direct" if quadratic_constraints or is_miqp else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
-            result = solver.solve(self.problem, tee=progress.enabled)
+            with _solver_scaling(self.problem, objective_scale, constraint_scale):
+                result = solver.solve(self.problem, tee=progress.enabled)
             progress.info(
                 "Farrow solve finished: %s", result.solver.termination_condition
             )
@@ -1259,9 +1345,14 @@ class FarrowDesigner:
         """
         result = []
         for p, length in enumerate(self.lengths):
+            components = [self.coefficient_components(p, n) for n in range(length)]
             values = np.array(
-                [pyo.value(self.coefficient(p, n)) for n in range(length)], dtype=float
+                [_solution_value(real) for real, _ in components], dtype=float
             )
+            if self.coefficient_domain == "complex":
+                values = values + 1j * np.array(
+                    [_solution_value(imag) for _, imag in components]
+                )
             if padded:
                 offset = self.tap_offsets[p]
                 values = np.pad(
@@ -1296,26 +1387,44 @@ class FarrowDesigner:
         Parameters
         ----------
         frequencies : 1D array
-            Nonempty finite frequencies normalized to Nyquist, in [0, 1].
+            Nonempty finite frequencies normalized to Nyquist, in [-1, 1].
         delays : 1D array
             Nonempty finite variable delays in samples, excluding base_delay.
         """
         frequencies = _vector(frequencies, "frequencies")
         delays = _vector(delays, "delays")
-        if np.any((frequencies < 0) | (frequencies > 1)):
-            raise ValueError("frequencies must be between 0 and 1")
+        if np.any(np.abs(frequencies) > 1):
+            raise ValueError("frequencies must be between -1 and 1")
+        components = list(self._normalized_coefficient_components())
         values = np.array(
-            [pyo.value(c) for c in self._normalized_coefficients()], dtype=float
+            [_solution_value(real) for real, _ in components], dtype=float
         )
+        if self.coefficient_domain == "complex":
+            values = values + 1j * np.array(
+                [_solution_value(imag) for _, imag in components]
+            )
         return self._basis(frequencies, delays) @ values
 
 
 def _farrow_spt_entries(
-    designer: FarrowDesigner, subfilters: Sequence[int] | None
+    designer: FarrowDesigner, subfilters: Sequence[int] | None, component: str = "both"
 ) -> list[SPTEntry]:
+    complex_taps = designer.coefficient_domain == "complex"
+    if component == "imag" and not complex_taps:
+        raise ValueError("imaginary SPT terms require complex coefficients")
+    selected = _branches(designer, subfilters)
+    components = [("real", designer.problem.coefficients)]
+    if complex_taps:
+        components.append(("imag", designer.problem.coefficients_imag))
     return [
-        ((p, n), designer.problem.coefficients[p, n], designer.fractional_bits[p])
-        for p in _branches(designer, subfilters)
+        (
+            (p, n, part) if complex_taps else (p, n),
+            variables[p, n],
+            designer.fractional_bits[p],
+        )
+        for part, variables in components
+        if component in ("both", part)
+        for p in selected
         for n in range(designer.lengths[p])
     ]
 
@@ -1489,19 +1598,31 @@ class FarrowSPTTermObjective(FarrowObjective):
     ----------
     subfilters : sequence of int, optional
         Selected branches, defaulting to all branches in polynomial order.
+    component : {"both", "real", "imag"}, default: "both"
+        Select component digit counts. Both sums real and imaginary counts
+        for complex taps and selects the real component for real taps.
+        This is not a complex multiplier hardware-cost model.
     """
 
-    def __init__(self, *, subfilters: Sequence[int] | None = None) -> None:
+    _supports_complex_coefficients = True
+
+    def __init__(
+        self, *, subfilters: Sequence[int] | None = None, component: str = "both"
+    ) -> None:
         self.subfilters = None if subfilters is None else tuple(subfilters)
+        self.component = _spt_component(component)
 
     def add_to_problem(self, designer: FarrowDesigner) -> None:
         terms = _spt_terms(
-            designer.problem, _farrow_spt_entries(designer, self.subfilters)
+            designer.problem,
+            _farrow_spt_entries(designer, self.subfilters, self.component),
         )
         designer.problem.objective = pyo.Objective(expr=pyo.quicksum(terms))
 
     def to_constraint(self, bound: int) -> "FarrowSPTTermConstraint":
-        return FarrowSPTTermConstraint(bound, subfilters=self.subfilters)
+        return FarrowSPTTermConstraint(
+            bound, subfilters=self.subfilters, component=self.component
+        )
 
 
 class FarrowSPTTermConstraint(FarrowConstraint):
@@ -1515,8 +1636,12 @@ class FarrowSPTTermConstraint(FarrowConstraint):
     per_coefficient_terms : int or sequence, optional
         One limit for all selected taps, or one scalar/local-tap array per
         selected branch in selection order. At least one limit is required.
+        For complex taps each selected component has this limit independently.
     subfilters : sequence of int, optional
         Selected branches. Defaults to all branches in polynomial order.
+    component : {"both", "real", "imag"}, default: "both"
+        Select components included in the total budget. Both sums real and
+        imaginary digits. Separate constraints can use different component limits.
 
     Notes
     -----
@@ -1525,13 +1650,17 @@ class FarrowSPTTermConstraint(FarrowConstraint):
     bounds and the applicable term budgets before solving.
     """
 
+    _supports_complex_coefficients = True
+
     def __init__(
         self,
         max_terms: int | None = None,
         *,
         per_coefficient_terms: int | Sequence[int | Sequence[int]] | None = None,
         subfilters: Sequence[int] | None = None,
+        component: str = "both",
     ) -> None:
+        self.component = _spt_component(component)
         if max_terms is None and per_coefficient_terms is None:
             raise ValueError("supply max_terms or per_coefficient_terms")
         self.max_terms = None if max_terms is None else _term_limit(max_terms)
@@ -1549,7 +1678,7 @@ class FarrowSPTTermConstraint(FarrowConstraint):
         self.subfilters = None if subfilters is None else tuple(subfilters)
 
     def add_to_problem(self, designer: FarrowDesigner) -> None:
-        entries = _farrow_spt_entries(designer, self.subfilters)
+        entries = _farrow_spt_entries(designer, self.subfilters, self.component)
         limits = self.per_coefficient_terms
         if isinstance(limits, int):
             limits = [limits] * len(entries)
@@ -1567,8 +1696,11 @@ class FarrowSPTTermConstraint(FarrowConstraint):
                 raise ValueError(
                     "per_coefficient_terms must match branch lengths"
                 ) from exc
+            limits *= len(entries) // sum(designer.lengths[p] for p in selected)
         _spt_limits(designer.problem, entries, self.max_terms, limits)
 
     def to_objective(self) -> FarrowSPTTermObjective:
         """Return the SPT objective with the same branch selection."""
-        return FarrowSPTTermObjective(subfilters=self.subfilters)
+        return FarrowSPTTermObjective(
+            subfilters=self.subfilters, component=self.component
+        )

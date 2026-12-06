@@ -32,6 +32,22 @@ def test_constructor_arguments_match_designers() -> None:
         assert dict(inspect.signature(bound_solver).parameters) == expected
 
 
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
+def test_explicit_fir_symmetry_preserved_in_export(symmetry: str) -> None:
+    solver = BoundSolver(2, bounds=Bound(lower=-1, upper=1), symmetry=symmetry)
+    solver.solve()
+    assert solver.to_bound().even_symmetry == (symmetry == "even")
+
+
+def test_complex_native_bound_exports_require_completed_solve() -> None:
+    for solver in (
+        BoundSolver(2, coefficient_domain="complex"),
+        FarrowBoundSolver([3], coefficient_domain="complex"),
+    ):
+        with pytest.raises(RuntimeError, match="solve"):
+            solver.to_bound()
+
+
 @pytest.mark.parametrize("fractional_bits", [None, 2])
 def test_fir_physical_units_and_export(fractional_bits: int | None) -> None:
     bound_solver = BoundSolver(

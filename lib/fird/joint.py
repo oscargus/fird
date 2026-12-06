@@ -13,12 +13,14 @@ import pyomo.environ as pyo
 from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
     _model_progress,
     _solver_logging,
     _solver_name,
 )
+from fird._solver_scaling import _solver_scaling
 from fird._solver_start import _initialize_epigraphs, _start_solver
 from fird.bound import Bound, _CoefficientBoundSolver
 from fird.constraint import (
@@ -760,7 +762,7 @@ class JointFIRDesigner:
                 if (
                     (var.lb is not None and var.lb > 0)
                     or (var.ub is not None and var.ub < 0)
-                    or (var.fixed and pyo.value(var) != 0)
+                    or (var.fixed and _solution_value(var) != 0)
                 ):
                     raise ValueError(
                         f"Unused coefficient {var.name} must allow zero in its bounds"
@@ -862,7 +864,9 @@ class JointFIRDesigner:
     def _realized_core(self, node: FIRExpression) -> list:
         if not isinstance(node, FIRView):
             return self._expression_taps(node, realized=True)
-        values = [pyo.value(self._tap_expression(tap)) for tap in node.coefficients]
+        values = [
+            _solution_value(self._tap_expression(tap)) for tap in node.coefficients
+        ]
         taps = [
             values[i // node.period] if i % node.period == 0 else 0
             for i in range((len(values) - 1) * node.period + 1)
@@ -928,7 +932,11 @@ class JointFIRDesigner:
         low = high = 0.0
         for bank, index, weight in tap.terms:
             var = self._problem._joint_contexts[bank]._coefficients[index]
-            lb, ub = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+            lb, ub = (
+                (_solution_value(var), _solution_value(var))
+                if var.fixed
+                else var.bounds
+            )
             a, b = (-np.inf if lb is None else lb), (np.inf if ub is None else ub)
             a, b = sorted((weight * a, weight * b))
             low += a / 2 ** (bank.fractional_bits or 0)
@@ -941,6 +949,8 @@ class JointFIRDesigner:
         *,
         initial_coefficients: Mapping[FIRCoefficients, npt.ArrayLike] | None = None,
         warm_start: bool = False,
+        objective_scale: float = 1,
+        constraint_scale: float = 1,
         log: LogDestination = False,
         verbose: bool = False,
     ) -> SolverResults:
@@ -959,6 +969,16 @@ class JointFIRDesigner:
             Reuse current coefficient values. Supplying initial_coefficients also
             requests a warm start. SCIP receives continuous and integer values;
             NL solvers receive initial values through their model file.
+        objective_scale : float, default: 1
+            Finite positive multiplier on the complete objective during this solve.
+            Reported objective values retain their original units. Raw solver
+            results, including objective bounds, use the scaled objective units.
+        constraint_scale : float, default: 1
+            Finite positive multiplier on every active constraint body and its
+            endpoints, including constraints in view and bank blocks. Variable
+            bounds and domains are unchanged. Both scales are temporary and the
+            original expressions are restored even if the solver fails.
+            See :ref:`solver-scaling` for numerical tolerance considerations.
         log : bool, text stream, or logging.Logger, default: False
             Quiet, stdout, text stream, or logger output, respectively.
         verbose : bool, default: False
@@ -1000,7 +1020,10 @@ class JointFIRDesigner:
             )
             if use_start:
                 progress.info("Warm start: coefficient and derived values initialized")
-            result = solver.solve(self.problem, tee=progress.enabled, **solve_options)
+            with _solver_scaling(self.problem, objective_scale, constraint_scale):
+                result = solver.solve(
+                    self.problem, tee=progress.enabled, **solve_options
+                )
             progress.info(
                 "Joint FIR solve finished: %s", result.solver.termination_condition
             )
@@ -1030,7 +1053,9 @@ class JointFIRDesigner:
                     or (var.ub is not None and native > var.ub + 1e-9)
                     or (
                         var.fixed
-                        and not np.isclose(native, pyo.value(var), rtol=0, atol=1e-9)
+                        and not np.isclose(
+                            native, _solution_value(var), rtol=0, atol=1e-9
+                        )
                     )
                 ):
                     raise ValueError(
@@ -1064,14 +1089,14 @@ class JointFIRDesigner:
                 local._coefficients.values(), taps[len(taps) // 2 :], strict=True
             ):
                 if var.is_variable_type() and not var.fixed:
-                    var.set_value(pyo.value(tap) * scale, skip_validation=True)
+                    var.set_value(_solution_value(tap) * scale, skip_validation=True)
         for local in self.problem._joint_contexts.values():
             if local._L1_coefficients is not None:
                 for index, var in local._L1_coefficients.items():
-                    var.set_value(abs(pyo.value(local._coefficients[index])))
+                    var.set_value(abs(_solution_value(local._coefficients[index])))
             if local._Linf_coefficients is not None:
                 for index, var in local._Linf_coefficients.items():
-                    var.set_value(int(pyo.value(local._coefficients[index]) != 0))
+                    var.set_value(int(_solution_value(local._coefficients[index]) != 0))
         self.problem.FeasibilityZero.set_value(0)
         _initialize_epigraphs(self.problem)
 
@@ -1095,11 +1120,12 @@ class JointFIRDesigner:
         if not isinstance(node, FIRView):
             _, offset, _, _ = node._layout()
             return np.asarray(
-                [0.0] * offset + [pyo.value(tap) for tap in self._realized_core(node)]
+                [0.0] * offset
+                + [_solution_value(tap) for tap in self._realized_core(node)]
             )
         return np.asarray(
             [
-                pyo.value(self._tap_expression(tap))
+                _solution_value(self._tap_expression(tap))
                 for tap in self.filters[name].coefficients
             ],
             dtype=float,
@@ -1122,7 +1148,7 @@ class JointFIRDesigner:
         local = self.problem._joint_contexts[bank]
         return np.asarray(
             [
-                pyo.value(var) / 2 ** (bank.fractional_bits or 0)
+                _solution_value(var) / 2 ** (bank.fractional_bits or 0)
                 for var in local._coefficients.values()
             ]
         )
@@ -1152,7 +1178,11 @@ class JointFIRDesigner:
         scale = 2**bank.fractional_bits
         result = []
         for var in self.problem._joint_contexts[bank]._coefficients.values():
-            low, high = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+            low, high = (
+                (_solution_value(var), _solution_value(var))
+                if var.fixed
+                else var.bounds
+            )
             if low is None or high is None:
                 raise ValueError("coefficient statistics require finite bank bounds")
             result.append(
@@ -1202,7 +1232,7 @@ class JointFIRDesigner:
     @property
     def objective_value(self) -> float:
         """Value of the complete weighted or minimax joint objective."""
-        return pyo.value(self.problem.objective)
+        return _solution_value(self.problem.objective)
 
 
 class JointFIRBoundSolver(_CoefficientBoundSolver):

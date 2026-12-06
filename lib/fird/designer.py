@@ -8,18 +8,21 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._response import _diagonal_quadratic
+from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
     _model_progress,
     _solver_logging,
     _solver_name,
 )
+from fird._solver_scaling import _solver_scaling
 from fird.constraint import Constraint
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
-from fird.objective import Objective
+from fird.objective import Objective, ResponseMinimaxObjective
 
 if TYPE_CHECKING:
-    from fird.bound import Bound
+    from fird.bound import Bound, ComplexBound
 
 
 class FIRDesigner:
@@ -35,14 +38,29 @@ class FIRDesigner:
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
-    bounds : :class:`~fird.bound.Bound`, optional
+    bounds : Bound or ComplexBound, optional
         Native bounds on independent coefficients in physical units. Finite
         endpoints also tighten sparsity links and identify mandatory nonzeros.
+        Complex designs require :class:`~fird.bound.ComplexBound`, containing
+        separate real and imaginary component intervals.
     fractional_bits : int, optional
-        Number of fractional bits for fixed-point coefficients.
+        Nonnegative number of fractional bits for fixed-point coefficients.
+        For complex coefficients, the same precision applies separately to
+        both real and imaginary components.
         If not provided, continuous (floating-point) coefficients are used.
-    even_symmetry : bool, default: True
-        If the filter to be designed is of odd or even symmetry.
+    even_symmetry : bool, optional
+        Legacy symmetry selector for real designs. Cannot be combined with
+        ``symmetry``. Omitted values retain even symmetry for real coefficients.
+    coefficient_domain : {"real", "complex"}, default: "real"
+        Complex coefficients use two real component variables per independent
+        tap, or two integer grid indices when fractional_bits is supplied.
+    symmetry : {"none", "even", "odd", "conjugate"}, optional
+        Tap symmetry, independent of coefficient domain. Defaults to even for
+        real coefficients and none for complex coefficients. Even and odd
+        symmetry apply to both components. Conjugate symmetry uses even real
+        and odd imaginary components. Unsymmetric or complex
+        designs require response-error or SPT objectives and constraints.
+        See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
     cascade_filter : 1D array, optional
         The optional filter in cascade with the designed.
     period : int, default: 1
@@ -78,14 +96,17 @@ class FIRDesigner:
         "_Linf_coefficients",
         "_bigM",
         "_cascade_filter",
+        "_coefficient_domain",
         "_coefficients",
         "_even_symmetry",
         "_fractional_bits",
         "_gain",
+        "_imag_coefficients",
         "_objective",
         "_odd_order",
         "_period",
         "_problem",
+        "_symmetry",
     )
 
     def __init__(
@@ -94,15 +115,74 @@ class FIRDesigner:
         objective: Objective,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
-        bounds: "Bound | None" = None,
+        bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        even_symmetry: bool | None = None,
+        coefficient_domain: str = "real",
+        symmetry: str | None = None,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
+        if coefficient_domain not in ("real", "complex"):
+            raise ValueError("coefficient_domain must be 'real' or 'complex'")
+        if fractional_bits is not None:
+            if (
+                isinstance(fractional_bits, bool)
+                or not isinstance(fractional_bits, Integral)
+                or fractional_bits < 0
+            ):
+                raise ValueError(
+                    "unity_gain=False requires nonnegative integer fractional_bits"
+                    if unity_gain is False
+                    else "fractional_bits must be a nonnegative integer or None"
+                )
+            fractional_bits = int(fractional_bits)
+        if isinstance(period, bool) or not isinstance(period, Integral) or period < 1:
+            raise ValueError("period must be a positive integer")
+        if symmetry not in (None, "none", "even", "odd", "conjugate"):
+            raise ValueError("symmetry must be 'none', 'even', 'odd', or 'conjugate'")
+        if even_symmetry is not None and not isinstance(even_symmetry, bool):
+            raise TypeError("even_symmetry must be a bool")
+        if symmetry is not None and even_symmetry is not None:
+            raise ValueError("specify symmetry or even_symmetry, not both")
+        if symmetry is None:
+            symmetry = (
+                ("even" if even_symmetry else "odd")
+                if even_symmetry is not None
+                else ("none" if coefficient_domain == "complex" else "even")
+            )
+        self._symmetry = symmetry
+        self._coefficient_domain = coefficient_domain
+        even_symmetry = symmetry != "odd"
+        constraints = (
+            []
+            if constraints is None
+            else [constraints]
+            if isinstance(constraints, Constraint)
+            else list(constraints)
+        )
+        if not isinstance(objective, Objective):
+            raise TypeError("objective must be an Objective")
+        if any(not isinstance(c, Constraint) for c in constraints):
+            raise TypeError("constraints must contain Constraint instances")
+        if coefficient_domain == "complex" or symmetry == "none":
+            if (
+                isinstance(filter_order, bool)
+                or not isinstance(filter_order, Integral)
+                or filter_order < 0
+            ):
+                raise ValueError("filter_order must be a nonnegative integer")
+            if not unity_gain:
+                raise ValueError(
+                    "complex or unsymmetric response design requires fixed gain"
+                )
+            if not all(s._supports_complex_response for s in [objective, *constraints]):
+                raise ValueError(
+                    "complex or unsymmetric design requires response objectives and constraints, or SPT specifications"
+                )
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
         if not isinstance(unity_gain, bool):
@@ -146,18 +226,90 @@ class FIRDesigner:
         self._bigM = bigM
 
         # Create variables
+        coefficient_count = (
+            filter_order + 1 if symmetry == "none" else filter_order // 2 + 1
+        )
         self._problem.FilterTap = pyo.Var(
-            range(filter_order // 2 + 1),
+            range(coefficient_count),
             domain=pyo.Reals if fractional_bits is None else pyo.Integers,
         )
         self._coefficients = self._problem.FilterTap
+        self._imag_coefficients = None
+        if coefficient_domain == "complex":
+            self._problem.FilterTapImag = pyo.Var(
+                range(coefficient_count),
+                domain=pyo.Reals if fractional_bits is None else pyo.Integers,
+            )
+            self._imag_coefficients = self._problem.FilterTapImag
         if not even_symmetry and not self._odd_order:
             self._coefficients[0].fix(0)
+            if self._imag_coefficients is not None:
+                self._imag_coefficients[0].fix(0)
+        if (
+            symmetry == "conjugate"
+            and not self._odd_order
+            and self._imag_coefficients is not None
+        ):
+            self._imag_coefficients[0].fix(0)
         if bounds is not None:
-            bounds.apply_to(self._coefficients, fractional_bits)
+            from fird.bound import ComplexBound  # noqa: PLC0415 -- bound imports the designer
+
+            if coefficient_domain == "complex":
+                if not isinstance(bounds, ComplexBound):
+                    raise ValueError(
+                        "complex design requires ComplexBound component bounds"
+                    )
+                bounds.apply_to(
+                    self._coefficients, self._imag_coefficients, fractional_bits
+                )
+            else:
+                if isinstance(bounds, ComplexBound):
+                    raise ValueError("ComplexBound requires complex coefficients")
+                bounds.apply_to(self._coefficients, fractional_bits)
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
         self._period = period
+        components = [
+            (c, 0 if self._imag_coefficients is None else self._imag_coefficients[i])
+            for i, c in self._coefficients.items()
+        ]
+        if symmetry != "none":
+            left = list(reversed(components if self._odd_order else components[1:]))
+            if not even_symmetry:
+                left = [(-real, -imag) for real, imag in left]
+            elif symmetry == "conjugate":
+                left = [(real, -imag) for real, imag in left]
+            components = left + components
+        scale = 1 if fractional_bits is None else 2**fractional_bits
+        self._problem._fir_symmetry = symmetry
+        self._problem._fir_response = (
+            [(real / scale, imag / scale) for real, imag in components],
+            period,
+            cascade_filter,
+            gain,
+        )
+        if symmetry in ("even", "odd"):
+            indices = np.arange(coefficient_count)
+            left = np.flip(indices if self._odd_order else indices[1:])
+            signs = np.r_[
+                np.full(len(left), 1 if even_symmetry else -1),
+                np.ones(coefficient_count),
+            ]
+            if not even_symmetry and not self._odd_order:
+                signs[filter_order // 2] = 0
+            self._problem._fir_response_reduction = (
+                [
+                    (
+                        c / scale,
+                        0
+                        if self._imag_coefficients is None
+                        else self._imag_coefficients[i] / scale,
+                    )
+                    for i, c in self._coefficients.items()
+                ],
+                np.r_[left, indices],
+                signs,
+            )
         self._L1_coefficients = None
         if need_L1:
             self._problem.FilterTapAbs = pyo.Var(
@@ -234,7 +386,7 @@ class FIRDesigner:
                 indicator = self._Linf_coefficients[i]
                 low, high = coefficient.bounds
                 if coefficient.fixed:
-                    low = high = pyo.value(coefficient)
+                    low = high = _solution_value(coefficient)
                 if (low is not None and low > 0) or (high is not None and high < 0):
                     indicator.fix(1)
                 elif low == high == 0:
@@ -250,6 +402,8 @@ class FIRDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        objective_scale: float = 1,
+        constraint_scale: float = 1,
         log: LogDestination = False,
         verbose: bool = False,
     ) -> SolverResults:
@@ -275,6 +429,17 @@ class FIRDesigner:
                 solver.options["time_limit"] = 60
                 designer.solve(solver)
 
+        objective_scale : float, default: 1
+            Finite positive multiplier on the complete objective during this solve.
+            Reported objective values retain their original units. Raw solver
+            results, including objective bounds, use the scaled objective units.
+        constraint_scale : float, default: 1
+            Finite positive multiplier on every active constraint body and its
+            endpoints during this solve. Includes auxiliary and user constraints;
+            variable bounds and domains are unchanged. Both scales are temporary
+            and the original expressions are restored even if the solver fails.
+            See :ref:`solver-scaling` for numerical tolerance considerations.
+
         log : bool, text stream, or logging.Logger, default: False
             False suppresses solver progress; True streams it to stdout.
             A writable text stream receives the output, or a logger receives
@@ -295,26 +460,38 @@ class FIRDesigner:
             variable.is_integer() and not variable.fixed
             for variable in self._problem.component_data_objects(pyo.Var, active=True)
         )
-        if solver is None:
-            nonlinear_constraints = any(
-                constraint.body.polynomial_degree() not in (0, 1)
-                for constraint in self._problem.component_data_objects(
-                    pyo.Constraint, active=True
-                )
+        nonlinear_constraints = any(
+            constraint.body.polynomial_degree() not in (0, 1)
+            for constraint in self._problem.component_data_objects(
+                pyo.Constraint, active=True
             )
+        )
+        if self._objective._supports_complex_response and (
+            is_miqp or nonlinear_constraints
+        ):
+            self._problem.objective.set_value(
+                _diagonal_quadratic(self._problem, self._problem.objective.expr)
+            )
+        if solver is None:
             solver = "scip_direct" if is_miqp or nonlinear_constraints else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self._problem, progress)
             progress.info("Solving FIR model with %s", _solver_name(solver))
-            result = solver.solve(self._problem, tee=progress.enabled)
+            with _solver_scaling(self._problem, objective_scale, constraint_scale):
+                result = solver.solve(self._problem, tee=progress.enabled)
             progress.info("FIR solve finished: %s", result.solver.termination_condition)
             return result
 
     def get_impulse_response(
         self, apytypes: bool = False
-    ) -> npt.NDArray[np.float64] | apy.APyFixedArray:
+    ) -> (
+        npt.NDArray[np.float64]
+        | npt.NDArray[np.complex128]
+        | apy.APyFixedArray
+        | apy.APyCFixedArray
+    ):
         """
         Return the impulse response of the optimized FIR filter.
 
@@ -323,18 +500,44 @@ class FIRDesigner:
         Parameters
         ----------
         apytypes : bool, default: False
-            If True, return the impulse response as an APyTypes array.
+            If True, return the impulse response as an APyTypes fixed-point
+            array, using APyCFixedArray for complex coefficients. Both
+            components share a format wide enough to prevent overflow.
         """
         if apytypes and self._fractional_bits is None:
             raise ValueError(
                 "APyTypes impulse response requires fixed-point coefficients."
             )
-        coeffs = np.asarray([pyo.value(c) for c in self._coefficients.values()])
-        left = np.flip(coeffs if self._odd_order else coeffs[1:])
-        if not self._even_symmetry:
-            left = -left
-        impulse_response = np.hstack((left, coeffs))
+        coeffs = np.asarray([_solution_value(c) for c in self._coefficients.values()])
+        if self._imag_coefficients is not None:
+            coeffs = coeffs + 1j * np.asarray(
+                [_solution_value(c) for c in self._imag_coefficients.values()]
+            )
+        if self._symmetry == "none":
+            impulse_response = coeffs
+        else:
+            left = np.flip(coeffs if self._odd_order else coeffs[1:])
+            if not self._even_symmetry:
+                left = -left
+            elif self._symmetry == "conjugate":
+                left = np.conj(left)
+            impulse_response = np.hstack((left, coeffs))
         if apytypes:
+            if self._coefficient_domain == "complex":
+                real = np.rint(impulse_response.real)
+                imag = np.rint(impulse_response.imag)
+                required_bits = max(
+                    (int(value) if value >= 0 else ~int(value)).bit_length() + 1
+                    for component in (real, imag)
+                    for value in component
+                )
+                apy_coeffs = apy.APyCFixedArray.from_complex(
+                    real + 1j * imag,
+                    bits=max(self._fractional_bits + 1, required_bits),
+                    frac_bits=0,
+                )
+                apy_coeffs >>= self._fractional_bits
+                return apy_coeffs
             int_coeffs = np.rint(impulse_response).astype(np.int64)
             # Include enough signed bits for the actual coefficients, which may
             # reach or exceed one when a coefficient gain is used.
@@ -354,10 +557,64 @@ class FIRDesigner:
         )
         return impulse_response / frac_scale
 
+    def frequency_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Return the gain-normalized complex response, including period and cascade.
+
+        Parameters
+        ----------
+        frequencies : 1D array
+            Nonempty finite frequencies normalized to Nyquist, in [-1, 1].
+        """
+        frequencies = np.asarray(frequencies, dtype=float)
+        if (
+            frequencies.ndim != 1
+            or not frequencies.size
+            or not np.all(np.isfinite(frequencies))
+            or np.any(np.abs(frequencies) > 1)
+        ):
+            raise ValueError(
+                "frequencies must be a nonempty finite 1D array in [-1, 1]"
+            )
+        response = np.polynomial.polynomial.polyval(
+            np.exp(-1j * np.pi * frequencies * self._period),
+            self.get_impulse_response(),
+        )
+        if self._cascade_filter is not None:
+            response *= np.polynomial.polynomial.polyval(
+                np.exp(-1j * np.pi * frequencies), self._cascade_filter
+            )
+        return response / self.gain
+
+    @property
+    def problem(self) -> pyo.ConcreteModel:
+        """Pyomo model, available for additional application-specific constraints."""
+        return self._problem
+
+    def coefficient_components(self, tap: int) -> tuple:
+        """
+        Return real and imaginary expressions for an actual impulse-response tap.
+
+        Parameters
+        ----------
+        tap : int
+            Zero-based tap index before zero insertion through period. Unlike
+            internal independent variables, these expressions use causal order
+            and include symmetry expansion and fixed-point scaling.
+        """
+        components = self._problem._fir_response[0]
+        if (
+            isinstance(tap, bool)
+            or not isinstance(tap, Integral)
+            or not 0 <= tap < len(components)
+        ):
+            raise IndexError("tap index out of range")
+        return components[tap]
+
     @property
     def gain(self) -> float:
         """Coefficient gain, including the optimized multiplier when enabled."""
-        return self._gain * pyo.value(getattr(self._problem, "GainScale", 1))
+        return self._gain * _solution_value(getattr(self._problem, "GainScale", 1))
 
     @property
     def objective_value(self) -> float:
@@ -366,4 +623,10 @@ class FIRDesigner:
 
         Frequency objective values use the gain-normalized response.
         """
-        return pyo.value(self._problem.objective)
+        value = _solution_value(self._problem.objective)
+        if (
+            isinstance(self._objective, ResponseMinimaxObjective)
+            and self._objective.method == "quadratic"
+        ):
+            return float(np.sqrt(max(0, value)))
+        return value

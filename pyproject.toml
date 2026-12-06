@@ -4,7 +4,7 @@ description = "Optimization-based FIR filter design"
 license = "MIT"
 dynamic = ["version"]
 authors = [{ name = "Oscar Gustafsson", email = "oscar.gustafsson@liu.se" }]
-dependencies = ["numpy", "pyomo>=6.10.1", "highspy>=1.8", "pyscipopt>=5.5", "apytypes"]
+dependencies = ["numpy", "scipy", "pyomo>=6.10.1", "highspy>=1.8", "pyscipopt>=5.5", "apytypes"]
 requires-python = ">= 3.10"
 keywords = [
     "FIR filter",
@@ -58,6 +58,10 @@ fallback_version = "0.0+UNKNOWN"
 [tool.codespell]
 # Preserve these URL components while checking the same words in prose.
 uri-ignore-words-list = "ist,repid"  # codespell:ignore ist,repid
+
+[tool.numpydoc_validation]
+# Match numpydoc_validation_checks in docs/conf.py.
+checks = ["all", "ES01", "SA01", "EX01", "RT01", "GL08", "SA04", "RT03"]
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.

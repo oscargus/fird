@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
     _model_progress,
@@ -16,6 +17,7 @@ from fird._solver_log import (
     _solver_logging,
     _solver_name,
 )
+from fird._solver_scaling import _positive_scale, _solver_scaling
 from fird.constraint import Constraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
@@ -221,8 +223,8 @@ class Bound:
         ):
             before = (*coefficient.bounds, coefficient.fixed)
             if coefficient.fixed and (
-                (np.isfinite(low) and pyo.value(coefficient) < low)
-                or (np.isfinite(high) and pyo.value(coefficient) > high)
+                (np.isfinite(low) and _solution_value(coefficient) < low)
+                or (np.isfinite(high) and _solution_value(coefficient) > high)
             ):
                 raise ValueError(f"Bounds exclude fixed coefficient {coefficient.name}")
             if np.isfinite(low):
@@ -465,7 +467,7 @@ class FarrowBound:
                 ub = upper[n] if var.ub is None else min(upper[n], var.ub)
                 if lb > ub:
                     raise ValueError("coefficient bounds have no feasible grid value")
-                if var.fixed and not lb <= pyo.value(var) <= ub:
+                if var.fixed and not lb <= _solution_value(var) <= ub:
                     raise ValueError(f"Bounds exclude fixed coefficient {var.name}")
                 var.setlb(float(lb) if np.isfinite(lb) else None)
                 var.setub(float(ub) if np.isfinite(ub) else None)
@@ -473,8 +475,88 @@ class FarrowBound:
                 _record_bound_change(var, before)
 
 
+class ComplexBound:
+    """
+    Native independent FIR component bounds in physical coefficient units.
+
+    Parameters
+    ----------
+    real, imag : Bound, optional
+        Separate real and imaginary intervals in the designer's independent
+        tap order. Omitted components remain unbounded. Both components use
+        the designer's fractional precision; endpoints round inwards.
+    """
+
+    def __init__(self, *, real: Bound | None = None, imag: Bound | None = None) -> None:
+        if any(
+            value is not None and not isinstance(value, Bound) for value in (real, imag)
+        ):
+            raise TypeError("real and imag must be Bound objects or None")
+        self.real, self.imag = real, imag
+
+    def apply_to(
+        self, real: pyo.Var, imag: pyo.Var, fractional_bits: int | None = None
+    ) -> None:
+        """
+        Apply both component bounds to the independent grid variables.
+
+        Parameters
+        ----------
+        real, imag : pyomo.environ.Var
+            Independent component variables, in the same tap order.
+        fractional_bits : int, optional
+            Shared component precision. None selects continuous variables.
+        """
+        if self.real is not None:
+            self.real.apply_to(real, fractional_bits)
+        if self.imag is not None:
+            self.imag.apply_to(imag, fractional_bits)
+
+
+class FarrowComplexBound:
+    """
+    Native real and imaginary bounds for unequal-length Farrow branches.
+
+    Parameters
+    ----------
+    real, imag : FarrowBound, optional
+        Independent component intervals, each with its own branch selection.
+        Values use physical coefficient units and branch-local tap order.
+        The designer's per-branch precision applies to both components.
+    """
+
+    def __init__(
+        self, *, real: FarrowBound | None = None, imag: FarrowBound | None = None
+    ) -> None:
+        if any(
+            value is not None and not isinstance(value, FarrowBound)
+            for value in (real, imag)
+        ):
+            raise TypeError("real and imag must be FarrowBound objects or None")
+        self.real, self.imag = real, imag
+
+    def apply_to(
+        self, real: pyo.Var, imag: pyo.Var, fractional_bits: Sequence[int | None]
+    ) -> None:
+        """
+        Apply component intervals using the corresponding branch grids.
+
+        Parameters
+        ----------
+        real, imag : pyomo.environ.Var
+            Component variables indexed by branch and local tap.
+        fractional_bits : sequence of int or None
+            Precision of each branch, shared by both components.
+        """
+        if self.real is not None:
+            self.real.apply_to(real, fractional_bits)
+        if self.imag is not None:
+            self.imag.apply_to(imag, fractional_bits)
+
+
 class _FeasibilityObjective(Objective):
     _supports_adaptive_gain = True
+    _supports_complex_response = True
 
     def __init__(self) -> None:
         pass
@@ -486,6 +568,8 @@ class _FeasibilityObjective(Objective):
 
 
 class _FarrowFeasibilityObjective(FarrowObjective):
+    _supports_complex_coefficients = True
+
     def add_to_problem(self, designer: FarrowDesigner) -> None:
         designer.problem.objective = pyo.Objective(expr=0)
 
@@ -505,6 +589,8 @@ class _CoefficientBoundSolver:
         self,
         solver: str | OptSolver | None = None,
         *,
+        objective_scale: float = 1,
+        constraint_scale: float = 1,
         log: LogDestination = False,
         verbose: bool = False,
     ) -> list[SolverResults]:
@@ -517,6 +603,16 @@ class _CoefficientBoundSolver:
             An explicit solver name or configured instance. By default use
             SCIP for quadratic constraints and HiGHS for linear constraints,
             including integer models.
+        objective_scale : float, default: 1
+            Finite positive multiplier on each endpoint objective during its solve.
+            Exported coefficient bounds retain their physical units, including
+            when derived from global solver bounds. Raw solver results use
+            scaled objective units.
+        constraint_scale : float, default: 1
+            Finite positive multiplier on every active constraint body and its
+            endpoints during each solve. Variable bounds and domains are unchanged.
+            Both scales are temporary and expressions are restored on failure.
+            See :ref:`solver-scaling` for numerical tolerance considerations.
         log : bool, text stream, or logging.Logger, default: False
             Suppress progress with False, stream to stdout with True, or send
             output to a writable text stream or logger (INFO level). Endpoint
@@ -548,6 +644,8 @@ class _CoefficientBoundSolver:
         grid indices. Bounds are subject to solver tolerances; when available,
         global solver bounds are used to enclose endpoint optima.
         """
+        objective_scale = _positive_scale(objective_scale, "objective_scale")
+        constraint_scale = _positive_scale(constraint_scale, "constraint_scale")
         self._lower = self._upper = None
         self.results = []
         if solver is None:
@@ -575,14 +673,17 @@ class _CoefficientBoundSolver:
                     self.problem.objective.set_value(var / scale)
                     self.problem.objective.sense = sense
                     try:
-                        result = solver.solve(
-                            self.problem, load_solutions=False, tee=progress.enabled
-                        )
+                        with _solver_scaling(
+                            self.problem, objective_scale, constraint_scale
+                        ):
+                            result = solver.solve(
+                                self.problem, load_solutions=False, tee=progress.enabled
+                            )
                         self.results.append(result)
                         if not pyo.check_optimal_termination(result):
                             raise RuntimeError(str(result.solver.termination_condition))
                         self.problem.solutions.load_from(result)
-                        value = float(pyo.value(var))
+                        value = float(_solution_value(var))
                         if var.is_integer():
                             value = round(value) / scale
                         else:
@@ -592,7 +693,7 @@ class _CoefficientBoundSolver:
                         name = "lower_bound" if sense == pyo.minimize else "upper_bound"
                         bound = getattr(result.problem, name, None)
                         try:
-                            bound = float(bound)
+                            bound = float(bound) / objective_scale
                         except (TypeError, ValueError):
                             bound = np.nan
                         if np.isfinite(bound):
@@ -625,6 +726,26 @@ class _CoefficientBoundSolver:
             )
         return self._lower.copy(), self._upper.copy()
 
+    def _component_bounds(self, component: str | None) -> tuple[np.ndarray, np.ndarray]:
+        if component is None:
+            if self.coefficient_domain == "complex":
+                raise ValueError(
+                    "Select component='real' or component='imag' for complex coefficient bounds"
+                )
+            component = "real"
+        if component not in ("real", "imag"):
+            raise ValueError("component must be 'real' or 'imag'")
+        if component == "imag" and self.coefficient_domain != "complex":
+            raise ValueError("imaginary component bounds require complex coefficients")
+        lower, upper = self._bounds()
+        if self.coefficient_domain == "complex":
+            midpoint = len(lower) // 2
+            selected = (
+                slice(0, midpoint) if component == "real" else slice(midpoint, None)
+            )
+            return lower[selected], upper[selected]
+        return lower, upper
+
     @staticmethod
     def _padding(padding: float) -> float:
         if not np.isfinite(padding) or padding < 0:
@@ -640,9 +761,11 @@ class BoundSolver(_CoefficientBoundSolver):
     ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
     cascade_filter, period, gain, unity_gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
-    from the center outwards, as in :class:`~fird.bound.Bound`.
+    from the center outwards, as in :class:`~fird.bound.Bound`. Unsymmetric
+    coefficients use causal tap order.
 
-    This performs two optimization solves per independent coefficient. It does
+    This performs two optimization solves per independent real coefficient,
+    or four per complex coefficient (all real endpoints, then imaginary). It does
     not optimize filter order or relax fixed-point/sparsity requirements.
 
     Parameters
@@ -651,12 +774,18 @@ class BoundSolver(_CoefficientBoundSolver):
         Nonnegative order of the FIR filter.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : :class:`~fird.bound.Bound`, optional
+    bounds : Bound or ComplexBound, optional
         Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : int, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
-    even_symmetry : bool, default: True
-        Use even symmetry; False uses odd symmetry.
+    even_symmetry : bool, optional
+        Legacy symmetry selector; defaults to even symmetry when omitted.
+    coefficient_domain : {"real", "complex"}, default: "real"
+        Complex designs bound real and imaginary components separately.
+        Specify the component explicitly when calling get_bounds.
+    symmetry : {"none", "even", "odd", "conjugate"}, optional
+        Tap symmetry, as in FIRDesigner. Cannot be combined with even_symmetry.
+        Independent taps use causal order; symmetric taps use center-out order.
     cascade_filter : array-like, optional
         Impulse response of a filter cascaded with the designed filter.
     period : int, default: 1
@@ -677,9 +806,11 @@ class BoundSolver(_CoefficientBoundSolver):
         filter_order: int,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
-        bounds: "Bound | None" = None,
+        bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        even_symmetry: bool | None = None,
+        coefficient_domain: str = "real",
+        symmetry: str | None = None,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -705,6 +836,8 @@ class BoundSolver(_CoefficientBoundSolver):
             bounds=bounds,
             fractional_bits=fractional_bits,
             even_symmetry=even_symmetry,
+            coefficient_domain=coefficient_domain,
+            symmetry=symmetry,
             cascade_filter=cascade_filter,
             period=period,
             gain=gain,
@@ -712,31 +845,68 @@ class BoundSolver(_CoefficientBoundSolver):
             bigM=bigM,
         )
         coefficients = list(designer._coefficients.values())
+        self.coefficient_domain = coefficient_domain
+        self._symmetry = designer._symmetry
+        if coefficient_domain == "complex":
+            coefficients += list(designer._imag_coefficients.values())
         self._odd_length = filter_order % 2 == 0
-        self._even_symmetry = even_symmetry
+        self._even_symmetry = designer._even_symmetry
         super().__init__(
             designer._problem,
             coefficients,
             [2 ** (fractional_bits or 0)] * len(coefficients),
         )
 
-    def get_bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        """Return copies of (lower, upper) arrays in independent coefficient order."""
-        return self._bounds()
+    def get_bounds(
+        self, *, component: str | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Return copies of lower and upper arrays in independent coefficient order.
 
-    def to_bound(self, *, padding: float = 1e-7) -> Bound:
+        Parameters
+        ----------
+        component : {"real", "imag"}, optional
+            Required for complex designs; defaults to real for real designs.
+            Values use actual component units, including gain and grid scaling.
+        """
+        return self._component_bounds(component)
+
+    def to_bound(self, *, padding: float = 1e-7) -> Bound | ComplexBound:
         """
         Export solved intervals for ``FIRDesigner(bounds=...)`` in physical units.
 
         Padding expands endpoints to accommodate solver tolerances. Retain the
         original constraints, which encode correlations between coefficients.
         Reuse with the same coefficient order and design settings.
+        Complex designs export both components through ComplexBound. Unsymmetric
+        real designs must use get_bounds and custom tap constraints.
 
         Parameters
         ----------
         padding : float, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
+        if self.coefficient_domain == "complex":
+            padding = self._padding(padding)
+            components = []
+            for component in ("real", "imag"):
+                lower, upper = self.get_bounds(component=component)
+                components.append(
+                    Bound(
+                        lower=lower - padding,
+                        upper=upper + padding,
+                        odd_length=self._odd_length,
+                        even_symmetry=self._symmetry != "odd"
+                        if component == "real"
+                        else self._symmetry not in ("odd", "conjugate"),
+                    )
+                )
+            return ComplexBound(real=components[0], imag=components[1])
+        if self._symmetry == "none":
+            raise ValueError(
+                "to_bound() requires real symmetric coefficients; use get_bounds() "
+                "and custom component constraints for complex or unsymmetric designs"
+            )
         lower, upper = self._bounds()
         padding = self._padding(padding)
         return Bound(
@@ -754,7 +924,8 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
     Parameters follow :class:`~fird.farrow.FarrowDesigner` without an objective: ``lengths`` and
     ``constraints``, plus bounds, tap_offsets, fractional_bits, symmetry, base_delay,
     and gain. All branch coefficients are bounded, including symmetric copies.
-    There are two solves per local tap. The default solver is SCIP for quadratic
+    There are two solves per local real tap, or four per complex tap. All real
+    component endpoints precede all imaginary endpoints. The default solver is SCIP for quadratic
     response bounds and HiGHS for linear specifications, including MILP.
 
     Parameters
@@ -763,13 +934,16 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Number of local taps per polynomial branch.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : :class:`~fird.bound.FarrowBound`, optional
+    bounds : FarrowBound or FarrowComplexBound, optional
         Initial native coefficient bounds, as in :class:`~fird.farrow.FarrowDesigner`.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch; defaults to zero.
     fractional_bits : int or sequence of int or None, optional
         Fractional bits per branch. None uses continuous coefficients.
-    symmetry : {None, "alternating"} or sequence, optional
+    coefficient_domain : {"real", "complex"}, default: "real"
+        Complex designs bound real and imaginary components separately.
+        Specify the component explicitly when calling get_bounds.
+    symmetry : {None, "alternating", "conjugate"} or sequence, optional
         Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : float, optional
         Fixed target delay; defaults to half the largest occupied tap index.
@@ -782,9 +956,10 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         lengths: Sequence[int],
         constraints: FarrowConstraint | Sequence[FarrowConstraint] | None = None,
         *,
-        bounds: "FarrowBound | None" = None,
+        bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
+        coefficient_domain: str = "real",
         symmetry: str | Sequence[str | None] | None = None,
         base_delay: float | None = None,
         gain: float = 1,
@@ -796,37 +971,69 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             bounds=bounds,
             tap_offsets=tap_offsets,
             fractional_bits=fractional_bits,
+            coefficient_domain=coefficient_domain,
             symmetry=symmetry,
             base_delay=base_delay,
             gain=gain,
         )
         self.lengths = designer.lengths
         self.tap_offsets = designer.tap_offsets
+        self.coefficient_domain = coefficient_domain
+        coefficients = list(designer.problem.coefficients.values())
+        scales = [designer._scales[p] for p, _ in designer.problem.coefficients]
+        if coefficient_domain == "complex":
+            coefficients += list(designer.problem.coefficients_imag.values())
+            scales *= 2
         super().__init__(
             designer.problem,
-            list(designer.problem.coefficients.values()),
-            [designer._scales[p] for p, _ in designer.problem.coefficients],
+            coefficients,
+            scales,
         )
 
-    def get_bounds(self) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
-        """Return (lower, upper), each a tuple of local-tap arrays by branch."""
-        lower, upper = self._bounds()
+    def get_bounds(
+        self, *, component: str | None = None
+    ) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
+        """
+        Return lower and upper tuples of local-tap arrays by branch.
+
+        Parameters
+        ----------
+        component : {"real", "imag"}, optional
+            Required for complex designs; defaults to real for real designs.
+            Each branch retains its own precision, offsets are not padded.
+        """
+        lower, upper = self._component_bounds(component)
         splits = np.cumsum(self.lengths)[:-1]
         return tuple(np.split(lower, splits)), tuple(np.split(upper, splits))
 
-    def to_bound(self, *, padding: float = 1e-7) -> FarrowBound:
+    def to_bound(self, *, padding: float = 1e-7) -> FarrowBound | FarrowComplexBound:
         """
         Return per-tap bounds for ``FarrowDesigner(bounds=...)``.
 
         Padding expands endpoints in actual coefficient units; see
         :meth:`~fird.bound.BoundSolver.to_bound`. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
+        Complex designs export both component intervals in FarrowComplexBound;
+        no imaginary endpoints are discarded.
 
         Parameters
         ----------
         padding : float, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
+        if self.coefficient_domain == "complex":
+            padding = self._padding(padding)
+            components = []
+            for component in ("real", "imag"):
+                lower, upper = self.get_bounds(component=component)
+                components.append(
+                    FarrowBound(
+                        lower=tuple(branch - padding for branch in lower),
+                        upper=tuple(branch + padding for branch in upper),
+                        tap_offsets=self.tap_offsets,
+                    )
+                )
+            return FarrowComplexBound(real=components[0], imag=components[1])
         lower, upper = self.get_bounds()
         padding = self._padding(padding)
         return FarrowBound(

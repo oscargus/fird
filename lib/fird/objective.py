@@ -14,8 +14,14 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
+from fird._response import (
+    _chirp_integral,
+    _FIRResponseSpecification,
+    _response_method,
+    _sampled_error_bounds,
+)
 from fird._specification import ResponseFunction, _sample_bands
-from fird._spt import _spt_terms
+from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -31,6 +37,7 @@ if TYPE_CHECKING:
 
 
 class Objective(ABC):
+    _supports_complex_response: bool = False
     _need_L1: bool = False
     _need_Linf: bool = False
     _supports_adaptive_gain: bool = False
@@ -106,23 +113,51 @@ class Objective(ABC):
         ...
 
     def __mul__(self, scale: object) -> "CompoundObjective | NotImplementedType":
-        """Scale this objective by a finite nonnegative integer or float."""
+        """
+        Scale this objective by a finite nonnegative integer or float.
+
+        Parameters
+        ----------
+        scale : int or float
+            Finite nonnegative weight applied to this objective.
+        """
         if not isinstance(scale, (int, float)):
             return NotImplemented
         return CompoundObjective([self], [scale])
 
     def __rmul__(self, scale: object) -> "CompoundObjective | NotImplementedType":
-        """Support scalar multiplication with the weight on the left."""
+        """
+        Support scalar multiplication with the weight on the left.
+
+        Parameters
+        ----------
+        scale : int or float
+            Finite nonnegative weight applied to this objective.
+        """
         return self.__mul__(scale)
 
     def __add__(self, other: object) -> "CompoundObjective | NotImplementedType":
-        """Combine two objectives into a sum."""
+        """
+        Combine two objectives into a sum.
+
+        Parameters
+        ----------
+        other : Objective
+            Objective to add with unit weight.
+        """
         if not isinstance(other, Objective):
             return NotImplemented
         return CompoundObjective([self, other])
 
     def __radd__(self, other: object) -> "Objective | NotImplementedType":
-        """Support the initial zero used by Python's sum()."""
+        """
+        Support the initial zero used by Python's sum().
+
+        Parameters
+        ----------
+        other : int or float
+            Initial zero value supplied by Python's sum().
+        """
         # Python's sum() starts with zero.
         if isinstance(other, (int, float)) and other == 0:
             return self
@@ -199,6 +234,9 @@ class CompoundObjective(Objective):
                 if combined_weight:
                     terms.append((child, combined_weight))
         self._terms = tuple(terms)
+        self._supports_complex_response = all(
+            obj._supports_complex_response for obj, _ in self._terms
+        )
         self._need_L1 = any(obj._need_L1 for obj, _ in self._terms)
         self._need_Linf = any(obj._need_Linf for obj, _ in self._terms)
         self._supports_adaptive_gain = all(
@@ -242,6 +280,9 @@ class MinimaxObjective(Objective):
         if any(not isinstance(obj, Objective) for obj in objectives):
             raise TypeError("All terms must be objectives")
         self._objectives = tuple(objectives)
+        self._supports_complex_response = all(
+            obj._supports_complex_response for obj in self._objectives
+        )
         self._need_L1 = any(obj._need_L1 for obj in self._objectives)
         self._need_Linf = any(obj._need_Linf for obj in self._objectives)
         self._supports_adaptive_gain = all(
@@ -261,6 +302,329 @@ class MinimaxObjective(Objective):
                 objective.expression(problem, coefficients, **kwargs) <= maximum
             )
         return maximum
+
+
+# The AST-based hook cannot resolve the inherited constructor's parameters.
+class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
+    _FIRResponseSpecification, Objective
+):
+    r"""
+    Minimize sampled weighted squared complex FIR response error.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Sample frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Complex target broadcasting to the frequency grid, or a callable
+        receiving that grid. Targets describe the full response, including phase.
+    weights : array-like, default: 1
+        Strictly positive energy weights broadcasting to the frequency grid.
+
+    Notes
+    -----
+    Minimizes :math:`\sum_i W_i|H(f_i)/g-D_i|^2`. Weights enter once. This is a
+    sampled sum, not an analytic integral. Supports real or complex continuous
+    or fixed-point FIR coefficients, symmetry, period, and a known cascade response.
+    """
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        return pyo.quicksum(
+            float(weight) * (real**2 + imag**2)
+            for real, imag, weight in self._errors(problem)
+        )
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound the sampled squared-error sum in squared-error units.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative bound on the weighted squared-error sum.
+        """
+        from fird.constraint import ResponseLeastSquaresConstraint  # noqa: PLC0415 -- avoids an import cycle
+
+        return ResponseLeastSquaresConstraint(
+            self.frequencies, self.desired_values, bound, self.weights
+        )
+
+
+class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
+    r"""
+    Minimize the peak weighted complex FIR response error on a sampled grid.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Sample frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Complex full-response target broadcasting to the grid, or a callable
+        receiving the frequency grid.
+    weights : array-like, default: 1
+        Strictly positive amplitude-error weights broadcasting to the grid.
+    method : {"quadratic", "linear"}, default: "quadratic"
+        Exact circular error bounds, or a conservative inscribed polygon.
+    projection_count : int, default: 16
+        Number of polygon sides, at least four.
+
+    Notes
+    -----
+    The quadratic formulation minimizes a squared peak-error variable using
+    convex quadratic constraints. Standalone ``objective_value`` reports its
+    square root in amplitude units. Within compound or minimax combinations,
+    the expression contributes squared peak error. The linear method uses
+    amplitude units throughout. All guarantees apply only at the supplied grid.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        weights: npt.ArrayLike = 1,
+        *,
+        method: str = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(frequencies, desired_values, weights)
+        _response_method(method, projection_count)
+        self.method = method
+        self.projection_count = projection_count
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        error = pyo.Var(domain=pyo.NonNegativeReals)
+        problem.add_component(unique_component_name(problem, "response_error"), error)
+        errors = self._errors(problem)
+        _sampled_error_bounds(
+            problem,
+            errors,
+            [error] * len(errors),
+            self.method,
+            self.projection_count,
+            squared_bound=self.method == "quadratic",
+        )
+        return error
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound weighted peak amplitude error by a nonnegative value.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative bound on weighted peak amplitude error.
+        """
+        from fird.constraint import ResponseErrorConstraint  # noqa: PLC0415 -- avoids an import cycle
+
+        return ResponseErrorConstraint(
+            self.frequencies,
+            self.desired_values,
+            bound,
+            self.weights,
+            method=self.method,
+            projection_count=self.projection_count,
+        )
+
+
+class ChromaticDispersionObjective(Objective):
+    r"""
+    Minimize analytic least-squares chromatic-dispersion compensation error.
+
+    Parameters
+    ----------
+    dispersion : float
+        Signed dimensionless parameter :math:`K`. The compensator target is
+        :math:`D(f)=\exp[jK(\pi f)^2-j\tau\pi f]`. In SI units,
+        :math:`K=D_\mathrm{fiber}\lambda^2 z/(4\pi cT^2)`, where
+        :math:`D_\mathrm{fiber}` is dispersion, :math:`\lambda` is wavelength,
+        :math:`z` is distance, :math:`c` is the speed of light, and :math:`T`
+        is the sampling period.
+    bounds : pair of float, default: (-1, 1)
+        Lower and upper integration frequencies normalized to Nyquist.
+    delay : float, optional
+        Causal target delay in samples. Defaults to half the designed filter's
+        physical order, including period. The dispersion phase is added to
+        this linear phase; the target need not have constant group delay.
+    regularization : float, default: 0
+        Nonnegative coefficient-energy penalty on the normalized full tap
+        vector. Adds :math:`\epsilon I` to the Gram matrix, as in equation (17) of
+        Eghbali et al. Useful for ill-conditioned band-limited designs.
+
+    Notes
+    -----
+    Implements equations (6), (10), and (12)-(13) of
+    :ref:`Eghbali et al. <ref-chromatic-dispersion2014>`, with a causal target delay. Minimizes
+    :math:`\frac12\int_l^u |H(f)/g-D(f)|^2\,\mathrm{d}f`
+    plus :math:`\epsilon\sum_n|h_n/g|^2`.
+    The constant target energy is retained. The Gram matrix and chirp cross
+    terms are integrated analytically using complex error functions, without
+    frequency sampling or numerical quadrature. No matrix inverse is used.
+    Supports real or complex taps, symmetry, gain, and period. Known cascade
+    filters and adaptive gain are currently unsupported.
+    With even or odd tap symmetry, the full-tap quadratic is projected onto
+    independent tap pairs before factorization. The reduced Gram is real,
+    separating real and imaginary component quadratic terms. A symmetric
+    integration band and centered target delay permit even complex tap symmetry
+    in continuous convex designs when all other specifications preserve reversal;
+    see :ref:`fir-complex-symmetry` for qualifications, including fixed-point grids.
+    Conjugate tap symmetry requires zero dispersion and a centered target delay;
+    incompatible combinations raise ValueError, including through constraints
+    and compound objectives.
+    """
+
+    _supports_complex_response = True
+
+    def __init__(
+        self,
+        dispersion: float,
+        bounds: npt.ArrayLike = (-1, 1),
+        *,
+        delay: float | None = None,
+        regularization: float = 0,
+    ) -> None:
+        if not np.isfinite(dispersion):
+            raise ValueError("dispersion must be finite")
+        endpoints = np.asarray(bounds, dtype=float)
+        if (
+            endpoints.shape != (2,)
+            or not np.all(np.isfinite(endpoints))
+            or np.any(np.abs(endpoints) > 1)
+            or endpoints[0] >= endpoints[1]
+        ):
+            raise ValueError("bounds must be an increasing finite pair in [-1, 1]")
+        if delay is not None and not np.isfinite(delay):
+            raise ValueError("delay must be finite")
+        if not np.isfinite(regularization) or regularization < 0:
+            raise ValueError("regularization must be finite and nonnegative")
+        self.dispersion = float(dispersion)
+        self.bounds = endpoints.copy()
+        self.delay = None if delay is None else float(delay)
+        self.regularization = float(regularization)
+
+    def _quadratic_terms(self, positions: np.ndarray) -> tuple:
+        lower, upper = self.bounds * np.pi
+        width, midpoint = upper - lower, (upper + lower) / 2
+        differences = positions[:, None] - positions[None, :]
+        gram = (
+            width
+            / (2 * np.pi)
+            * np.exp(1j * differences * midpoint)
+            * np.sinc(differences * width / (2 * np.pi))
+        )
+        gram += self.regularization * np.eye(len(positions))
+        delay = positions[-1] / 2 if self.delay is None else self.delay
+        cross = _chirp_integral(self.dispersion, positions - delay, lower, upper)
+        return gram, cross, width / (2 * np.pi)
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        if not hasattr(problem, "_fir_response"):
+            raise ValueError("ChromaticDispersionObjective requires FIRDesigner")
+        components, period, cascade, gain = problem._fir_response
+        if cascade is not None:
+            raise ValueError(
+                "ChromaticDispersionObjective does not support cascade_filter"
+            )
+        if hasattr(problem, "GainScale"):
+            raise ValueError("ChromaticDispersionObjective requires fixed gain")
+        if getattr(problem, "_fir_symmetry", None) == "conjugate" and (
+            self.dispersion != 0
+            or (
+                self.delay is not None
+                and self.delay != (len(components) - 1) * period / 2
+            )
+        ):
+            raise ValueError(
+                "ChromaticDispersionObjective with conjugate tap symmetry requires "
+                "zero dispersion and a centered target delay: conjugate symmetry "
+                "forces a real centered response"
+            )
+        gram, cross, constant = self._quadratic_terms(
+            np.arange(len(components)) * period
+        )
+        if hasattr(problem, "_fir_response_reduction"):
+            components, indices, signs = problem._fir_response_reduction
+            expansion = np.zeros((len(indices), len(components)))
+            expansion[np.arange(len(indices)), indices] = signs
+            # Fold the full-tap quadratic onto the independent symmetry pairs.
+            # Their centered bases are all cosines (even) or -j*sines (odd),
+            # so the reduced Gram is real, including on asymmetric bands.
+            gram = (expansion.T @ gram @ expansion).real
+            cross = expansion.T @ cross
+        real = [a / gain for a, _ in components]
+        imag = [b / gain for _, b in components]
+        # A sum-of-squares representation makes convexity explicit to solvers
+        # that cannot recognize a dense PSD quadratic form directly.
+        eigenvalues, eigenvectors = np.linalg.eigh(gram)
+        factor = np.sqrt(np.maximum(eigenvalues, 0))[:, None] * eigenvectors.conj().T
+        # Keep the factorization visible across solver expression expansion:
+        # a diagonal sum of squares plus linear equalities is convex without
+        # requiring an eigenvalue test in the solver's nonlinear handler.
+        transformed_real = pyo.Var(range(len(factor)), domain=pyo.Reals)
+        transformed_imag = pyo.Var(range(len(factor)), domain=pyo.Reals)
+        problem.add_component(
+            unique_component_name(problem, "dispersion_real"), transformed_real
+        )
+        problem.add_component(
+            unique_component_name(problem, "dispersion_imag"), transformed_imag
+        )
+        for i, row in enumerate(factor):
+            real_term = pyo.quicksum(
+                float(z.real) * a
+                for z, a, b in zip(row, real, imag, strict=True)
+                if z.real != 0
+            ) - pyo.quicksum(
+                float(z.imag) * b
+                for z, a, b in zip(row, real, imag, strict=True)
+                if z.imag != 0
+            )
+            imag_term = pyo.quicksum(
+                float(z.imag) * a
+                for z, a, b in zip(row, real, imag, strict=True)
+                if z.imag != 0
+            ) + pyo.quicksum(
+                float(z.real) * b
+                for z, a, b in zip(row, real, imag, strict=True)
+                if z.real != 0
+            )
+            problem.constraints.add(transformed_real[i] == real_term)
+            problem.constraints.add(transformed_imag[i] == imag_term)
+        return (
+            pyo.quicksum(
+                transformed_real[i] ** 2 + transformed_imag[i] ** 2
+                for i in range(len(factor))
+            )
+            - 2
+            * pyo.quicksum(
+                float(d.real) * a + float(d.imag) * b
+                for d, a, b in zip(cross, real, imag, strict=True)
+            )
+            + float(constant)
+        )
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound the same analytic squared error, including regularization.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative bound in integrated squared-error units.
+        """
+        from fird.constraint import ChromaticDispersionConstraint  # noqa: PLC0415 -- avoids an import cycle
+
+        return ChromaticDispersionConstraint(
+            self.dispersion,
+            self.bounds,
+            bound,
+            delay=self.delay,
+            regularization=self.regularization,
+        )
 
 
 class LinearObjective(Objective):
@@ -442,7 +806,27 @@ class LinearObjective(Objective):
 def _exponential_moments(
     rates: npt.NDArray[np.float64], lower: float, upper: float
 ) -> npt.NDArray[np.complex128]:
-    """Integrate t**n * exp(j*rate*f), n=0,1,2, where f=midpoint+halfwidth*t."""
+    r"""
+    Integrate the first three centered monomial moments of a complex exponential.
+
+    Integrate :math:`t^n e^{j r f}` over frequency for :math:`n=0,1,2`, where
+    :math:`f=(l+u)/2+(u-l)t/2` and :math:`t\in[-1,1]`.
+
+    Parameters
+    ----------
+    rates : ndarray of float
+        One-dimensional array of exponential rates in radians per unit frequency.
+    lower : float
+        Lower frequency endpoint of the integration band.
+    upper : float
+        Upper frequency endpoint of the integration band.
+
+    Returns
+    -------
+    ndarray of complex
+        Array with shape ``(3, len(rates))`` containing the integrals with
+        respect to frequency, one row per monomial degree.
+    """
     halfwidth = (upper - lower) / 2
     midpoint = (upper + lower) / 2
     z = rates * halfwidth
@@ -574,7 +958,36 @@ class PiecewiseQuadraticObjective(Objective):
         *,
         moments: npt.NDArray[np.complex128],
     ) -> tuple[npt.NDArray[np.complex128], float]:
-        """Integrate W*D*exp(j*rate*f) and W*D**2 over one band."""
+        r"""
+        Integrate weighted target cross terms and energy over one band.
+
+        Compute :math:`\int_l^u W(f)D(f)e^{j r f}\,\mathrm{d}f` and
+        :math:`\int_l^u W(f)D(f)^2\,\mathrm{d}f` using linearly interpolated
+        targets and weights.
+
+        Parameters
+        ----------
+        rates : ndarray of float
+            One-dimensional array of exponential rates in radians per unit frequency.
+        lower : float
+            Lower frequency endpoint of the integration band.
+        upper : float
+            Upper frequency endpoint of the integration band.
+        desired : ndarray of float
+            Desired amplitude values at the lower and upper band endpoints.
+        weights : ndarray of float
+            Error weights at the lower and upper band endpoints.
+        moments : ndarray of complex
+            Centered exponential moments returned by :func:`_exponential_moments`
+            for these rates and band endpoints.
+
+        Returns
+        -------
+        cross : ndarray of complex
+            Weighted target cross integral for each exponential rate.
+        energy : float
+            Weighted squared-target integral over the band.
+        """
         d0, d1 = np.mean(desired), (desired[1] - desired[0]) / 2
         w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
         cross = (
@@ -795,7 +1208,24 @@ class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
 
 
 def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
-    """Validate pulse parameters and return the normalized amplitude target."""
+    """
+    Validate pulse parameters and return the normalized amplitude target.
+
+    Parameters
+    ----------
+    rolloff : float
+        Finite excess bandwidth in [0, 1].
+    sps : int
+        Positive number of samples per symbol.
+    root : bool
+        Whether to return the root raised-cosine amplitude instead of the
+        raised-cosine amplitude.
+
+    Returns
+    -------
+    callable
+        Amplitude target accepting a scalar frequency normalized to Nyquist.
+    """
     if not np.isfinite(rolloff) or not 0 <= rolloff <= 1:
         raise ValueError("rolloff must be finite and in [0, 1]")
     if isinstance(sps, bool) or not isinstance(sps, (int, np.integer)) or sps < 1:
@@ -1401,7 +1831,19 @@ class L1CoefficientsObjective(Objective):
         ) / 2 ** (fractional_bits or 0)
 
     def to_constraint(self, bound: float) -> "Constraint":
-        """Return an L1 bound preserving the coefficient-counting convention."""
+        """
+        Return an L1 bound preserving the coefficient-counting convention.
+
+        Parameters
+        ----------
+        bound : float
+            Upper bound on the sum of absolute coefficients in physical units.
+
+        Returns
+        -------
+        fird.constraint.L1CoefficientsConstraint
+            Constraint with the same coefficient-counting convention.
+        """
         from fird.constraint import L1CoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return L1CoefficientsConstraint(bound, whole_filter=self.whole_filter)
@@ -1589,7 +2031,7 @@ class SPTTermObjective(Objective):
     r"""
     Minimize nonzero signed-power-of-two digits of independent FIR coefficients.
 
-    Requires fixed-point coefficients and finite bounds on each unfixed tap.
+    Requires fixed-point precision and finite bounds on each selected unfixed component.
     For coefficient :math:`c_i` with :math:`F` fractional bits, use
 
     .. math::
@@ -1602,12 +2044,20 @@ class SPTTermObjective(Objective):
     The objective minimizes :math:`\sum_{i,b}a_{i,b}`.
     Bounds determine the digit widths, including a possible carry digit.
     Counts use actual coefficients including gain; symmetry copies count once.
+
+    Parameters
+    ----------
+    component : {"both", "real", "imag"}, default: "both"
+        Select component digit counts for complex taps. Both sums the real
+        and imaginary counts; for real taps it selects the real component.
+        These counts are not a complex multiplier hardware-cost model.
     """
 
     _supports_adaptive_gain = True
+    _supports_complex_response = True
 
-    def __init__(self) -> None:
-        pass
+    def __init__(self, *, component: str = "both") -> None:
+        self.component = _spt_component(component)
 
     def expression(
         self,
@@ -1618,11 +2068,12 @@ class SPTTermObjective(Objective):
         **kwargs: object,
     ) -> NumericValue:
         terms = _spt_terms(
-            problem, [(i, var, fractional_bits) for i, var in coefficients.items()]
+            problem,
+            _fir_spt_entries(problem, coefficients, fractional_bits, self.component),
         )
         return pyo.quicksum(terms)
 
     def to_constraint(self, bound: int) -> "Constraint":
         from fird.constraint import SPTTermConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return SPTTermConstraint(bound)
+        return SPTTermConstraint(bound, component=self.component)

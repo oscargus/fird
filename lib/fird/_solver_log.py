@@ -11,6 +11,8 @@ from typing import TextIO, TypeAlias, cast
 import pyomo.environ as pyo
 from pyomo.core.base.var import VarData
 
+from fird._solution import _solution_value
+
 LogDestination: TypeAlias = bool | TextIO | logging.Logger
 
 
@@ -90,7 +92,7 @@ def _model_progress(model: pyo.ConcreteModel, progress: _Progress) -> None:
         for name, before, after in changes:
             progress.debug("Bounds for %s: %s -> %s", name, before[:2], after[:2])
     binary_groups = Counter(
-        (var.parent_component().local_name, int(pyo.value(var)))
+        (var.parent_component().local_name, int(_solution_value(var)))
         for var in fixed
         if var.is_binary()
     )
@@ -111,7 +113,7 @@ def _model_progress(model: pyo.ConcreteModel, progress: _Progress) -> None:
         )
     if progress.verbose:
         for var in fixed:
-            progress.debug("Fixed %s = %s", var.name, pyo.value(var))
+            progress.debug("Fixed %s = %s", var.name, _solution_value(var))
 
 
 class _LoggerStream(io.TextIOBase):

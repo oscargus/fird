@@ -7,6 +7,8 @@ from pyomo.core.expr.calculus.derivatives import Modes, differentiate
 from pyomo.core.expr.visitor import identify_variables
 from pyomo.repn import generate_standard_repn
 
+from fird._solution import _solution_value
+
 
 class _ScipStart(LegacySolverWrapper, ScipDirect):
     """SCIP interface submitting continuous as well as integer initial values."""
@@ -24,9 +26,9 @@ class _ScipStart(LegacySolverWrapper, ScipDirect):
             else self._solver_model.createPartialSol()
         )
         for var, target in values:
-            solution[target] = var.value
+            solution[target] = _solution_value(var)
         if self._obj_var is not None:
-            value = pyo.value(self._objective.expr, exception=False)
+            value = _solution_value(self._objective.expr, exception=False)
             if value is not None:
                 solution[self._obj_var] = value
         self._solver_model.addSol(solution)
@@ -66,7 +68,7 @@ def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
                 terms = (
                     (
                         var,
-                        pyo.value(
+                        _solution_value(
                             differentiate(
                                 constraint.body, wrt=var, mode=Modes.reverse_symbolic
                             ),
@@ -82,11 +84,13 @@ def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
                 endpoint = constraint.upper if coef < 0 else constraint.lower
                 if endpoint is None:
                     continue
-                other = pyo.value(constraint.body, exception=False)
+                other = _solution_value(constraint.body, exception=False)
                 if other is None:
                     continue
-                needed = (pyo.value(endpoint) - other) / coef + pyo.value(var)
-                if needed > pyo.value(var):
+                needed = (_solution_value(endpoint) - other) / coef + _solution_value(
+                    var
+                )
+                if needed > _solution_value(var):
                     var.set_value(needed)
                     changed = True
         if not changed:

@@ -1,6 +1,58 @@
 Farrow filter design
 ====================
 
+``solve(objective_scale=..., constraint_scale=...)`` applies temporary
+:ref:`numerical scaling <solver-scaling>` to every objective type and active
+constraint equation while preserving reported objective units.
+
+Complex taps
+------------
+
+Pass ``coefficient_domain="complex"`` to optimize continuous or fixed-point complex subfilter
+taps with the existing sampled minimax, least-squares, and response-error-bound
+classes. Frequencies may range over :math:`[-1,1]`; specify both sides when needed.
+``get_subfilters()`` and ``get_impulse_response(delay)`` return complex arrays.
+``coefficient_components(subfilter, tap)`` returns the real and imaginary Pyomo
+expressions in actual coefficient units. For complex designs use that method
+instead of ``coefficient(...)``. Ordinary even/odd branch symmetry applies to
+both components. Analytic energy specifications, DC/fixed-tap helper constraints, and hardware
+costs are not yet supported in this mode.
+Native component bounds use :class:`~fird.bound.FarrowComplexBound`.
+SPT digit objectives and budgets support real and imaginary components separately.
+The :class:`~fird.bound.FarrowBoundSolver` can compute separate real and imaginary
+component intervals; see :doc:`bound`.
+
+Use ``symmetry="conjugate"`` for conjugate symmetry in all branches, or put
+``"conjugate"`` in selected entries of the branch-symmetry sequence:
+
+.. math::
+
+   c_{p,L_p-1-n}=\overline{c_{p,n}}.
+
+Real components are even and imaginary components are odd about each branch's
+center. An odd-length branch has a real center tap. These are linear constraints
+for either continuous or fixed-point components. Different branch centers do
+not automatically give conjugate symmetry of the combined impulse response;
+align lengths and offsets when that is required. See :ref:`fir-complex-symmetry`
+and :ref:`Bruekers' thesis <ref-bruekers2009>` for the symmetry distinctions.
+
+``fractional_bits`` has the same meaning as for real designs: an integer applies
+to every branch and a sequence selects precision per branch. Both components of
+a complex tap share that branch's grid:
+
+.. math::
+
+   c_{p,n}=2^{-F_p}(u_{p,n}+jv_{p,n}),\qquad u_{p,n},v_{p,n}\in\mathbb{Z}.
+
+For example, ``coefficient_domain="complex", fractional_bits=[8, None, 6]``
+uses fixed-point components in branches zero and two, and continuous components
+in branch one. Grid indices for both components are exposed on ``problem``;
+``coefficient_components(...)`` returns scaled physical expressions for custom
+component bounds. Precision controls grid spacing, not word length. Sampled
+least-squares objectives select SCIP for MIQP models; polygon minimax models
+with only linear constraints use HiGHS for MILP. See :doc:`designer` for signed
+component word-length bounds and solver details.
+
 ``FarrowDesigner.solve(..., log=...)`` supports the same :doc:`solver logging
 interface <designer>` as FIR designs and bound solvers: quiet by default,
 or progress to stdout, a text stream, or a logger.
@@ -133,7 +185,7 @@ models; scale the delay parameter sensibly.
 Coefficient controls and complexity
 -----------------------------------
 
-``fractional_bits`` accepts a single integer, None for real coefficients, or a
+``fractional_bits`` accepts a single integer, None for continuous coefficients, or a
 sequence specifying each branch independently. Fixed-point coefficients are
 optimized on their grids, rather than quantized after optimization.
 ``gain`` scales actual coefficients while normalizing response specifications
@@ -360,3 +412,11 @@ selected branch, in selection order. For example::
 Objective-to-constraint conversion preserves the branch selection. Nonzero
 signed digits are nonadjacent. Bounds and per-tap budgets use the same
 possible-value statistics as FIR designs to tighten intervals and fix taps.
+
+For complex branches, ``component="both"`` adds real and imaginary digit counts;
+``"real"`` and ``"imag"`` select one part. A per-tap limit applies independently
+to each selected component. Conversions preserve both the branch selection and
+the component selector. Use :class:`~fird.bound.FarrowComplexBound` for finite
+component intervals, including bounds exported by
+:class:`~fird.bound.FarrowBoundSolver`. See :ref:`complex-spt` for the shared
+component formulation and its distinction from complex hardware costs.

@@ -7,6 +7,7 @@ import pyomo.environ as pyo
 from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird._solution import _solution_value
 from fird._spt import _csd_digits, _prepare_spt, _spt_terms
 from fird.sharing import SharingConfig
 
@@ -68,7 +69,7 @@ def _patterns(
     for var in coefficients.values():
         if not var.fixed:
             continue
-        digits = list(_csd_digits(round(pyo.value(var))).items())
+        digits = list(_csd_digits(round(_solution_value(var))).items())
         for terms in range(2, min(len(digits), limit or len(digits)) + 1):
             for subset in combinations(digits, terms):
                 add(_normalize(sum(sign << bit for bit, sign in subset)))
@@ -120,7 +121,7 @@ def _fir_shared_adders(
     if depth is not None:
         # Larger limits cannot constrain any pattern chain plus output tree.
         width_limit = max(
-            max(abs(round(pyo.value(var))), 1).bit_length() + 1
+            max(abs(round(_solution_value(var))), 1).bit_length() + 1
             if var.fixed
             else max(abs(int(var.lb)), abs(int(var.ub)), 1).bit_length() + 1
             for var in coefficients.values()
@@ -167,7 +168,7 @@ def _fir_shared_adders(
 
     all_patterns = {1: {0: 1}, **patterns}
     for (index, var), term in zip(coefficients.items(), terms, strict=True):
-        fixed_digits = _csd_digits(round(pyo.value(var))) if var.fixed else None
+        fixed_digits = _csd_digits(round(_solution_value(var))) if var.fixed else None
         width = (
             max(fixed_digits, default=-1) + 1
             if fixed_digits is not None

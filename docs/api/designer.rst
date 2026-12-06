@@ -1,6 +1,330 @@
 Designer
 ========
 
+.. _solver-scaling:
+
+Numerical scaling at solve time
+-------------------------------
+
+Solvers work with finite precision and stop when their feasibility and
+optimality criteria are satisfied. These criteria can include absolute
+tolerances on constraint residuals and objective gaps. A small objective value
+therefore does not by itself imply equally accurate coefficients. In
+particular, least-squares objectives and quadratic minimax epigraphs use squared
+error: small changes in the coefficients can produce much smaller changes in
+the objective. Gain normalization, small specification weights, and integration
+over narrow bands can reduce the objective's numerical magnitude further.
+
+For a simple illustration, suppose the objective is
+:math:`J(x)=(x-a)^2`, whose exact minimum is zero. If an absolute objective
+error of :math:`\epsilon=10^{-6}` is accepted, a coefficient error as large
+as :math:`|x-a|=\sqrt{\epsilon}=10^{-3}` is consistent with that criterion.
+This example explains why an apparently negligible squared-error objective can
+still fail a coefficient-recovery test. For a general filter problem, the
+relationship also depends on the response basis, weights, and conditioning.
+
+All designers and coefficient-bound solvers accept ``objective_scale`` and
+``constraint_scale`` as keyword arguments to ``solve()``. Both default to one
+and must be finite and positive. For example:
+
+.. code-block:: python
+
+   result = designer.solve(objective_scale=1e6, constraint_scale=100)
+
+For objective :math:`J`, the solver minimizes :math:`s_o J`. Every active
+constraint :math:`l\leq c(x)\leq u` becomes
+:math:`s_c l\leq s_c c(x)\leq s_c u`, including equalities, auxiliary
+constraints, user-added constraints, and constraints in joint-filter blocks.
+Variable bounds, fixed values, and integer grids retain their original units.
+The factors apply to the complete objective and all active constraint equations;
+individual specification weights still control tradeoffs between objectives.
+
+Multiplying the entire objective by a positive constant preserves its
+minimizers and the relative weights of its terms. It makes small objective
+differences larger in the solver's numerical units. In the simple example
+above, solving with :math:`s_o=10^6` and the same absolute objective criterion
+corresponds to :math:`J\leq\epsilon/s_o=10^{-12}`, or
+:math:`|x-a|\leq10^{-6}`. Nonlinear objective reformulations can also introduce
+auxiliary constraint residuals, so both feasibility and optimality tolerances
+can influence the returned coefficient accuracy.
+
+Constraint scaling addresses the corresponding issue for feasibility. If the
+solver accepts an absolute violation :math:`\epsilon` of
+:math:`s_c c(x)\leq s_c u`, that corresponds to an original-unit violation
+of :math:`\epsilon/s_c`. Scaling both sides preserves the feasible set;
+changing a specification's error limit would change that set. Equalities and
+both endpoints of ranged constraints are scaled in the same way. The factor
+also applies to auxiliary constraints introduced by objective composition,
+such as the envelopes of minimax objectives.
+
+These are illustrations of absolute tolerance effects, not accuracy guarantees:
+solvers also use relative criteria, presolve, and internal scaling. Uniform
+objective scaling does not improve the mathematical conditioning of the
+response basis, and a single constraint factor does not balance differently
+sized rows against each other. Choose factors that bring the relevant
+objective differences and residuals into a useful numerical range; excessively
+large factors can introduce numerical difficulties. Check solver termination,
+coefficient accuracy when known, and response constraints in their original
+units. Solver-specific tolerance settings remain available through a configured
+solver instance.
+
+For squared-error minimax models, scaling does not change the distinction
+between squared model units and reported amplitude units.
+
+Scaling is temporary: expressions are restored after each solve, including
+when the solver raises an exception. Repeated solves do not accumulate factors.
+``objective_value`` retains its documented units, and coefficient-bound solvers
+export physical endpoints, including those derived from global solver bounds.
+Raw solver results (objective values, objective bounds, and duals) refer to the
+scaled model. Divide raw objective values and bounds by ``objective_scale``
+before comparing them with unscaled model expressions.
+
+Typical tolerances and FIR approximation errors
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Representative defaults are :math:`10^{-6}` for SCIP's ``numerics/feastol``
+and :math:`10^{-7}` for HiGHS' ``primal_feasibility_tolerance`` and
+``dual_feasibility_tolerance``. HiGHS' ``mip_abs_gap`` defaults to
+:math:`10^{-6}` in objective units. These are different tests: a feasibility
+tolerance concerns constraint residuals, dual feasibility concerns optimality
+conditions, and an absolute MIP gap concerns the difference between incumbent
+and global objective bounds. None directly specifies FIR passband ripple or
+stopband attenuation. Consult the :ref:`SCIP parameter reference
+<ref-scip-parameters>` and :ref:`HiGHS option reference <ref-highs-options>`
+for defaults and definitions for the installed solver version.
+
+Consider a unity-normalized FIR response with a zero stopband target and unit
+weight. A stopband attenuation of :math:`A_s` dB requires an amplitude bound
+:math:`\delta_s=10^{-A_s/20}`. A quadratic response constraint uses
+:math:`|H(f)/g|^2\leq\delta_s^2`, so an 80 dB stopband limit has squared
+right-hand side :math:`10^{-8}`, already below :math:`10^{-6}`.
+
+To illustrate the consequence, suppose an unscaled quadratic constraint
+accepts an absolute residual :math:`\epsilon=10^{-6}`. Its amplitude could
+then be as large as :math:`\sqrt{\delta_s^2+\epsilon}`:
+
+.. list-table:: Illustration of a residual in squared-magnitude units
+   :header-rows: 1
+
+   * - Required attenuation
+     - Amplitude limit :math:`\delta_s`
+     - Squared limit :math:`\delta_s^2`
+     - Attenuation at the illustrated residual limit
+   * - 40 dB
+     - :math:`10^{-2}`
+     - :math:`10^{-4}`
+     - 39.96 dB
+   * - 60 dB
+     - :math:`10^{-3}`
+     - :math:`10^{-6}`
+     - 56.99 dB
+   * - 80 dB
+     - :math:`10^{-4}`
+     - :math:`10^{-8}`
+     - 59.96 dB
+   * - 100 dB
+     - :math:`10^{-5}`
+     - :math:`10^{-10}`
+     - 60.00 dB
+
+This table is residual arithmetic, not a prediction of a solver's returned
+filter or a universal 60 dB limit. With ``constraint_scale=1e6``, the same
+absolute residual criterion would correspond to :math:`10^{-12}` in the
+original squared units. The 80 dB example would then give approximately
+80.00 dB instead of 59.96 dB. Internal solver scaling can change the effect.
+Linear amplitude or polygon constraints have residuals in amplitude units
+instead: in this simplified comparison, they admit an additional
+:math:`\epsilon/s_c` in the relevant linear projection, rather than in its
+square. Polygon conservatism still applies separately.
+
+The same distinction matters in a passband. With a unity target, a complex
+response-error limit :math:`\delta_p=10^{-3}` gives approximately
+:math:`\pm0.0087` dB magnitude ripple near unity, since
+:math:`20\log_{10}(1\pm\delta_p)\approx\pm8.686\delta_p`.
+Its quadratic error bound is only :math:`10^{-6}`. An added squared residual
+of :math:`10^{-6}` would enlarge the error radius to approximately
+:math:`1.414\times10^{-3}`, corresponding to about :math:`\pm0.0123` dB.
+A complex error circle bounds phase error too; a signed-amplitude
+specification has its existing zero-phase amplitude meaning.
+
+Least-squares values also depend on sample count and weights. For unit
+weights and :math:`M` samples, the RMS complex response error is
+:math:`e_{\mathrm{RMS}}=\sqrt{J_{\mathrm{LS}}/M}`. For example,
+:math:`J_{\mathrm{LS}}=10^{-6}` on 1000 samples corresponds to
+:math:`e_{\mathrm{RMS}}\approx3.16\times10^{-5}` (a response-error level
+of approximately :math:`-90` dB relative to unity). This does not guarantee
+90 dB peak stopband attenuation. If the weights instead average the samples,
+the objective is the mean squared error and its square root is the RMS error.
+Scaling the objective changes neither interpretation. RMS error alone does
+not control the largest passband or stopband deviation.
+
+Evaluate the returned filter on a separate dense frequency grid and check
+the required passband and stopband errors in their original units. Constraints
+at sampled design points, even when scaled, do not certify every frequency;
+a dense-grid check is also not a continuous-frequency certificate.
+
+Complex-response design
+-----------------------
+
+:class:`~fird.designer.FIRDesigner` accepts ``coefficient_domain="complex"``
+for continuous or fixed-point complex taps. Each tap is represented by real solver variables,
+:math:`h_n=a_n+jb_n`. Real coefficients remain the default.
+The ``symmetry`` option accepts ``"none"``, ``"even"``, ``"odd"``, or
+``"conjugate"`` independently
+of coefficient domain. Defaults preserve even symmetry for real designs and
+use independent taps for complex designs. The legacy ``even_symmetry`` option
+remains available; do not combine it with ``symmetry``.
+
+Use :class:`~fird.objective.ResponseLeastSquaresObjective`,
+:class:`~fird.objective.ResponseMinimaxObjective`, and
+:class:`~fird.constraint.ResponseErrorConstraint` for full-response targets,
+including phase. Frequencies are normalized to Nyquist and may range over
+:math:`[-1,1]`. Complex filters need independently specified positive and negative
+frequency behavior: conjugate response symmetry is not assumed.
+
+For background on constrained complex-response design using separate real
+and imaginary coefficient variables, see :ref:`Liang et al. <ref-complex2006>`.
+
+``get_impulse_response()`` returns complex NumPy arrays for complex designs.
+``frequency_response(frequencies)`` evaluates the gain-normalized full response,
+including period and a known cascade. ``problem`` exposes the Pyomo model;
+``coefficient_components(tap)`` returns real and imaginary expressions for an
+actual tap in causal order, including symmetry expansion and coefficient scaling.
+These expressions allow application-specific linear or quadratic constraints.
+
+Complex and unsymmetric designs require fixed gain and response-error
+specifications or SPT digit specifications, including the analytic
+chromatic-dispersion objective. Existing signed zero-phase amplitude,
+coefficient-norm, sparsity, sharing, and hardware-cost specifications are rejected
+for these designs. Use :class:`~fird.bound.ComplexBound` for native component
+bounds in physical coefficient units.
+Separate real/imaginary coefficient endpoints can be computed with
+:class:`~fird.bound.BoundSolver`; see :doc:`bound`.
+
+Examples:
+:ref:`general complex FIR <sphx_glr_examples_complexfir.py>`,
+:ref:`real Hilbert transformer <sphx_glr_examples_hilberttransformer.py>`, and
+:ref:`chromatic-dispersion compensation <sphx_glr_examples_chromaticdispersion.py>`.
+
+.. _fir-complex-symmetry:
+
+When complex taps can be symmetric
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For background, see :ref:`Bruekers' thesis <ref-bruekers2009>`.
+
+``symmetry="even"`` imposes ordinary tap symmetry on both components:
+
+.. math::
+
+   h_{N-n}=h_n,\qquad a_{N-n}=a_n,\qquad b_{N-n}=b_n.
+
+For physical order :math:`P=N\cdot\mathrm{period}`, remove the centered delay
+:math:`\tau=P/2` and define :math:`A(f)=e^{j\pi f\tau}H(f)`.
+Ordinary even tap symmetry gives :math:`A(-f)=A(f)` and
+:math:`|H(-f)|=|H(f)|`. For odd length, the response is a complex cosine series:
+
+.. math::
+
+   A(f)=h_{N/2}+2\sum_{k=1}^{N/2}h_{N/2+k}
+       \cos(\pi f\,k\,\mathrm{period}).
+
+The coefficients of this cosine series can be complex. For even length the
+offsets are half integers and there is no center tap. In either case only
+:math:`\lceil(N+1)/2\rceil` independent complex taps are needed. Sampled response
+expressions combine paired basis columns before constructing solver expressions.
+
+A symmetric frequency grid alone does not justify this restriction. For
+continuous convex design, a symmetric optimum exists when the *whole problem*
+is invariant under reversing the taps. Without a cascade, a sufficient condition
+for circular response-error bounds and least squares is an even centered target,
+:math:`e^{j\pi f\tau}D(f)`, with equal weights and tolerances at both signs of
+frequency. Additional tap constraints must also preserve reversal. Averaging a
+feasible tap vector with its reversal then preserves feasibility and cannot
+increase the objective. Uniqueness forces the optimum to be symmetric;
+otherwise asymmetric optima may also exist. Symmetric stopbands alone do not
+ensure that the rest of the design satisfies these conditions.
+
+Under explicit even tap symmetry, a circular magnitude bound needs only one
+frequency of each mirrored pair, provided no cascade breaks the even magnitude.
+This does not make arbitrary complex targets, cascades, or finite-angle polygon
+bounds redundant at negative frequencies. Check the full response independently.
+
+Select ``symmetry="conjugate"`` for conjugate tap symmetry:
+:math:`h_{N-n}=\overline{h_n}` gives even real taps and odd imaginary taps,
+and a real centered response. Both continuous and fixed-point coefficients are
+supported, using one independent complex coefficient per mirrored pair. For odd
+length the center tap's imaginary component is fixed to zero. This condition is
+imposed on the designed taps; a known cascade may change the total response's
+symmetry. With real coefficients this option reduces to ordinary even symmetry.
+Ordinary complex even symmetry allows a complex centered response, including the quadratic phase of
+chromatic-dispersion compensation; see :doc:`objective`.
+
+The analytic dispersion objective and its constraint reject conjugate symmetry
+unless dispersion is zero and target delay is centered. This validation also
+applies inside compound objectives. Sampled least squares still permits targets
+that cannot be matched exactly: it computes the best fit within the selected
+symmetry. Specifying a symmetry is an implementation restriction, not a promise
+that arbitrary response bounds will be feasible. Invalid symmetry names and
+unsupported objective/constraint combinations raise errors at construction.
+
+Fixed-point grids are not convex: averaging mirrored integer indices can produce
+half integers. Reusing the same integer variable for each mirrored pair is valid
+and is how ``symmetry="even"`` is implemented; no averaging is performed by the
+designer. The convex averaging argument concerns optimality only. Consequently
+imposing even tap symmetry may worsen an integer optimum, even for an otherwise
+reflection-invariant design. Select it explicitly
+when this implementation restriction is desired; it is never inferred from the
+frequency grid.
+
+Fixed-point complex coefficients
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Set ``fractional_bits=F`` together with ``coefficient_domain="complex"``.
+Both components are optimized jointly on the same grid:
+
+.. math::
+
+   h_n=2^{-F}(u_n+jv_n),\qquad u_n,v_n\in\mathbb{Z},\qquad F\geq0.
+
+For example:
+
+.. code-block:: python
+
+   import pyomo.environ as pyo
+   from fird.designer import FIRDesigner
+   from fird.objective import ResponseLeastSquaresObjective
+
+   designer = FIRDesigner(
+       0, ResponseLeastSquaresObjective([0], 0.31 + 0.46j),
+       coefficient_domain="complex", fractional_bits=3,
+   )
+   # Enforce a signed four-bit format, including three fractional bits.
+   for component in designer.coefficient_components(0):
+       designer.problem.constraints.add(pyo.inequality(-1, component, 0.875))
+   pyo.assert_optimal_termination(designer.solve())
+   h = designer.get_impulse_response()  # complex NumPy array
+   h_fixed = designer.get_impulse_response(apytypes=True)  # APyCFixedArray
+
+The grid applies to actual coefficients, including gain, before frequency-response
+normalization. This is integer optimization, not rounding a continuous solution.
+``fractional_bits`` specifies grid spacing only; it does not bound the integer
+range. To enforce a signed component format with :math:`I` integer bits including
+the sign bit, add physical bounds on each component:
+
+.. math::
+
+   -2^{I-1}\leq\operatorname{Re}h_n,\operatorname{Im}h_n
+   \leq2^{I-1}-2^{-F}.
+
+APyTypes export chooses a shared format wide enough for both components. Sampled
+least squares and the analytic dispersion objective give MIQP models, while
+quadratic response bounds give MIQCP models; SCIP is selected automatically.
+The linear polygon minimax method with linear constraints gives a MILP and uses
+HiGHS. Symmetry, period, known cascades, and gain normalization retain their usual
+semantics. Separate real/imaginary precisions and complex
+hardware costs remain unsupported.
+
 Solver logging
 --------------
 

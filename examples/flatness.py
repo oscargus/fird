@@ -1,7 +1,7 @@
 """
-=====================================
+======================================
 Low-pass design with endpoint flatness
-=====================================
+======================================
 
 Compare a minimax low-pass design with and without exact flatness at DC and
 Nyquist. The response values and derivatives are hard constraints; only the
@@ -22,6 +22,8 @@ from fird.objective import PiecewiseLinearObjective
 # design also has zero derivatives through order four at both endpoints.
 # For an even-order symmetric FIR, odd derivatives already vanish there;
 # the extra independent equalities constrain the second and fourth derivatives.
+# Extra flatness conditions consume design freedom, trading band error for
+# a locally flatter response. No flatness error variable is introduced.
 endpoints = LinearConstraint([0, 1], [1, 0], [0, 0])
 flatness = [FlatnessConstraint(0, order=4), FlatnessConstraint(1, order=4)]
 frequencies = np.linspace(0, 1, 2001)
@@ -47,13 +49,10 @@ for label, constraints in [
         frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
     )
 
-# %%
-# Extra flatness conditions consume design freedom, trading band error for
-# a locally flatter response. No flatness error variable is introduced.
 axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
 axes[1].set(ylabel="Magnitude (dB)", ylim=(-120, 5))
 for ax in axes:
     ax.set_xlabel("Frequency normalized to Nyquist")
     ax.grid(True)
     ax.legend()
-fig.show()
+plt.show()

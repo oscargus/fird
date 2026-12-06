@@ -7,6 +7,7 @@ from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _guard, _maximum_coefficient, _structural_cost
+from fird._solution import _solution_value
 from fird._spt import _spt_terms
 from fird.sharing import SharingConfig
 
@@ -57,7 +58,9 @@ def _outputs(
     ):
         raise ValueError("coefficient_values contains an unknown coefficient index")
     for index, var in coefficients.items():
-        low, high = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+        low, high = (
+            (_solution_value(var), _solution_value(var)) if var.fixed else var.bounds
+        )
         allowed = config._coefficients(index)
         if allowed is not None:
             values = [v for v in allowed if low <= v <= high]

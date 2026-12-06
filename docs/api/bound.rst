@@ -1,6 +1,11 @@
 Coefficient bounds
 ==================
 
+``solve(objective_scale=..., constraint_scale=...)`` supports temporary
+:ref:`numerical scaling <solver-scaling>` for FIR, Farrow, and joint FIR
+coefficient endpoints. Exported bounds retain physical coefficient units;
+raw solver objective bounds use scaled units.
+
 :class:`~fird.bound.BoundSolver` and :class:`~fird.bound.FarrowBoundSolver` find the feasible range of every coefficient
 by minimizing and maximizing it separately, keeping all constraints and
 variable domains unchanged. They take the same constructor arguments as
@@ -71,6 +76,85 @@ The arrays contain the independent coefficients in center-out order, matching
 The antisymmetric center, when present, is
 included with a zero interval. See
 :ref:`sphx_glr_examples_coefficientbounds.py` for a plot and reuse in a design.
+
+Complex component bounds
+------------------------
+
+Both bound solvers accept ``coefficient_domain="complex"`` for continuous or
+fixed-point coefficients. They minimize and maximize each component separately:
+
+.. math::
+
+   l_n^{(R)}=\min\operatorname{Re}h_n,\quad
+   u_n^{(R)}=\max\operatorname{Re}h_n,\quad
+   l_n^{(I)}=\min\operatorname{Im}h_n,\quad
+   u_n^{(I)}=\max\operatorname{Im}h_n.
+
+For example:
+
+.. code-block:: python
+
+    from fird.bound import BoundSolver
+    from fird.constraint import ResponseErrorConstraint
+
+    bound_solver = BoundSolver(
+        0,
+        ResponseErrorConstraint([0], 0.25 - 0.5j, 0.3),
+        coefficient_domain="complex", fractional_bits=3, gain=2,
+    )
+    results = bound_solver.solve()
+    real_lower, real_upper = bound_solver.get_bounds(component="real")
+    imag_lower, imag_upper = bound_solver.get_bounds(component="imag")
+
+Complex designs require an explicit ``component`` argument to ``get_bounds``;
+omitting it raises ``ValueError``. Existing real designs retain the no-argument
+call, or may select ``component="real"`` explicitly. Selecting an imaginary
+component in a real design is an error. Returned arrays are copies.
+
+FIR results use independent causal tap order for ``symmetry="none"`` and
+center-out order for ``"even"``, ``"odd"``, or ``"conjugate"``. Both component
+symmetries and fixed zero centers remain enforced throughout endpoint solves.
+Farrow results are tuples of arrays in branch and local-tap order, including
+symmetry copies, and preserve unequal lengths and mixed branch precisions.
+Offsets do not add padded entries. See :ref:`fir-complex-symmetry` for the
+distinction between ordinary and conjugate symmetry.
+
+There are four endpoint solves per represented complex tap, including fixed
+components. The ``results`` list contains all real-component minimum/maximum
+pairs first, followed by all imaginary-component pairs in the same tap order.
+Every endpoint uses the same feasible set; a failure clears the complete bounds,
+so neither component can be read from an incomplete solve. Values are physical
+coefficients, including gain and fixed-point scaling.
+
+The resulting intervals describe a component box, not a magnitude disk, and
+do not preserve correlations between taps or components. Retain the original
+response constraints when reusing them. ``to_bound()`` exports both components
+through :class:`~fird.bound.ComplexBound` or
+:class:`~fird.bound.FarrowComplexBound`, suitable for the corresponding complex
+designer's ``bounds`` argument. Padding is applied to both component intervals.
+Unsymmetric real FIR endpoints
+can also be computed, but cannot be exported as a symmetric ``Bound`` object.
+
+For manual component intervals, use two real bound objects:
+
+.. code-block:: python
+
+    from fird.bound import Bound, ComplexBound
+
+    component_bounds = ComplexBound(
+        real=Bound(lower=-1, upper=0.75),
+        imag=Bound(lower=-0.5, upper=0.5),
+    )
+
+``FarrowComplexBound(real=FarrowBound(...), imag=FarrowBound(...))`` uses
+branch-local bounds and independent branch selections for the two components.
+Omitting one component leaves it unbounded. Both components use the designer's
+fractional precision (per branch for Farrow); endpoints round inwards to the
+grid and singleton intervals fix variables. Complex bound containers require
+complex designers; passing real-only bounds to a complex designer is rejected
+rather than applying them silently to only one component. FIR component arrays
+use the independent tap order described above. Their member ``Bound`` plots
+must use ``whole=False`` for an unsymmetric design.
 
 Plotting FIR bounds
 -------------------

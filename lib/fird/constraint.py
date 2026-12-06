@@ -10,8 +10,14 @@ import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
+from fird._response import (
+    _diagonal_quadratic,
+    _FIRResponseSpecification,
+    _response_method,
+    _sampled_error_bounds,
+)
 from fird._specification import ResponseFunction, _sample_bands
-from fird._spt import _spt_limits, _term_limit
+from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -33,6 +39,7 @@ class Constraint(ABC):
 
     _need_Linf: bool = False
     _need_L1: bool = False
+    _supports_complex_response: bool = False
 
     @abstractmethod
     def __init__(self) -> None: ...
@@ -99,6 +106,163 @@ class Constraint(ABC):
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
 
 
+class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
+    r"""
+    Bound sampled weighted complex FIR response error in amplitude units.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Sample frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Complex full-response target broadcasting to the frequency grid.
+        A callable receives the grid.
+    error_bounds : array-like
+        Finite nonnegative weighted amplitude bounds broadcasting to the grid.
+    weights : array-like, default: 1
+        Strictly positive amplitude-error weights.
+    method : {"quadratic", "linear"}, default: "quadratic"
+        Exact circular bounds or a conservative inscribed polygon.
+    projection_count : int, default: 16
+        Number of polygon sides, at least four.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        error_bounds: npt.ArrayLike,
+        weights: npt.ArrayLike = 1,
+        *,
+        method: str = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(frequencies, desired_values, weights)
+        _response_method(method, projection_count)
+        self.method = method
+        self.projection_count = projection_count
+        self.error_bounds = self._values(error_bounds, "error_bounds", float)
+        if np.any(self.error_bounds < 0):
+            raise ValueError("error_bounds must be nonnegative")
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        _sampled_error_bounds(
+            problem,
+            self._errors(problem),
+            self.error_bounds,
+            self.method,
+            self.projection_count,
+        )
+
+    def to_objective(self) -> "Objective":
+        """Return an independent minimax objective with the same error metric."""
+        from fird.objective import ResponseMinimaxObjective  # noqa: PLC0415 -- avoids an import cycle
+
+        return ResponseMinimaxObjective(
+            self.frequencies.copy(),
+            _deepcopy(self.desired_values),
+            self.weights.copy(),
+            method=self.method,
+            projection_count=self.projection_count,
+        )
+
+
+class ResponseLeastSquaresConstraint(Constraint):
+    r"""
+    Bound the sampled sum of weighted squared complex FIR response errors.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Sample frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Complex full-response target, as for ResponseLeastSquaresObjective.
+    bound : float
+        Finite nonnegative bound in squared-error units.
+    weights : array-like, default: 1
+        Strictly positive energy weights, entering the sum once.
+    """
+
+    _supports_complex_response = True
+    _objective: "Objective"
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        bound: float,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        from fird.objective import ResponseLeastSquaresObjective  # noqa: PLC0415 -- avoids an import cycle
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = ResponseLeastSquaresObjective(
+            frequencies, desired_values, weights
+        )
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        problem.constraints.add(
+            pyo.inequality(
+                None,
+                _diagonal_quadratic(
+                    problem, self._objective.expression(problem, coefficients, **kwargs)
+                ),
+                self.bound,
+            )
+        )
+
+    def to_objective(self) -> "Objective":
+        """Return an independent least-squares objective with the same metric."""
+        return _deepcopy(self._objective)
+
+
+class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
+    """
+    Bound the analytic chromatic-dispersion squared error, plus regularization.
+
+    Parameters
+    ----------
+    dispersion : float
+        Signed dimensionless K, as for ChromaticDispersionObjective.
+    bounds : pair of float
+        Integration frequencies normalized to Nyquist, in [-1, 1].
+    bound : float
+        Finite nonnegative bound in integrated squared-error units.
+    delay : float, optional
+        Target delay in samples; defaults to half the physical filter order.
+    regularization : float, default: 0
+        Nonnegative normalized full-tap energy penalty, included in the bound.
+    """
+
+    def __init__(
+        self,
+        dispersion: float,
+        bounds: npt.ArrayLike,
+        bound: float,
+        *,
+        delay: float | None = None,
+        regularization: float = 0,
+    ) -> None:
+        from fird.objective import ChromaticDispersionObjective  # noqa: PLC0415 -- avoids an import cycle
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = ChromaticDispersionObjective(
+            dispersion, bounds, delay=delay, regularization=regularization
+        )
+
+    def to_objective(self) -> "Objective":
+        """Return an independent analytic chromatic-dispersion objective."""
+        return _deepcopy(self._objective)
+
+
 class FlatnessConstraint(Constraint):
     r"""
     Set successive derivatives of the real zero-phase FIR amplitude to zero.
@@ -130,7 +294,10 @@ class FlatnessConstraint(Constraint):
     specification.
     """
 
-    __slots__ = ("frequency", "order")
+    __slots__ = {
+        "frequency": "Frequency normalized to Nyquist, in [0, 1].",
+        "order": "Highest derivative order constrained to zero.",
+    }
 
     def __init__(self, frequency: float, order: int) -> None:
         if (
@@ -815,7 +982,10 @@ class L1CoefficientsConstraint(Constraint):
         zeros from ``period`` and any cascade filter do not contribute.
     """
 
-    __slots__ = ("_l1bound", "whole_filter")
+    __slots__ = {
+        "_l1bound": None,
+        "whole_filter": "Whether to count every tap in the full impulse response.",
+    }
 
     _need_L1 = True
 
@@ -1069,7 +1239,12 @@ class SPTTermConstraint(Constraint):
         per symmetry group. Omit when only per-coefficient limits are needed.
     per_coefficient_terms : int or sequence of int, optional
         One limit for all independent coefficients or one per coefficient in
-        center-out order. At least one type of limit must be supplied.
+        independent tap order. At least one type of limit must be supplied.
+        For complex taps the limit applies separately to each selected component,
+        not to the sum of components in one tap.
+    component : {"both", "real", "imag"}, default: "both"
+        Select components included in the total budget. Both sums real and
+        imaginary digits. Use separate constraints for different component limits.
 
     Notes
     -----
@@ -1081,12 +1256,16 @@ class SPTTermConstraint(Constraint):
     single representable value fix that coefficient before solving.
     """
 
+    _supports_complex_response = True
+
     def __init__(
         self,
         max_terms: int | None = None,
         *,
         per_coefficient_terms: int | Sequence[int] | None = None,
+        component: str = "both",
     ) -> None:
+        self.component = _spt_component(component)
         if max_terms is None and per_coefficient_terms is None:
             raise ValueError("supply max_terms or per_coefficient_terms")
         self._max_terms = None if max_terms is None else _term_limit(max_terms)
@@ -1106,11 +1285,20 @@ class SPTTermConstraint(Constraint):
         **kwargs: object,
     ) -> None:
         limits = self._per_coefficient
+        entries = _fir_spt_entries(
+            problem, coefficients, fractional_bits, self.component
+        )
         if isinstance(limits, int):
-            limits = [limits] * len(coefficients)
+            limits = [limits] * len(entries)
+        elif limits is not None:
+            if len(limits) != len(coefficients):
+                raise ValueError(
+                    "per_coefficient_terms must match selected coefficients"
+                )
+            limits = list(limits) * (len(entries) // len(coefficients))
         _spt_limits(
             problem,
-            [(i, var, fractional_bits) for i, var in coefficients.items()],
+            entries,
             self._max_terms,
             limits,
         )
@@ -1118,4 +1306,4 @@ class SPTTermConstraint(Constraint):
     def to_objective(self) -> "Objective":
         from fird.objective import SPTTermObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return SPTTermObjective()
+        return SPTTermObjective(component=self.component)
