@@ -148,6 +148,13 @@ outer zero padding, retaining length parity. Zero branches have order zero.
 Tap offsets and polynomial order are excluded. Returned arrays retain their
 supplied lengths and delays. Both aggregation options use linear constraints
 with binary nonzero indicators; add response constraints to specify performance.
+Use :class:`FarrowFilterOrderConstraint(12) <fird.farrow.FarrowFilterOrderConstraint>`
+to limit the sum of subfilter orders to 12 while optimizing another objective.
+Its optional ``subfilters`` selects branches; ``aggregation="maximum"`` instead
+limits each selected branch to order 12. The constraint uses the same order
+definitions and finite coefficient bounds as the objective. Calling
+:meth:`~fird.farrow.FarrowFilterOrderObjective.to_constraint` preserves the
+objective's aggregation and branch selection.
 
 SCIP is selected for quadratic constraints and mixed-integer quadratic
 objectives. HiGHS is selected for LP, MILP, and continuous QP designs. Both are

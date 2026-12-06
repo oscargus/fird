@@ -5,7 +5,11 @@ import pytest
 from fird.bound import Bound, FarrowBound
 from fird.constraint import LinearConstraint
 from fird.designer import FarrowDesigner, FIRDesigner
-from fird.farrow import FarrowFilterOrderObjective
+from fird.farrow import (
+    FarrowCoefficientObjective,
+    FarrowFilterOrderConstraint,
+    FarrowFilterOrderObjective,
+)
 from fird.objective import FilterOrderObjective
 
 
@@ -131,3 +135,91 @@ def test_farrow_order_validation() -> None:
         FarrowDesigner([3], FarrowFilterOrderObjective())
     with pytest.raises(ValueError, match="nonempty"):
         FarrowDesigner([3], FarrowFilterOrderObjective(subfilters=[]))
+
+
+@pytest.mark.parametrize("fractional_bits", [None, 0, [0, None]])
+def test_farrow_total_order_constraint_changes_design(fractional_bits: object) -> None:
+    # Maximum-order minimization alone chooses (3, 3). Total <= 4 forces (4, 0).
+    designer = FarrowDesigner(
+        [5, 5],
+        FarrowFilterOrderObjective("maximum"),
+        FarrowFilterOrderConstraint(4),
+        bounds=FarrowBound(lower=0, upper=1),
+        fractional_bits=fractional_bits,
+    )
+    model = designer.problem
+    model.constraints.add(designer.coefficient(0, 4) + designer.coefficient(0, 3) == 1)
+    model.constraints.add(designer.coefficient(1, 3) == designer.coefficient(0, 3))
+    assert pyo.check_optimal_termination(designer.solve())
+    assert designer.objective_value == 4
+    assert designer.coefficient(0, 4)() == 1
+    assert designer.coefficient(1, 3)() == 0
+    assert list(model.subfilter_orders) == [0, 1]
+
+
+@pytest.mark.parametrize("symmetry", [None, "even", "odd"])
+def test_farrow_order_constraint_with_other_objective(symmetry: str | None) -> None:
+    designer = FarrowDesigner(
+        [5, 5],
+        FarrowCoefficientObjective(),
+        [
+            FarrowFilterOrderConstraint(2, subfilters=[1]),
+            FarrowFilterOrderConstraint(3, subfilters=[0, 1]),
+        ],
+        symmetry=[symmetry, symmetry],
+        bounds=FarrowBound(lower=-1, upper=1),
+    )
+    designer.problem.coefficients[1, 1].fix(0.25)
+    assert pyo.check_optimal_termination(designer.solve())
+    # Symmetric branches need order two for local taps 1 and 3.
+    required_order = 1 if symmetry is None else 2
+    assert pyo.value(designer.problem.subfilter_orders[1]) >= required_order
+    assert sum(pyo.value(v) for v in designer.problem.subfilter_orders.values()) <= 3
+
+
+@pytest.mark.parametrize("aggregation", ["total", "maximum"])
+def test_farrow_order_constraint_conversion(aggregation: str) -> None:
+    constraint = FarrowFilterOrderObjective(aggregation, subfilters=[1]).to_constraint(
+        0
+    )
+    assert constraint.bound == 0
+    assert constraint.aggregation == aggregation
+    assert constraint.subfilters == (1,)
+    designer = FarrowDesigner(
+        [5, 3],
+        FarrowCoefficientObjective(),
+        constraint,
+        bounds=FarrowBound(lower=-1, upper=1, subfilters=[1]),
+    )
+    assert pyo.check_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_subfilters()[1][1:], 0)
+    assert list(designer.problem.nonzero_coefficients) == [(1, 0), (1, 1), (1, 2)]
+
+
+@pytest.mark.parametrize("bound", [-1, 1.5, True])
+def test_farrow_order_constraint_invalid_bound(bound: object) -> None:
+    with pytest.raises(ValueError, match="bound must be an integer"):
+        FarrowFilterOrderConstraint(bound)
+
+
+def test_farrow_order_constraint_invalid_aggregation() -> None:
+    with pytest.raises(ValueError, match="aggregation"):
+        FarrowFilterOrderConstraint(2, "median")
+
+
+@pytest.mark.parametrize("aggregation", ["total", "maximum"])
+def test_farrow_order_constraint_is_a_hard_limit(aggregation: str) -> None:
+    # Each branch needs order two: a total budget of three is infeasible.
+    designer = FarrowDesigner(
+        [3, 3],
+        FarrowCoefficientObjective(),
+        FarrowFilterOrderConstraint(3, aggregation),
+        bounds=FarrowBound(lower=[[0, 0, 0.25], [0, 0, 0.25]], upper=1),
+    )
+    result = pyo.SolverFactory("highs").solve(designer.problem, load_solutions=False)
+    expected = (
+        pyo.TerminationCondition.infeasible
+        if aggregation == "total"
+        else pyo.TerminationCondition.optimal
+    )
+    assert result.solver.termination_condition == expected

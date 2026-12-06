@@ -667,6 +667,31 @@ class FarrowCoefficientObjective(FarrowObjective):
         )
 
 
+def _filter_orders(
+    designer: "FarrowDesigner", subfilters: Sequence[int] | None
+) -> list:
+    selected = _branches(designer, subfilters)
+    _complexity_terms(designer, "nonzero", selected)
+    model = designer.problem
+    if not hasattr(model, "subfilter_orders"):
+        model.subfilter_orders = pyo.Var(
+            pyo.Any, domain=pyo.NonNegativeIntegers, dense=False
+        )
+    for p in selected:
+        if p in model.subfilter_orders:
+            continue
+        order = model.subfilter_orders[p]
+        order.setub(designer.lengths[p] - 1)
+        for n in range(designer.lengths[p]):
+            weight = (
+                n
+                if designer.symmetry[p] is None
+                else abs(2 * n - (designer.lengths[p] - 1))
+            )
+            model.constraints.add(order >= weight * model.nonzero_coefficients[p, n])
+    return [model.subfilter_orders[p] for p in selected]
+
+
 class FarrowFilterOrderObjective(FarrowObjective):
     r"""
     Minimize the total or maximum order of selected Farrow subfilters.
@@ -704,36 +729,75 @@ class FarrowFilterOrderObjective(FarrowObjective):
         self.subfilters = None if subfilters is None else tuple(subfilters)
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        selected = _branches(designer, self.subfilters)
-        _complexity_terms(designer, "nonzero", selected)
+        orders = _filter_orders(designer, self.subfilters)
         model = designer.problem
-        model.subfilter_orders = pyo.Var(
-            selected,
-            domain=pyo.NonNegativeIntegers,
-            bounds=lambda _, p: (0, designer.lengths[p] - 1),
-        )
-        for p in selected:
-            for n in range(designer.lengths[p]):
-                weight = (
-                    n
-                    if designer.symmetry[p] is None
-                    else abs(2 * n - (designer.lengths[p] - 1))
-                )
-                model.constraints.add(
-                    model.subfilter_orders[p]
-                    >= weight * model.nonzero_coefficients[p, n]
-                )
         if self.aggregation == "total":
-            expression = pyo.quicksum(model.subfilter_orders.values())
+            expression = pyo.quicksum(orders)
         else:
             model.maximum_order = pyo.Var(
                 domain=pyo.NonNegativeIntegers,
-                bounds=(0, max(designer.lengths[p] - 1 for p in selected)),
+                bounds=(0, max(order.ub for order in orders)),
             )
-            for p in selected:
-                model.constraints.add(model.maximum_order >= model.subfilter_orders[p])
+            for order in orders:
+                model.constraints.add(model.maximum_order >= order)
             expression = model.maximum_order
         model.objective = pyo.Objective(expr=expression)
+
+    def to_constraint(self, bound: int) -> "FarrowFilterOrderConstraint":
+        """
+        Limit the same total or maximum subfilter order.
+
+        Parameters
+        ----------
+        bound : int
+            Nonnegative upper limit in filter-order units.
+        """
+        return FarrowFilterOrderConstraint(
+            bound, self.aggregation, subfilters=self.subfilters
+        )
+
+
+class FarrowFilterOrderConstraint(FarrowConstraint):
+    r"""
+    Limit the total order of selected Farrow subfilters.
+
+    By default, impose :math:`\sum_pN_p\leq B`. With ``aggregation="maximum"``,
+    impose :math:`N_p\leq B` on every selected branch instead. Order and
+    symmetry conventions match :class:`~fird.farrow.FarrowFilterOrderObjective`.
+    Finite :class:`~fird.bound.FarrowBound` endpoints are required for selected
+    branches. Order variables and binary indicators are shared with other
+    order objectives and constraints, including overlapping branch selections.
+
+    Parameters
+    ----------
+    bound : int
+        Nonnegative upper bound on the total or maximum subfilter order.
+    aggregation : {"total", "maximum"}, default: "total"
+        Limit the sum or the largest subfilter order.
+    subfilters : sequence of int, optional
+        Selected branches, defaulting to all branches in polynomial order.
+    """
+
+    def __init__(
+        self,
+        bound: int,
+        aggregation: str = "total",
+        *,
+        subfilters: Sequence[int] | None = None,
+    ) -> None:
+        self.bound = _integer(bound, "bound")
+        if aggregation not in ("total", "maximum"):
+            raise ValueError("aggregation must be 'total' or 'maximum'")
+        self.aggregation = aggregation
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        orders = _filter_orders(designer, self.subfilters)
+        if self.aggregation == "total":
+            designer.problem.constraints.add(pyo.quicksum(orders) <= self.bound)
+        else:
+            for order in orders:
+                designer.problem.constraints.add(order <= self.bound)
 
 
 class FarrowCoefficientNormConstraint(FarrowConstraint):
