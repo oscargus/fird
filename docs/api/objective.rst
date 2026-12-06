@@ -3,6 +3,10 @@ Objective
 
 .. _Objectives:
 
+For background on FIR design using linear programming, see
+:ref:`Rabiner's formulations <ref-rabiner1972>` and
+:ref:`METEOR's constraint-based design <ref-meteor>`.
+
 FIR objectives can be combined into a weighted sum using addition and finite,
 nonnegative integer or float weights. Multiplication works on either side,
 parentheses allow nested expressions, and ``sum([a, b, c])`` is supported:
@@ -30,6 +34,9 @@ Fixed-point coefficient/complexity objectives also support
 relative to this gain; hardware costs count the actual integer coefficients.
 Response error objectives currently require fixed gain, including within
 weighted sums or minimax combinations. See :doc:`designer` for details.
+
+See :ref:`finite-wordlength integer optimization <ref-wordlength1980>` for
+background on directly optimizing quantized coefficients.
 
 :class:`~fird.objective.MinimaxObjective` minimizes the maximum of two or more
 objective values (a single component is also allowed). Scale each component
@@ -67,6 +74,10 @@ integral of :math:`W\left(f\right)E\left(f\right)^2` over the supplied bands. It
 argument. Desired values and weights accept either one constant value per band
 or two endpoint values per band for linear interpolation. Frequencies are
 normalized so that Nyquist is 1, and gaps between bands are excluded.
+
+See :ref:`constrained least-squares FIR design <ref-cls1996>` for filter-design
+background and :ref:`quadratic optimization <ref-quadratic2004>` for the QP
+formulation and its constrained variants.
 
 Use ``objective.to_constraint(bound)`` to limit this same squared-error
 integral while minimizing another cost. The resulting
@@ -112,6 +123,12 @@ length and its original delay.
    )
    designer.solve()
    order = int(round(designer.objective_value))
+
+For sparsity applications, see :ref:`half-band-like FIR designs <ref-halfband2007>`.
+:ref:`LP-based sparsity heuristics <ref-sparse2010>` provide background for
+L1 surrogates and iterative coefficient selection. The L1 objective alone
+minimizes the coefficient norm; the nonzero-count objective uses binary
+indicators to optimize sparsity explicitly.
 
 :class:`~fird.objective.ComplexityObjective` minimizes a weighted hardware
 cost :math:`C=w_AA+w_RR`. Both weights default to one. The model uses a folded

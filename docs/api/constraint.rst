@@ -3,6 +3,14 @@ Constraint
 
 .. _Constraints:
 
+See :ref:`linear programming foundations <ref-rabiner1972>` for joint
+time- and frequency-domain specifications. For
+:class:`~fird.constraint.NyquistConstraint` and prescribed zero coefficients,
+see :ref:`Nyquist and prescribed-zero FIR design <ref-nyquist1985>`.
+Related sparsity applications and algorithms are discussed in
+:ref:`sparse half-band-like designs <ref-halfband2007>` and
+:ref:`LP-based sparsity heuristics <ref-sparse2010>`.
+
 :class:`~fird.constraint.QuadraticConstraint` limits the analytically integrated
 weighted squared response error defined by
 :class:`~fird.objective.QuadraticObjective`. For example,
@@ -26,6 +34,10 @@ Bounds must be finite and nonnegative. Nonconstant quadratic constraints
 select SCIP automatically, giving QCQP models for continuous coefficients
 and MIQCP models when integer or binary variables are present. Gain, period,
 symmetry, and the objective's constant-magnitude cascade restriction apply.
+
+See :ref:`quadratic optimization <ref-quadratic2004>` for the continuous QCQP
+framework and :ref:`constrained least-squares FIR design <ref-cls1996>` for
+integrated-error minimization with amplitude constraints.
 
 :class:`~fird.constraint.ComplexityConstraint` bounds the weighted sum of
 SPT multiplier adders, structural adders, and word registers. For example,

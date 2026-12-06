@@ -1,6 +1,20 @@
 References
 ==========
 
+.. _ref-rabiner1972:
+
+Linear programming foundations
+------------------------------
+
+- L. R. Rabiner, "`Linear program design of finite impulse response (FIR)
+  digital filters
+  <https://web.ece.ucsb.edu/Faculty/Rabiner/ece259/Reprints/045_linear%20program%20design.pdf>`__,"
+  *IEEE Trans. Audio Electroacoust.*, vol. AU-20, no. 4, pp. 280-288,
+  Oct. 1972.
+
+  Presents linear programming formulations for FIR design, including
+  simultaneous time- and frequency-domain constraints.
+
 .. _ref-meteor:
 
 Linear programming FIR design
@@ -9,6 +23,95 @@ Linear programming FIR design
 - K. Steiglitz, T. W. Parks, and J. F. Kaiser, "`METEOR: A constraint-based FIR filter design program <https://www.cs.princeton.edu/~ken/meteor92.pdf>`__," *IEEE Trans. Signal Process.*, vol. 40, no. 8, pp. 1901-1909, Aug. 1992.
 
 Describes constraint-based FIR design using linear programming.
+
+.. _ref-nyquist1985:
+
+Nyquist and prescribed-zero FIR design
+--------------------------------------
+
+- J.-K. Liang, R. J. P. de Figueiredo, and F.-C. Lu,
+  "`Design of optimal Nyquist, partial response, Nth band, and nonuniform tap
+  spacing FIR digital filters using linear programming techniques
+  <https://doi.org/10.1109/TCS.1985.1085702>`__,"
+  *IEEE Trans. Circuits Syst.*, vol. 32, no. 4, pp. 386-392, Apr. 1985.
+
+  Covers linear programming formulations for Nyquist, partial-response,
+  Nth-band, and nonuniform-tap-spacing FIR designs. Provides background for
+  prescribed coefficient patterns and Nyquist constraints.
+
+.. _ref-wordlength1980:
+
+Finite-wordlength integer optimization
+--------------------------------------
+
+- D. M. Kodek, "`Design of optimal finite wordlength FIR digital filters using
+  integer programming techniques
+  <https://laps.fri.uni-lj.si/~duke/HPpapers/assp80.pdf>`__,"
+  *IEEE Trans. Acoust., Speech, Signal Process.*, vol. ASSP-28, no. 3,
+  pp. 304-308, June 1980.
+
+  Applies integer programming directly to finite-wordlength FIR design and
+  compares optimized coefficients with rounded continuous-coefficient designs.
+  Provides background for optimizing on a fixed-point coefficient grid.
+
+.. _ref-halfband2007:
+
+Sparse half-band-like FIR filters
+---------------------------------
+
+- O. Gustafsson, L. S. DeBrunner, V. DeBrunner, and H. Johansson,
+  "`On the design of sparse half-band like FIR filters
+  <https://doi.org/10.1109/ACSSC.2007.4487392>`__,"
+  *Proc. Asilomar Conf. Signals, Systems and Computers*, pp. 1098-1102,
+  Nov. 2007.
+
+  Studies sparse FIR designs with half-band-like specifications. Provides
+  application background for coefficient sparsity objectives and constraints.
+
+.. _ref-sparse2010:
+
+Linear programming sparsity heuristics
+--------------------------------------
+
+- T. Baran, D. Wei, and A. V. Oppenheim,
+  "`Linear programming algorithms for sparse filter design
+  <https://doi.org/10.1109/TSP.2009.2036471>`__,"
+  *IEEE Trans. Signal Process.*, vol. 58, no. 3, pp. 1605-1617, Mar. 2010.
+
+  Develops approximate sparse-filter algorithms using successive thinning and
+  L1 minimization followed by coefficient selection and re-optimization.
+  These motivate L1-based sparsity surrogates. fird's L1 objective minimizes
+  the coefficient norm; its explicit nonzero-count objective uses binary
+  indicators. The paper's multi-stage heuristic algorithms are not implemented.
+
+.. _ref-cls1996:
+
+Constrained least-squares FIR design
+------------------------------------
+
+- I. W. Selesnick, M. Lang, and C. S. Burrus,
+  "`Constrained Least Square Design of FIR Filters Without Specified
+  Transition Bands <https://www.ece.rice.edu/dsp/publicationsold/pub/cl2_journal.pdf>`__,"
+  *IEEE Trans. Signal Process.*, vol. 44, no. 8, pp. 1879-1892, Aug. 1996.
+
+  Describes FIR design minimizing integrated squared response error subject
+  to amplitude constraints. Provides background for constrained least-squares
+  specifications; fird formulates its objectives and constraints through Pyomo.
+
+.. _ref-quadratic2004:
+
+Quadratic optimization
+----------------------
+
+- S. Boyd and L. Vandenberghe,
+  "`Convex Optimization <https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf>`__,"
+  Cambridge University Press, 2004.
+
+  Section 4.4 covers convex quadratic programs and quadratically constrained
+  quadratic programs. Section 4.4.1 presents least squares and constrained
+  least squares as quadratic optimization problems. These provide background
+  for fird's continuous quadratic formulations. Fixed-point coefficient grids
+  and binary complexity variables introduce mixed-integer models.
 
 .. _ref-spt2001:
 
