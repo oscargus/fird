@@ -139,6 +139,14 @@ Use :class:`~fird.constraint.ComplexityConstraint` to impose a weighted cost
 budget while optimizing a frequency objective, or convert with
 :meth:`~fird.objective.ComplexityObjective.to_constraint`.
 
+.. warning::
+
+   With zero adder weight and positive register weight, this objective is a
+   positive multiple of filter order. Use
+   :class:`~fird.objective.FilterOrderObjective` when minimizing order is the
+   intended goal. Constructing a register-only complexity objective emits a
+   ``UserWarning``. Register-only complexity constraints remain valid budgets.
+
 .. code-block:: python
 
    from fird.objective import ComplexityObjective
@@ -185,6 +193,76 @@ a jointly infeasible total budget is reported by the solver.
 
 See :ref:`sphx_glr_examples_minimumsptdesign.py` for intermediate statistics
 plots followed by a minimum-SPT lowpass design.
+
+.. _SubexpressionSharing:
+
+Subexpression sharing
+---------------------
+
+:class:`~fird.objective.SubexpressionSharingObjective` jointly selects fixed-point
+coefficients and reusable CSD patterns using the formulation of
+`Gustafsson and Wanhammar, MWSCAS 2002
+<https://doi.org/10.1109/MWSCAS.2002.1186957>`__. Each enabled pattern adds one
+signed digit to an available smaller pattern. Patterns can be reused with free
+sign changes and shifts across the common-input multiplier block. The search
+uses CSD digit partitions and is distinct from unrestricted adder-graph optimization.
+
+The adder objective includes pattern construction, coefficient combination,
+and structural additions. With :math:`E` enabled patterns, :math:`U` total
+pattern/single-digit uses in coefficients, :math:`K` nonzero independent
+coefficients, :math:`P` active symmetry pairs, and :math:`a=\mathbf{1}_{K>0}`,
+the reported counts are
+
+.. math::
+
+   A_{\mathrm{mult}}=E+U-K,\qquad
+   A_{\mathrm{struct}}=P+K-a,\qquad A=E+U+P-a.
+
+For example, ``3 = 4 - 1``, ``13 = 16 - 3``, and ``25 = 1 + 8*3`` share the
+first multiplication. Their multiplier block needs three adders instead of
+five independent CSD multiplier adders. Structural additions are counted
+separately. The zero filter costs zero.
+
+For total complexity including registers, use the sharing variant of
+:class:`~fird.objective.ComplexityObjective`:
+
+.. code-block:: python
+
+   from fird.objective import ComplexityObjective
+
+   hardware = ComplexityObjective(
+       subexpression_sharing=True, adder_weight=1, register_weight=0.25
+   )
+   hardware_limit = hardware.to_constraint(20)
+
+This minimizes :math:`w_AA+w_RqN`, using shared multiplier adders, structural
+adders, and the same period-scaled order cost as the default complexity model.
+The corresponding :class:`~fird.constraint.ComplexityConstraint` accepts the
+same options. Conversions preserve weights and pattern-search settings.
+
+Both sharing interfaces require ``fractional_bits`` and finite
+:class:`~fird.bound.Bound` endpoints on unfixed coefficients. Coefficient bounds
+determine candidate widths, including CSD carries; fixed coefficients retain
+only matching patterns. Use :class:`~fird.bound.BoundSolver` to tighten bounds
+before design when useful, retaining the original response constraints.
+Gain is fixed by the designer; the paper's gain optimization is not included.
+
+``max_pattern_terms`` limits digits per reusable pattern, not per coefficient.
+Its default None permits all fitting patterns; one recovers independent CSD
+multiplier costs. ``max_patterns`` defaults to 10000 and raises an error before
+constructing an oversized pattern search. Optimality is within the chosen
+pattern space and sampled response specification. Registers count words;
+word widths, pipelining, and cascade hardware are excluded.
+
+The model's ``SharedSubexpressions`` block exposes enabled ``available``
+patterns, ``uses[index, sign, shift, pattern]``, and the adder-count expressions.
+Patterns are positive odd integers in coefficient-grid units. A matching
+objective and constraint reuse one block; different pattern settings create
+separate blocks. See :ref:`sphx_glr_examples_subexpressionsharing.py` for a small
+lowpass design and an independent-CSD comparison for the same coefficients.
+
+API
+---
 
 .. inheritance-diagram:: fird.objective
    :parts: 1

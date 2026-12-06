@@ -71,9 +71,11 @@ def test_fir_adder_register_tradeoff(
 
 
 def test_fir_register_only_omits_spt_and_accepts_real_coefficients() -> None:
+    with pytest.warns(UserWarning, match="use FilterOrderObjective"):
+        objective = ComplexityObjective(adder_weight=0)
     designer = FIRDesigner(
         8,
-        ComplexityObjective(adder_weight=0),
+        objective,
         bounds=Bound(lower=[0, 0, 0.13, 0, 0], upper=1),
     )
     assert pyo.check_optimal_termination(designer.solve())
@@ -160,9 +162,11 @@ def test_farrow_shared_complexity_limits(register_weight: int) -> None:
 
 
 def test_farrow_register_only_and_zero_cost_branch() -> None:
+    with pytest.warns(UserWarning, match="use FarrowFilterOrderObjective"):
+        objective = FarrowComplexityObjective(adder_weight=0)
     designer = FarrowDesigner(
         [5],
-        FarrowComplexityObjective(adder_weight=0),
+        objective,
         bounds=FarrowBound(lower=0, upper=0),
     )
     assert pyo.check_optimal_termination(designer.solve())
@@ -180,11 +184,23 @@ def test_complexity_conversions() -> None:
     farrow = FarrowComplexityConstraint(
         5, adder_weight=0, register_weight=3, subfilters=[1]
     )
-    converted_farrow = farrow.to_objective().to_constraint(7)
+    with pytest.warns(UserWarning, match="use FarrowFilterOrderObjective"):
+        converted_farrow = farrow.to_objective().to_constraint(7)
     assert converted_farrow.bound == 7
     assert converted_farrow.subfilters == (1,)
     assert converted_farrow.adder_weight == 0
     assert converted_farrow.register_weight == 3
+
+
+@pytest.mark.parametrize("register_weight", [0.25, 3])
+@pytest.mark.parametrize("kind", [ComplexityObjective, FarrowComplexityObjective])
+def test_register_only_complexity_warns_about_order_objective(
+    register_weight: float,
+    kind: type,
+) -> None:
+    with pytest.warns(UserWarning, match="use .*FilterOrderObjective") as warnings:
+        kind(adder_weight=0, register_weight=register_weight)
+    assert warnings[0].filename == __file__
 
 
 @pytest.mark.parametrize(

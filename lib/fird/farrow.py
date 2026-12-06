@@ -5,6 +5,7 @@ Frequencies are normalized to Nyquist. Delays and tap offsets are in samples.
 The polynomial basis is :math:`\mu^p`; subfilter :math:`p` multiplies that power of :math:`\mu`.
 """
 
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
@@ -1335,6 +1336,13 @@ class FarrowComplexityObjective(FarrowObjective):
         Selected branches, defaulting to all. Finite coefficient bounds are
         required. Positive adder weight additionally requires fixed-point
         precision on selected branches; mixed precision is supported.
+
+    Warns
+    -----
+    UserWarning
+        With zero adder weight, this minimizes a positive multiple of total
+        subfilter order. Use :class:`~fird.farrow.FarrowFilterOrderObjective`
+        with ``aggregation="total"`` and the same ``subfilters`` selection.
     """
 
     def __init__(
@@ -1348,6 +1356,14 @@ class FarrowComplexityObjective(FarrowObjective):
             adder_weight, register_weight
         )
         self.subfilters = None if subfilters is None else tuple(subfilters)
+        if self.adder_weight == 0:
+            warnings.warn(
+                "With adder_weight=0, FarrowComplexityObjective minimizes total "
+                "subfilter order; use FarrowFilterOrderObjective(aggregation='total') "
+                "with the same subfilters instead.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     def add_to_problem(self, designer: FarrowDesigner) -> None:
         designer.problem.objective = pyo.Objective(

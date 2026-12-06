@@ -74,6 +74,8 @@ Supported features
   Farrow subfilter order, using binary nonzero-coefficient indicators.
 - Weighted FIR and Farrow hardware complexity from CSD multiplier adders,
   structural adders, and word registers, with symmetry folding.
+- Joint FIR coefficient selection and CSD subexpression sharing, including
+  adder budgets and a total-complexity variant with register costs.
 - Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
   and access to solver settings.
 
@@ -200,6 +202,17 @@ For minimizing signed-power-of-two terms using mixed-integer linear programming:
 
 The paper formulates SPT-term minimization under frequency-response requirements
 and describes preprocessing to reduce the optimization problem.
+
+For jointly optimizing FIR coefficients and shared CSD subexpressions:
+
+- O. Gustafsson and L. Wanhammar,
+  "`Design of linear-phase FIR filters combining subexpression sharing with MILP
+  <https://doi.org/10.1109/MWSCAS.2002.1186957>`__,"
+  *Proc. Midwest Symposium on Circuits and Systems*, vol. 3, pp. III-9–III-12, 2002.
+
+See :class:`~fird.objective.SubexpressionSharingObjective` and the
+``subexpression_sharing=True`` variant of
+:class:`~fird.objective.ComplexityObjective`.
 
 For optimization-based Farrow filter design:
 

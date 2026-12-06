@@ -55,6 +55,10 @@ local_scheme = "node-and-date"
 parentdir_prefix_version = "fdir-"
 fallback_version = "0.0+UNKNOWN"
 
+[tool.codespell]
+# Preserve these URL components while checking the same words in prose.
+uri-ignore-words-list = "ist,repid"  # codespell:ignore ist,repid
+
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.
 exclude = [".git", ".vscode", "_build", "build"]

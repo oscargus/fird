@@ -1,3 +1,4 @@
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from types import NotImplementedType
@@ -10,13 +11,19 @@ from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
+from fird._sharing import _fir_shared_adders, _sharing_options
 from fird._spt import _spt_terms
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from fird.constraint import Constraint, LinearConstraint, QuadraticConstraint
+    from fird.constraint import (
+        Constraint,
+        LinearConstraint,
+        QuadraticConstraint,
+        SubexpressionSharingConstraint,
+    )
 
 
 class Objective(ABC):
@@ -1086,7 +1093,7 @@ class L1CoefficientsObjective(Objective):
 
 class ComplexityObjective(Objective):
     r"""
-    Minimize weighted adders and word registers in a folded direct-form FIR.
+    Minimize weighted FIR adders and word registers.
 
     For each independent coefficient let :math:`T_i` be its CSD term count,
     :math:`z_i` its nonzero indicator, :math:`K=\sum_i z_i`, and
@@ -1094,7 +1101,10 @@ class ComplexityObjective(Objective):
     Multiplier adders number :math:`\sum_i\left(T_i-z_i\right)`; structural
     adders number :math:`P+K-a`, including symmetry pre-adders/subtractors and
     accumulation. Thus :math:`A=\sum_iT_i+P-a`. Shifts and signs are free;
-    coefficients do not share partial products. The zero filter costs zero.
+    coefficients do not share partial products by default. The zero filter costs zero.
+    With ``subexpression_sharing=True``, multiplier cost instead uses the common
+    input CSD pattern model of :class:`~fird.objective.SubexpressionSharingObjective`;
+    the structural-adder count and register formula are retained.
 
     Registers number :math:`R=qN`, where :math:`q` is ``period`` and :math:`N`
     is the effective order from :class:`~fird.objective.FilterOrderObjective`.
@@ -1107,20 +1117,53 @@ class ComplexityObjective(Objective):
         Finite nonnegative costs; at least one must be positive. Zero register
         weight omits order variables and their constraints. Zero adder weight
         omits CSD variables and permits continuous coefficients.
+    subexpression_sharing : bool, default: False
+        Jointly optimize reusable CSD patterns for the multiplier block instead
+        of using independent CSD multipliers. Applies when adder weight is positive.
+    max_pattern_terms : int, optional
+        Maximum digits per shared pattern; None permits all fitting patterns.
+        Only used with subexpression sharing. One disables shared patterns.
+    max_patterns : int, default: 10000
+        Candidate-pattern limit when subexpression sharing is enabled.
 
     Notes
     -----
     Positive adder weight requires fixed-point precision and finite
     :class:`~fird.bound.Bound` endpoints on unfixed independent coefficients.
     :class:`~fird.constraint.ComplexityConstraint` limits the same cost.
+
+    Warns
+    -----
+    UserWarning
+        With zero adder weight, this minimizes a positive multiple of filter
+        order. Use :class:`~fird.objective.FilterOrderObjective` for that purpose.
     """
 
     _need_Linf = True
 
-    def __init__(self, *, adder_weight: float = 1, register_weight: float = 1) -> None:
+    def __init__(
+        self,
+        *,
+        adder_weight: float = 1,
+        register_weight: float = 1,
+        subexpression_sharing: bool = False,
+        max_pattern_terms: int | None = None,
+        max_patterns: int = 10000,
+    ) -> None:
         self.adder_weight, self.register_weight = _complexity_weights(
             adder_weight, register_weight
         )
+        self.subexpression_sharing = subexpression_sharing
+        self.max_pattern_terms, self.max_patterns = _sharing_options(
+            max_pattern_terms, max_patterns
+        )
+        if self.adder_weight == 0:
+            warnings.warn(
+                "With adder_weight=0, ComplexityObjective minimizes a positive "
+                "multiple of filter order; use FilterOrderObjective instead.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     def expression(
         self,
@@ -1145,6 +1188,9 @@ class ComplexityObjective(Objective):
             period=period,
             adder_weight=self.adder_weight,
             register_weight=self.register_weight,
+            subexpression_sharing=self.subexpression_sharing,
+            max_pattern_terms=self.max_pattern_terms,
+            max_patterns=self.max_patterns,
         )
 
     def to_constraint(self, bound: float) -> "Constraint":
@@ -1159,7 +1205,92 @@ class ComplexityObjective(Objective):
         from fird.constraint import ComplexityConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return ComplexityConstraint(
-            bound, adder_weight=self.adder_weight, register_weight=self.register_weight
+            bound,
+            adder_weight=self.adder_weight,
+            register_weight=self.register_weight,
+            subexpression_sharing=self.subexpression_sharing,
+            max_pattern_terms=self.max_pattern_terms,
+            max_patterns=self.max_patterns,
+        )
+
+
+class SubexpressionSharingObjective(Objective):
+    """
+    Minimize FIR adders with shared CSD subexpressions.
+
+    Jointly select fixed-point coefficients and reusable signed-digit patterns
+    following Gustafsson and Wanhammar, MWSCAS 2002, DOI
+    ``10.1109/MWSCAS.2002.1186957``. A pattern is built from a smaller available
+    pattern and one signed digit. Its adder is counted once across the common
+    input multiplier block. Coefficient combination and symmetry-related
+    structural additions are also counted. Shifts and signs are free.
+
+    Parameters
+    ----------
+    max_pattern_terms : int, optional
+        Maximum nonzero digits per shared pattern. None permits all patterns
+        fitting the bounded coefficients. One disables shared patterns and
+        recovers independent CSD multiplier costs. Limits restrict the search
+        space; they do not limit total digits per coefficient.
+    max_patterns : int, default: 10000
+        Maximum number of candidate shared patterns before raising ValueError.
+        Pattern counts grow rapidly with coefficient width. Tighten bounds or
+        limit pattern terms to reduce model size.
+
+    Notes
+    -----
+    Requires fixed-point precision and finite native bounds on unfixed taps.
+    Includes a CSD carry digit. Fixed coefficients use only matching patterns.
+    The zero filter costs zero; symmetry copies share coefficient products.
+    Counts additions and subtractions, excluding registers, word widths,
+    pipeline stages, and cascade hardware. This optimizes within CSD pattern
+    sharing, not unrestricted adder graphs. The designer's gain remains fixed.
+    Compatible specifications produce MILPs; quadratic costs or constraints
+    retain their existing solver requirements.
+
+    The model block ``SharedSubexpressions`` exposes ``available`` patterns,
+    ``uses[index, sign, shift, pattern]``, ``multiplier_adders``,
+    ``structural_adders``, and ``total_adders``. Pattern values are positive
+    odd integers; uses apply a sign and a left shift in coefficient-grid units.
+    """
+
+    _need_Linf = True
+
+    def __init__(
+        self, *, max_pattern_terms: int | None = None, max_patterns: int = 10000
+    ) -> None:
+        self.max_pattern_terms, self.max_patterns = _sharing_options(
+            max_pattern_terms, max_patterns
+        )
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        fractional_bits: int | None = None,
+        Linf_coefficients: pyo.Var | None = None,
+        **kwargs: object,
+    ) -> NumericValue:
+        return _fir_shared_adders(
+            problem,
+            coefficients,
+            Linf_coefficients,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+            max_pattern_terms=self.max_pattern_terms,
+            max_patterns=self.max_patterns,
+        )
+
+    def to_constraint(self, bound: int) -> "SubexpressionSharingConstraint":
+        """Return an adder budget preserving the pattern-search settings."""
+        from fird.constraint import SubexpressionSharingConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return SubexpressionSharingConstraint(
+            bound,
+            max_pattern_terms=self.max_pattern_terms,
+            max_patterns=self.max_patterns,
         )
 
 

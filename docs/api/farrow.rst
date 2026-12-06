@@ -187,6 +187,15 @@ constraints, unless another component requires them. Zero adder weight omits
 CSD variables and permits continuous branches. Objective/constraint conversion
 preserves weights and selection.
 
+.. warning::
+
+   With zero adder weight and positive register weight,
+   :class:`~fird.farrow.FarrowComplexityObjective` minimizes a positive multiple
+   of total subfilter order. Prefer
+   :class:`~fird.farrow.FarrowFilterOrderObjective` with ``aggregation="total"``
+   and the same ``subfilters`` selection. Constructing a register-only
+   complexity objective emits a ``UserWarning``.
+
 SCIP is selected for quadratic constraints and mixed-integer quadratic
 objectives. HiGHS is selected for LP, MILP, and continuous QP designs. Both are
 installed with fird. An explicit solver overrides this selection. SCIP

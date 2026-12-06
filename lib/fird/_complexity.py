@@ -6,6 +6,7 @@ import numpy as np
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird._sharing import _fir_shared_adders
 from fird._spt import SPTEntry, _csd_digits, _spt_terms
 
 
@@ -92,18 +93,34 @@ def _fir_complexity(
     period: int,
     adder_weight: float,
     register_weight: float,
+    subexpression_sharing: bool = False,
+    max_pattern_terms: int | None = None,
+    max_patterns: int = 10000,
 ) -> NumericValue:
     if indicators is None:
         raise ValueError("Linf_coefficients must be provided for complexity costs")
     cost = 0
     if adder_weight:
-        cost += adder_weight * _adder_cost(
-            problem,
-            0,
-            [(i, var, fractional_bits) for i, var in coefficients.items()],
-            list(indicators.values()),
-            [bool(odd_order or i) for i in coefficients],
+        adders = (
+            _fir_shared_adders(
+                problem,
+                coefficients,
+                indicators,
+                odd_order=odd_order,
+                fractional_bits=fractional_bits,
+                max_pattern_terms=max_pattern_terms,
+                max_patterns=max_patterns,
+            )
+            if subexpression_sharing
+            else _adder_cost(
+                problem,
+                0,
+                [(i, var, fractional_bits) for i, var in coefficients.items()],
+                list(indicators.values()),
+                [bool(odd_order or i) for i in coefficients],
+            )
         )
+        cost += adder_weight * adders
     if register_weight:
         cost += (
             register_weight
