@@ -3,7 +3,8 @@ fird
 
 fird is an open-source toolbox for optimizing FIR and Farrow filters with
 continuous or fixed-point coefficients. It supports linear and quadratic
-optimization, including mixed-integer designs.
+optimization, including mixed-integer designs, and nonlinear optimization of
+FIR interconnections.
 
 The key thing to note is that fird clearly separates :doc:`api/objective` and :doc:`api/constraint`.
 Constraints specify requirements, while the objective describes what to
@@ -56,6 +57,8 @@ Supported features
 - Nyquist coefficient constraints for interpolation filters.
 - Design of one stage of a multistage filter using the known cascade response
   for supported frequency specifications.
+- Joint optimization of :doc:`FIR interconnections <api/expression>`, including
+  cascades and aligned parallel branches, with coefficient warm starts.
 - Plotting of FIR frequency objectives and constraints in Matplotlib figures.
 - Export of fixed-point FIR coefficients as NumPy arrays or
   `APyTypes <https://apytypes.org/>`__ fixed-point arrays.

@@ -10,10 +10,13 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
+from fird.bound import Bound
 from fird.constraint import PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
 from fird.util import expand
 
@@ -167,3 +170,48 @@ fig.show()
 # %%
 # It may now be possible to obtain a slightly better second-stage filter and so on.
 # However, as the combined filter is a non-convex problem, it may not converge to the global minimum.
+
+# %%
+# Finally optimize both stages simultaneously, starting from the alternating
+# designs. Upsampling here inserts zeros between coefficients; the complete
+# expression is evaluated at the final sample rate. Finite stage bounds limit
+# reciprocal rescaling of the cascade factors.
+first_bank = FIRCoefficients(31, bounds=Bound(lower=-1, upper=1))
+second_bank = FIRCoefficients(17, bounds=Bound(lower=-1, upper=1))
+first = FIRView(first_bank)
+second = FIRView(second_bank)
+overall = first.upsample(2) * second
+joint = JointFIRDesigner(
+    {"first": first, "second": second, "overall": overall},
+    overall.objective(total_objective),
+    overall.constraint(total_constraint),
+)
+solver = pyo.SolverFactory("scip_direct")
+solver.options["limits/time"] = 15
+result = joint.solve(
+    solver,
+    initial_coefficients={
+        first_bank: h1_new[len(h1_new) // 2 :],
+        second_bank: h2_new[len(h2_new) // 2 :],
+    },
+)
+print(f"Joint re-optimization termination: {result.solver.termination_condition}")
+print(f"Joint stopband attenuation: {-20 * math.log10(joint.objective_value):.2f} dB")
+
+# %%
+# Compare the alternating solution with the jointly optimized cascade. A time
+# limit can leave a useful feasible solution without proving global optimality.
+combined_joint = joint.get_impulse_response("overall")
+frequencies = np.linspace(0, 1, 8193)
+response_joint = np.abs(joint.frequency_response("overall", frequencies))
+stop_samples = ((frequencies >= 0.3) & (frequencies <= 0.7)) | (frequencies >= 0.8)
+print(
+    f"Dense-grid passband error: {np.max(abs(response_joint[frequencies <= 0.2] - 1)):.6g}"
+)
+print(f"Dense-grid stopband peak: {np.max(response_joint[stop_samples]):.6g}")
+fig, ax = plt.subplots()
+freqz_fir(combined, ax=ax, style="magnitude", label="Alternating design")
+freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint re-optimization")
+ax.set_ylim(-140, 5)
+ax.legend()
+fig.show()

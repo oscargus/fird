@@ -1,0 +1,229 @@
+"""Filter interconnections, alignment and solver coefficient starts."""
+
+import io
+
+import numpy as np
+import pyomo.environ as pyo
+import pytest
+
+from fird._solver_start import _ScipStart
+from fird.bound import Bound
+from fird.constraint import LinearConstraint
+from fird.expression import FIRDelay
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+from fird.objective import (
+    CompoundObjective,
+    LinearObjective,
+    MinimaxObjective,
+    QuadraticObjective,
+)
+
+
+def test_joint_cascade_optimizes_stages_with_continuous_start() -> None:
+    a = FIRCoefficients(0, bounds=Bound(lower=0.5, upper=3))
+    b = FIRCoefficients(0, bounds=Bound(lower=0.5, upper=3))
+    first, second = FIRView(a), FIRView(b)
+    total = first * second
+    designer = JointFIRDesigner(
+        {"total": total},
+        total.objective(LinearObjective([0], [6], [1])),
+        first.constraint(LinearConstraint([0], [2], [0])),
+    )
+    log = io.StringIO()
+    result = designer.solve(initial_coefficients={a: [2], b: [2]}, log=log)
+    assert pyo.check_optimal_termination(result)
+    np.testing.assert_allclose(designer.get_coefficients(a), [2], atol=1e-6)
+    np.testing.assert_allclose(designer.get_coefficients(b), [3], atol=1e-6)
+    assert designer.objective_value == pytest.approx(0, abs=1e-6)
+    assert "Warm start" in log.getvalue()
+    assert pyo.check_optimal_termination(designer.solve(warm_start=True))
+
+
+def test_frm_expressions_match_convolution_and_complex_response() -> None:
+    a = FIRCoefficients(
+        4, bounds=Bound(lower=[0.5, 0.125, 0.125], upper=[0.5, 0.125, 0.125])
+    )
+    b = FIRCoefficients(2, bounds=Bound(lower=[0.5, 0.25], upper=[0.5, 0.25]))
+    c = FIRCoefficients(2, bounds=Bound(lower=[0.25, 0.125], upper=[0.25, 0.125]))
+    p = FIRView(a).upsample(3)
+    ma, mc = FIRView(b), FIRView(c)
+    total = p * ma + (FIRDelay(6) - p) * mc
+    designer = JointFIRDesigner({"total": total}, CompoundObjective([]))
+    designer.solve(initial_coefficients={})
+    prototype = np.zeros(13)
+    prototype[::3] = [0.125, 0.125, 0.5, 0.125, 0.125]
+    complement = -prototype.copy()
+    complement[6] += 1
+    expected = np.convolve(prototype, [0.25, 0.5, 0.25]) + np.convolve(
+        complement, [0.125, 0.25, 0.125]
+    )
+    np.testing.assert_allclose(designer.get_impulse_response("total"), expected)
+    frequencies = np.linspace(0, 1, 21)
+    response = (
+        np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(expected)))) @ expected
+    )
+    np.testing.assert_allclose(
+        designer.frequency_response("total", frequencies), response, atol=1e-12
+    )
+    assert total.group_delay == 7
+
+
+@pytest.mark.parametrize("operator", ["add", "subtract"])
+def test_parallel_branches_reject_misalignment(operator: str) -> None:
+    a = FIRView(FIRCoefficients(2))
+    combine = a.__add__ if operator == "add" else a.__sub__
+    with pytest.raises(ValueError, match="group delays"):
+        combine(a.delay(1))
+    with pytest.raises(ValueError, match="normalization gains"):
+        combine(2 * a)
+    with pytest.raises(ValueError, match="matching symmetry"):
+        combine(FIRView(FIRCoefficients(2, even_symmetry=False)))
+    with pytest.raises(ValueError, match="group delays"):
+        combine(FIRView(FIRCoefficients(3)))
+
+
+def test_physical_scaling_gain_and_explicit_delay() -> None:
+    a = FIRCoefficients(2, bounds=Bound(lower=[0.5, 0.25], upper=[0.5, 0.25]))
+    view = FIRView(a)
+    total = (2 * view).delay(2) - FIRDelay(3, gain=2)
+    designer = JointFIRDesigner({"total": total}, CompoundObjective([]))
+    designer.solve(initial_coefficients={})
+    np.testing.assert_allclose(
+        designer.get_impulse_response("total"), [0, 0, 0.5, -1, 0.5]
+    )
+    assert total.group_delay == 3
+    np.testing.assert_allclose(
+        designer.frequency_response("total", [0], normalized=True), [0]
+    )
+
+
+@pytest.mark.parametrize("bits", [None, 2])
+@pytest.mark.parametrize("start", [[np.nan], [1, 2], [-1], [4]])
+def test_invalid_initial_coefficients_rejected(bits: int | None, start: list) -> None:
+    bank = FIRCoefficients(0, fractional_bits=bits, bounds=Bound(lower=0, upper=3))
+    view = FIRView(bank)
+    designer = JointFIRDesigner(
+        {"a": view}, view.objective(QuadraticObjective([0, 1], [1]))
+    )
+    with pytest.raises(ValueError, match="initial coefficient"):
+        designer.solve(initial_coefficients={bank: start})
+
+
+def test_fixed_point_start_must_be_on_grid() -> None:
+    bank = FIRCoefficients(0, fractional_bits=2)
+    view = FIRView(bank)
+    designer = JointFIRDesigner({"a": view}, CompoundObjective([]))
+    with pytest.raises(ValueError, match="off its grid"):
+        designer.solve(initial_coefficients={bank: [0.1]})
+
+
+def test_scip_receives_continuous_values_before_optimization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=0, upper=3))
+    view = FIRView(bank)
+    designer = JointFIRDesigner(
+        {"a": view}, view.objective(LinearObjective([0], [1], [1]))
+    )
+    observed = []
+    submit = _ScipStart._mipstart
+
+    def record(self: _ScipStart) -> None:
+        observed.extend(
+            var.value
+            for var in self._pyomo_var_to_solver_var_map
+            if not var.is_integer()
+        )
+        submit(self)
+
+    monkeypatch.setattr(_ScipStart, "_mipstart", record)
+    solver = pyo.SolverFactory("scip_direct")
+    solver.options["limits/nodes"] = 0
+    result = designer.solve(solver, initial_coefficients={bank: [1]})
+    assert 1 in observed
+    assert designer.objective_value == pytest.approx(0)
+    assert result.solver.termination_condition in (
+        pyo.TerminationCondition.optimal,
+        pyo.TerminationCondition.maxEvaluations,
+    )
+    assert not solver.config.warmstart_discrete_vars
+
+
+def test_fixed_point_cascade_preserves_both_bank_grids() -> None:
+    a = FIRCoefficients(0, fractional_bits=1, bounds=Bound(lower=0.5, upper=1))
+    b = FIRCoefficients(0, fractional_bits=2, bounds=Bound(lower=0.25, upper=1))
+    total = FIRView(a) * FIRView(b)
+    designer = JointFIRDesigner(
+        {"total": total}, total.objective(LinearObjective([0], [0.375], [1]))
+    )
+    result = designer.solve(initial_coefficients={a: [0.5], b: [0.5]})
+    assert pyo.check_optimal_termination(result)
+    assert designer.objective_value == pytest.approx(0, abs=1e-6)
+    assert (2 * designer.get_coefficients(a)[0]).is_integer()
+    assert (4 * designer.get_coefficients(b)[0]).is_integer()
+
+
+def test_cascade_least_squares_matches_equivalent_impulse_energy() -> None:
+    a = FIRCoefficients(
+        2, even_symmetry=False, bounds=Bound(lower=[0, 0.5], upper=[0, 0.5])
+    )
+    b = FIRCoefficients(1, even_symmetry=False, bounds=Bound(lower=0.25, upper=0.25))
+    total = FIRView(a) * FIRView(b)
+    designer = JointFIRDesigner(
+        {"total": total}, total.objective(QuadraticObjective([0, 1], [0]))
+    )
+    result = designer.solve(initial_coefficients={})
+    assert pyo.check_optimal_termination(result)
+    taps = np.convolve([-0.5, 0, 0.5], [-0.25, 0.25])
+    np.testing.assert_allclose(designer.get_impulse_response("total"), taps)
+    assert designer.objective_value == pytest.approx(np.sum(taps**2), abs=1e-7)
+
+
+@pytest.mark.parametrize(
+    ("method", "argument"),
+    [("delay", -1), ("delay", 0.5), ("upsample", 0), ("upsample", 1.5)],
+)
+def test_invalid_integer_operations_rejected(method: str, argument: float) -> None:
+    view = FIRView(FIRCoefficients(0))
+    with pytest.raises(ValueError, match="integer"):
+        getattr(view, method)(argument)
+
+
+def test_unknown_bank_and_fixed_value_initializations_rejected() -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=1, upper=1))
+    view = FIRView(bank)
+    designer = JointFIRDesigner({"a": view}, CompoundObjective([]))
+    with pytest.raises(ValueError, match="unknown bank"):
+        designer.solve(initial_coefficients={FIRCoefficients(0): [1]})
+    with pytest.raises(ValueError, match="fixed value"):
+        designer.solve(initial_coefficients={bank: [0]})
+
+
+def test_shared_subexpression_has_one_model_block() -> None:
+    bank = FIRCoefficients(2, bounds=Bound(lower=0, upper=1))
+    leaf = FIRView(bank)
+    shared = leaf * leaf
+    total = shared + shared
+    designer = JointFIRDesigner(
+        {"total": total, "shared": shared}, CompoundObjective([])
+    )
+    assert designer._nodes == (leaf, shared, total)
+    assert designer.banks == (bank,)
+
+
+def test_quadratic_minimax_start_initializes_error_envelope() -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=0, upper=3))
+    leaf = FIRView(bank)
+    designer = JointFIRDesigner(
+        {"a": leaf},
+        MinimaxObjective(
+            [
+                leaf.objective(QuadraticObjective([0, 1], [1])),
+                leaf.objective(QuadraticObjective([0, 1], [2])),
+            ]
+        ),
+    )
+    solver = pyo.SolverFactory("scip_direct")
+    solver.options["limits/nodes"] = 0
+    designer.solve(solver, initial_coefficients={bank: [1.5]})
+    assert designer.objective_value == pytest.approx(0.25)

@@ -4,12 +4,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Integral, Real
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from warnings import warn
 
 import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
+from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._solver_log import (
@@ -18,21 +19,27 @@ from fird._solver_log import (
     _solver_logging,
     _solver_name,
 )
+from fird._solver_start import _initialize_epigraphs, _start_solver
 from fird.bound import Bound, _CoefficientBoundSolver
 from fird.constraint import (
     Constraint,
     L1CoefficientsConstraint,
+    LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
+    QuadraticConstraint,
     SharingConstraint,
     SPTTermConstraint,
 )
 from fird.designer import FIRDesigner
+from fird.expression import FIRDelay, FIRExpression, _nodes, _Operation
 from fird.objective import (
     CompoundObjective,
     L1CoefficientsObjective,
+    LinearObjective,
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
     Objective,
+    QuadraticObjective,
     SharingObjective,
     SPTTermObjective,
 )
@@ -315,7 +322,7 @@ class FIRCoefficients(FIRTapMap):
         return _BoundConstraint(self, constraint)
 
 
-class FIRView(_Frozen):
+class FIRView(_Frozen, FIRExpression):
     """
     Named-response specification target backed by shared coefficient references.
 
@@ -375,6 +382,21 @@ class FIRView(_Frozen):
                 "FIRView requires a structurally symmetric or antisymmetric tap map"
             )
         self._configured = True
+
+    def _layout(self) -> tuple[int, int, bool, float]:
+        length = (len(self.coefficients) - 1) * self.period + 1
+        symmetry = self.even_symmetry
+        if self.cascade_filter is not None:
+            taps = self.cascade_filter
+            if np.array_equal(taps, taps[::-1]):
+                even = True
+            elif np.array_equal(taps, -taps[::-1]):
+                even = False
+            else:
+                raise ValueError("composed views require a linear-phase known cascade")
+            length += len(taps) - 1
+            symmetry = symmetry == even
+        return length, 0, symmetry, self.gain
 
     @classmethod
     def from_taps(cls, taps: Sequence, **kwargs: object) -> "FIRView":
@@ -468,7 +490,9 @@ class _SetupObjective(Objective):
 
 
 class _BoundObjective(Objective):
-    def __init__(self, target: FIRView | FIRCoefficients, spec: Objective) -> None:
+    def __init__(
+        self, target: FIRExpression | FIRCoefficients, spec: Objective
+    ) -> None:
         self.target, self.spec = target, spec
 
     def expression(
@@ -481,7 +505,9 @@ class _BoundObjective(Objective):
 
 
 class _BoundConstraint(Constraint):
-    def __init__(self, target: FIRView | FIRCoefficients, spec: Constraint) -> None:
+    def __init__(
+        self, target: FIRExpression | FIRCoefficients, spec: Constraint
+    ) -> None:
         self.target, self.spec = target, spec
 
     def add_to_problem(
@@ -516,7 +542,7 @@ def _settings(local: FIRDesigner) -> dict:
 
 
 def _cost(
-    target: FIRView | FIRCoefficients, spec: Objective, local: FIRDesigner
+    target: FIRExpression | FIRCoefficients, spec: Objective, local: FIRDesigner
 ) -> object:
     if isinstance(target, FIRCoefficients):
         if isinstance(spec, CompoundObjective):
@@ -560,14 +586,43 @@ def _precision(taps: FIRTapMap) -> int | None:
     return bits
 
 
+def _center_pad(taps: list, length: int) -> list:
+    padding = (length - len(taps)) // 2
+    return [0] * padding + taps + [0] * padding
+
+
+def _convolve(a: list, b: list) -> list:
+    return [
+        pyo.quicksum(
+            a[i] * b[k - i] for i in range(max(0, k - len(b) + 1), min(len(a), k + 1))
+        )
+        for k in range(len(a) + len(b) - 1)
+    ]
+
+
+def _check_expression_spec(spec: Objective | Constraint) -> None:
+    if isinstance(spec, (CompoundObjective, MinimaxObjective)):
+        for child in _children(spec):
+            _check_expression_spec(child)
+    elif not isinstance(
+        spec,
+        (LinearObjective, QuadraticObjective, LinearConstraint, QuadraticConstraint),
+    ):
+        raise TypeError(
+            "interconnections accept response specifications; "
+            "bind coefficient and hardware costs to banks or FIRView leaves"
+        )
+
+
 class JointFIRDesigner:
     """
     Optimize several linear-phase FIR views in one shared coefficient model.
 
     Parameters
     ----------
-    filters : mapping of str to FIRView
-        Nonempty named views. Reusing the same view under two names is allowed.
+    filters : mapping of str to FIRExpression
+        Nonempty named views or filter interconnections. Reusing an expression
+        under two names is allowed. Subexpressions share their model blocks.
     objective : Objective
         Bound view/bank objectives, or their weighted sums and minimax combinations.
     constraints : Constraint or sequence of Constraint, optional
@@ -589,7 +644,7 @@ class JointFIRDesigner:
 
     def __init__(
         self,
-        filters: Mapping[str, FIRView],
+        filters: Mapping[str, FIRExpression],
         objective: Objective,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
@@ -601,10 +656,12 @@ class JointFIRDesigner:
                 "filters must be a nonempty mapping of names to FIRView objects"
             )
         if any(
-            not isinstance(name, str) or not name or not isinstance(view, FIRView)
+            not isinstance(name, str) or not name or not isinstance(view, FIRExpression)
             for name, view in filters.items()
         ):
-            raise TypeError("filters must map nonempty strings to FIRView objects")
+            raise TypeError(
+                "filters must map nonempty strings to FIRExpression objects"
+            )
         if not isinstance(objective, Objective):
             raise TypeError("objective must be an Objective")
         if not isfinite(bigM) or bigM <= 0:
@@ -632,20 +689,24 @@ class JointFIRDesigner:
         if any(not isinstance(spec, _BoundConstraint) for spec in constraints):
             raise TypeError("joint constraints must be bound to a view or bank")
         bindings.extend(constraints)
-        views = tuple(dict.fromkeys(filters.values()))
+        views = _nodes(tuple(filters.values()))
+        self._nodes = views
         if any(
-            isinstance(binding.target, FIRView) and binding.target not in views
+            isinstance(binding.target, FIRExpression) and binding.target not in views
             for binding in bindings
         ):
             raise ValueError("bound view is not present in filters")
         banks = dict.fromkeys(
             bank
             for view in views
+            if isinstance(view, FIRView)
             for tap in view.coefficients
             for bank, _, _ in tap.terms
         )
         for view in views:
-            if isinstance(view.coefficients, FIRCoefficients):
+            if isinstance(view, FIRView) and isinstance(
+                view.coefficients, FIRCoefficients
+            ):
                 banks[view.coefficients] = None
         for binding in bindings:
             if isinstance(binding.target, FIRCoefficients):
@@ -678,6 +739,7 @@ class JointFIRDesigner:
         used = {
             (bank, index)
             for view in views
+            if isinstance(view, FIRView)
             for tap in view.coefficients
             for bank, index, _ in tap.terms
         }
@@ -711,6 +773,9 @@ class JointFIRDesigner:
                 stacklevel=2,
             )
         for index, view in enumerate(views):
+            if not isinstance(view, FIRView):
+                self._build_expression(view, index, bindings)
+                continue
             taps = view.coefficients
             bits = _precision(taps)
             independent = taps._taps[len(taps) // 2 :]
@@ -746,6 +811,106 @@ class JointFIRDesigner:
         for constraint in constraints:
             constraint.add_to_problem(model, None)
 
+    def _core_taps(self, node: FIRExpression) -> list:
+        local = self.problem._joint_contexts[node]
+        right = [
+            v / 2 ** (local._fractional_bits or 0) for v in local._coefficients.values()
+        ]
+        left = list(reversed(right if local._odd_order else right[1:]))
+        if not local._even_symmetry:
+            left = [-tap for tap in left]
+        taps = left + right
+        if isinstance(node, FIRView):
+            taps = [
+                tap if i % node.period == 0 else 0
+                for i in range((len(taps) - 1) * node.period + 1)
+                for tap in [taps[i // node.period]]
+            ]
+            if node.cascade_filter is not None:
+                taps = _convolve(taps, list(node.cascade_filter))
+        return taps
+
+    def _expression_taps(self, node: FIRExpression, *, realized: bool = False) -> list:
+        if isinstance(node, FIRDelay):
+            return [node.gain]
+        read = self._realized_core if realized else self._core_taps
+        a = read(node.inputs[0])
+        if node.kind == "cascade":
+            return _convolve(a, read(node.inputs[1]))
+        if node.kind in ("add", "subtract"):
+            b = read(node.inputs[1])
+            size = max(len(a), len(b))
+            a = _center_pad(a, size)
+            b = _center_pad(b, size)
+            sign = 1 if node.kind == "add" else -1
+            return [x + sign * y for x, y in zip(a, b, strict=True)]
+        if node.kind == "upsample":
+            factor = int(node.argument)
+            return [
+                a[i // factor] if i % factor == 0 else 0
+                for i in range((len(a) - 1) * factor + 1)
+            ]
+        if node.kind == "scale":
+            return [node.argument * tap for tap in a]
+        return a
+
+    def _realized_core(self, node: FIRExpression) -> list:
+        if not isinstance(node, FIRView):
+            return self._expression_taps(node, realized=True)
+        values = [pyo.value(self._tap_expression(tap)) for tap in node.coefficients]
+        taps = [
+            values[i // node.period] if i % node.period == 0 else 0
+            for i in range((len(values) - 1) * node.period + 1)
+        ]
+        if node.cascade_filter is not None:
+            taps = _convolve(taps, list(node.cascade_filter))
+        return taps
+
+    def _build_expression(
+        self, node: FIRExpression, index: int, bindings: list
+    ) -> None:
+        specs = [binding.spec for binding in bindings if binding.target is node]
+        for spec in specs:
+            _check_expression_spec(spec)
+        length, _, symmetry, gain = node._layout()
+        taps = self._expression_taps(node)
+        independent = taps[length // 2 :]
+        if isinstance(node, _Operation) and node.kind == "cascade":
+            intervals = [compute_bounds_on_expr(tap) for tap in independent]
+            local = FIRDesigner(
+                length - 1,
+                _SetupObjective(specs),
+                even_symmetry=symmetry,
+                gain=gain,
+                bounds=Bound(
+                    lower=[lo for lo, _ in intervals], upper=[hi for _, hi in intervals]
+                ),
+            )
+            for var, tap in zip(local._coefficients.values(), independent, strict=True):
+                self.problem.constraints.add(var == tap)
+        else:
+            block = pyo.ConcreteModel()
+            block.constraints = pyo.ConstraintList()
+            block.FilterTap = pyo.Expression(
+                range(len(independent)), initialize=dict(enumerate(independent))
+            )
+            local = SimpleNamespace(
+                _problem=block,
+                _coefficients=block.FilterTap,
+                _odd_order=bool((length - 1) % 2),
+                _even_symmetry=symmetry,
+                _fractional_bits=None,
+                _gain=gain,
+                _period=1,
+                _cascade_filter=None,
+                _L1_coefficients=None,
+                _Linf_coefficients=None,
+            )
+        if hasattr(local._problem, "objective"):
+            local._problem.objective.deactivate()
+        self.problem.add_component(f"view_{index}", local._problem)
+        self.problem._joint_contexts[node] = local
+
     def _tap_expression(self, tap: _Tap) -> object:
         return pyo.quicksum(
             weight
@@ -769,6 +934,8 @@ class JointFIRDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        initial_coefficients: Mapping[FIRCoefficients, npt.ArrayLike] | None = None,
+        warm_start: bool = False,
         log: LogDestination = False,
         verbose: bool = False,
     ) -> SolverResults:
@@ -779,6 +946,14 @@ class JointFIRDesigner:
         ----------
         solver : str or OptSolver, optional
             Solver name or configured instance; HiGHS/SCIP selected automatically.
+        initial_coefficients : mapping of FIRCoefficients to array-like, optional
+            Physical independent coefficients in center-out order. Partial mappings
+            are allowed. Values must satisfy bounds, fixed values and bank grids.
+            Derived coefficients and response-error variables are initialized too.
+        warm_start : bool, default: False
+            Reuse current coefficient values. Supplying initial_coefficients also
+            requests a warm start. SCIP receives continuous and integer values;
+            NL solvers receive initial values through their model file.
         log : bool, text stream, or logging.Logger, default: False
             Quiet, stdout, text stream, or logger output, respectively.
         verbose : bool, default: False
@@ -800,35 +975,123 @@ class JointFIRDesigner:
                 v.is_integer() and not v.fixed
                 for v in self.problem.component_data_objects(pyo.Var, active=True)
             )
-            quadratic = self.problem.objective.expr.polynomial_degree() == 2
-            solver = "scip_direct" if nonlinear or (integer and quadratic) else "highs"
+            degree = self.problem.objective.expr.polynomial_degree()
+            solver = (
+                "scip_direct"
+                if nonlinear or degree not in (0, 1, 2) or (integer and degree == 2)
+                else "highs"
+            )
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
+        use_start = initial_coefficients is not None or warm_start
+        solve_options = {}
+        if use_start:
+            self._initialize(initial_coefficients or {})
+            solver, solve_options = _start_solver(solver)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self.problem, progress)
             progress.info(
                 "Solving %d FIR views with %s", len(self.filters), _solver_name(solver)
             )
-            result = solver.solve(self.problem, tee=progress.enabled)
+            if use_start:
+                progress.info("Warm start: coefficient and derived values initialized")
+            result = solver.solve(self.problem, tee=progress.enabled, **solve_options)
             progress.info(
                 "Joint FIR solve finished: %s", result.solver.termination_condition
             )
             return result
 
+    def _initialize(self, initial: Mapping[FIRCoefficients, npt.ArrayLike]) -> None:
+        if any(bank not in self.banks for bank in initial):
+            raise ValueError("initial_coefficients contains an unknown bank")
+        updates = []
+        for bank, supplied in initial.items():
+            variables = self.problem._joint_contexts[bank]._coefficients
+            values = np.asarray(supplied, dtype=float)
+            if values.shape != (len(variables),) or not np.all(np.isfinite(values)):
+                raise ValueError(
+                    "initial coefficients must be finite center-out arrays"
+                )
+            for var, value in zip(variables.values(), values, strict=True):
+                native = float(value * 2 ** (bank.fractional_bits or 0))
+                if bank.fractional_bits is not None:
+                    if not np.isclose(native, round(native), rtol=0, atol=1e-9):
+                        raise ValueError(
+                            f"initial coefficient {var.name} is off its grid"
+                        )
+                    native = round(native)
+                if (
+                    (var.lb is not None and native < var.lb - 1e-9)
+                    or (var.ub is not None and native > var.ub + 1e-9)
+                    or (
+                        var.fixed
+                        and not np.isclose(native, pyo.value(var), rtol=0, atol=1e-9)
+                    )
+                ):
+                    raise ValueError(
+                        f"initial coefficient {var.name} violates bounds or fixed value"
+                    )
+                updates.append((var, native))
+        for var, value in updates:
+            var.set_value(value)
+        for bank in self.banks:
+            local = self.problem._joint_contexts[bank]
+            for index, var in local._coefficients.items():
+                if var.value is None:
+                    value = (
+                        (1 if bank.filter_order % 2 == 0 else 0.5) if index == 0 else 0
+                    )
+                    value *= 2 ** (bank.fractional_bits or 0)
+                    value = max(value, var.lb) if var.lb is not None else value
+                    value = min(value, var.ub) if var.ub is not None else value
+                    var.set_value(
+                        round(value) if bank.fractional_bits is not None else value
+                    )
+        for node in self._nodes:
+            local = self.problem._joint_contexts[node]
+            if isinstance(node, FIRView):
+                taps = [self._tap_expression(tap) for tap in node.coefficients]
+                scale = 2 ** (local._fractional_bits or 0)
+            else:
+                taps = self._expression_taps(node)
+                scale = 1
+            for var, tap in zip(
+                local._coefficients.values(), taps[len(taps) // 2 :], strict=True
+            ):
+                if var.is_variable_type() and not var.fixed:
+                    var.set_value(pyo.value(tap) * scale, skip_validation=True)
+        for local in self.problem._joint_contexts.values():
+            if local._L1_coefficients is not None:
+                for index, var in local._L1_coefficients.items():
+                    var.set_value(abs(pyo.value(local._coefficients[index])))
+            if local._Linf_coefficients is not None:
+                for index, var in local._Linf_coefficients.items():
+                    var.set_value(int(pyo.value(local._coefficients[index]) != 0))
+        self.problem.FeasibilityZero.set_value(0)
+        _initialize_epigraphs(self.problem)
+
     def get_impulse_response(self, name: str) -> npt.NDArray[np.float64]:
         """
-        Return actual taps for a named view, retaining gain and tap-map scaling.
+        Return physical taps for a named view or complete interconnection.
 
         Parameters
         ----------
         name : str
-            Registered filter name. Period and a known cascade are not expanded.
+            Registered filter name. Composite expressions include all operations
+            and delays. FIRView leaves return mapped taps without expanding
+            period and a known cascade.
 
         Returns
         -------
         numpy.ndarray
             Full impulse response in physical coefficient units.
         """
+        node = self.filters[name]
+        if not isinstance(node, FIRView):
+            _, offset, _, _ = node._layout()
+            return np.asarray(
+                [0.0] * offset + [pyo.value(tap) for tap in self._realized_core(node)]
+            )
         return np.asarray(
             [
                 pyo.value(self._tap_expression(tap))
@@ -919,6 +1182,11 @@ class JointFIRDesigner:
         """
         view = self.filters[name]
         z = np.exp(-1j * np.pi * np.asarray(frequencies))
+        if not isinstance(view, FIRView):
+            response = np.polynomial.polynomial.polyval(
+                z, self.get_impulse_response(name)
+            )
+            return response / view._layout()[3] if normalized else response
         response = np.polynomial.polynomial.polyval(
             z**view.period, self.get_impulse_response(name)
         )
@@ -938,8 +1206,8 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
 
     Parameters
     ----------
-    filters : mapping of str to FIRView
-        Named, structurally linear-phase filter views.
+    filters : mapping of str to FIRExpression
+        Named, structurally linear-phase filter views or interconnections.
     constraints : Constraint or sequence of Constraint, optional
         Bound view/bank constraints defining the joint feasible set.
     bounds : mapping of FIRCoefficients to Bound, optional
@@ -950,7 +1218,7 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
 
     def __init__(
         self,
-        filters: Mapping[str, FIRView],
+        filters: Mapping[str, FIRExpression],
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
         bounds: Mapping[FIRCoefficients, Bound] | None = None,

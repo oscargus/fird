@@ -1,0 +1,79 @@
+"""
+================
+Interpolated FIR
+================
+
+Jointly refine an interpolated prototype and an image-suppression filter.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pyomo.environ as pyo
+from mplsignal import freqz_fir
+
+from fird.bound import Bound
+from fird.constraint import PiecewiseLinearConstraint
+from fird.designer import FIRDesigner
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+from fird.objective import PiecewiseLinearObjective
+
+# %%
+# Design a prototype at three times the final frequency scale, then design
+# the image suppressor against its fixed, interpolated response.
+factor = 3
+prototype_cost = PiecewiseLinearObjective([0.3, 1], [0, 0], points=61)
+prototype_passband = PiecewiseLinearConstraint([0, 0.18], [1, 1], [0.01], points=31)
+prototype_design = FIRDesigner(16, prototype_cost, prototype_passband)
+prototype_design.solve()
+hp = prototype_design.get_impulse_response()
+expanded = np.zeros(factor * (len(hp) - 1) + 1)
+expanded[::factor] = hp
+
+stopband = PiecewiseLinearObjective([0.1, 1], [0, 0], points=101)
+passband = PiecewiseLinearConstraint([0, 0.06], [1, 1], [0.02], points=41)
+mask_design = FIRDesigner(16, stopband, passband, cascade_filter=expanded)
+mask_design.solve()
+hm = mask_design.get_impulse_response()
+initial_response = np.convolve(expanded, hm)
+
+# %%
+# Both filters now vary. The prototype retains its own passband requirement;
+# the complete cascade must satisfy the final passband requirement as well.
+prototype = FIRCoefficients(16, bounds=Bound(lower=-1, upper=1))
+mask = FIRCoefficients(16, bounds=Bound(lower=-1, upper=1))
+p, m = FIRView(prototype), FIRView(mask)
+total = p.upsample(factor) * m
+designer = JointFIRDesigner(
+    {"prototype": p, "mask": m, "total": total},
+    total.objective(stopband),
+    [p.constraint(prototype_passband), total.constraint(passband)],
+)
+solver = pyo.SolverFactory("scip_direct")
+solver.options["limits/time"] = 10
+result = designer.solve(
+    solver,
+    initial_coefficients={prototype: hp[len(hp) // 2 :], mask: hm[len(hm) // 2 :]},
+)
+print(f"IFIR termination: {result.solver.termination_condition}")
+print(f"Sampled stopband error: {designer.objective_value:.6g}")
+
+# %%
+# Validate on a denser grid. Specifications constrain sampled frequencies;
+# this check also reveals peaks between design samples.
+frequencies = np.linspace(0, 1, 4097)
+response = np.abs(designer.frequency_response("total", frequencies))
+print(
+    f"Dense-grid passband error: {np.max(abs(response[frequencies <= 0.06] - 1)):.6g}"
+)
+print(f"Dense-grid stopband peak: {np.max(response[frequencies >= 0.1]):.6g}")
+fig, ax = plt.subplots()
+freqz_fir(initial_response, ax=ax, style="magnitude", label="Sequential design")
+freqz_fir(
+    designer.get_impulse_response("total"),
+    ax=ax,
+    style="magnitude",
+    label="Joint design",
+)
+ax.set_ylim(-120, 5)
+ax.legend()
+fig.show()

@@ -1,0 +1,224 @@
+"""Linear-phase FIR interconnections backed by shared coefficient banks."""
+
+from dataclasses import dataclass
+from math import isclose, isfinite
+from numbers import Integral, Real
+
+from fird.constraint import Constraint
+from fird.objective import Objective
+
+
+def _samples(value: int, name: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
+class FIRExpression:
+    """
+    Immutable linear-phase FIR interconnection expression.
+
+    Notes
+    -----
+    FIRView leaves support the same operations. Multiplication cascades filters;
+    addition and subtraction combine branches with a common input. Parallel
+    branches must have equal group delay, normalization gain, and symmetry.
+    Scalar multiplication changes physical taps and multiplies normalization
+    gain by the scalar's magnitude (zero retains the input gain).
+    """
+
+    def _layout(self) -> tuple[int, int, bool, float]:
+        raise NotImplementedError
+
+    @property
+    def group_delay(self) -> float:
+        """Structural group delay in samples, including explicit delays."""
+        length, offset, _, _ = self._layout()
+        return (length - 1) / 2 + offset
+
+    def __mul__(self, other: object) -> "FIRExpression":
+        """Cascade expressions, or apply a finite real physical multiplier."""
+        if isinstance(other, FIRExpression):
+            return _Operation("cascade", (self, other))
+        if isinstance(other, Real):
+            if not isfinite(other):
+                raise ValueError("filter scale must be finite")
+            return _Operation("scale", (self,), float(other))
+        return NotImplemented
+
+    def __rmul__(self, other: object) -> "FIRExpression":
+        """Apply a scalar on the left."""
+        return self * other
+
+    def __add__(self, other: object) -> "FIRExpression":
+        """Add delay-, gain-, and symmetry-aligned branches."""
+        if not isinstance(other, FIRExpression):
+            return NotImplemented
+        return _Operation("add", (self, other))
+
+    def __sub__(self, other: object) -> "FIRExpression":
+        """Subtract delay-, gain-, and symmetry-aligned branches."""
+        if not isinstance(other, FIRExpression):
+            return NotImplemented
+        return _Operation("subtract", (self, other))
+
+    def __neg__(self) -> "FIRExpression":
+        """Reverse the physical response sign, retaining its gain scale."""
+        return -1 * self
+
+    def upsample(self, factor: int) -> "FIRExpression":
+        """
+        Insert factor minus one zeros between impulse-response taps.
+
+        Parameters
+        ----------
+        factor : int
+            Positive coefficient interpolation factor; realizes H(z**factor).
+
+        Returns
+        -------
+        FIRExpression
+            Interpolated filter at the common signal sample rate.
+        """
+        return _Operation("upsample", (self,), _samples(factor, "factor", 1))
+
+    def delay(self, samples: int) -> "FIRExpression":
+        """
+        Delay the input to this branch by an integer number of samples.
+
+        Parameters
+        ----------
+        samples : int
+            Nonnegative additional delay at the common signal sample rate.
+
+        Returns
+        -------
+        FIRExpression
+            Delayed filter with unchanged normalization gain.
+        """
+        return _Operation("delay", (self,), _samples(samples, "samples"))
+
+    def objective(self, objective: Objective) -> Objective:
+        """
+        Bind a response objective to this interconnection.
+
+        Parameters
+        ----------
+        objective : Objective
+            FIR response objective, including weighted or minimax combinations.
+
+        Returns
+        -------
+        Objective
+            Objective for JointFIRDesigner.
+        """
+        from fird.joint import _BoundObjective  # noqa: PLC0415 -- joint imports expression nodes.
+
+        if not isinstance(objective, Objective):
+            raise TypeError("objective must be an Objective")
+        return _BoundObjective(self, objective)
+
+    def constraint(self, constraint: Constraint) -> Constraint:
+        """
+        Bind a response constraint to this interconnection.
+
+        Parameters
+        ----------
+        constraint : Constraint
+            FIR response constraint.
+
+        Returns
+        -------
+        Constraint
+            Constraint for JointFIRDesigner.
+        """
+        from fird.joint import _BoundConstraint  # noqa: PLC0415 -- joint imports expression nodes.
+
+        if not isinstance(constraint, Constraint):
+            raise TypeError("constraint must be a Constraint")
+        return _BoundConstraint(self, constraint)
+
+
+@dataclass(frozen=True, eq=False)
+class _Operation(FIRExpression):
+    kind: str
+    inputs: tuple[FIRExpression, ...]
+    argument: float | int = 0
+
+    def __post_init__(self) -> None:
+        self._layout()
+
+    def _layout(self) -> tuple[int, int, bool, float]:
+        length, offset, symmetry, gain = self.inputs[0]._layout()
+        if self.kind == "cascade":
+            n, d, s, g = self.inputs[1]._layout()
+            gain *= g
+            if not isfinite(gain) or gain <= 0:
+                raise ValueError(
+                    "combined normalization gain must be finite and positive"
+                )
+            return length + n - 1, offset + d, symmetry == s, gain
+        if self.kind in ("add", "subtract"):
+            n, d, s, g = self.inputs[1]._layout()
+            if length - 1 + 2 * offset != n - 1 + 2 * d:
+                raise ValueError("parallel branches must have equal group delays")
+            if not isclose(gain, g, rel_tol=1e-12, abs_tol=0):
+                raise ValueError(
+                    "parallel branches must have equal normalization gains"
+                )
+            if symmetry != s:
+                raise ValueError("parallel branches must have matching symmetry")
+            return max(length, n), min(offset, d), symmetry, gain
+        if self.kind == "upsample":
+            factor = int(self.argument)
+            return (length - 1) * factor + 1, offset * factor, symmetry, gain
+        if self.kind == "delay":
+            return length, offset + int(self.argument), symmetry, gain
+        gain *= abs(self.argument) if self.argument else 1
+        if not isfinite(gain) or gain <= 0:
+            raise ValueError("combined normalization gain must be finite and positive")
+        return length, offset, symmetry, gain
+
+
+@dataclass(frozen=True, eq=False, init=False)
+class FIRDelay(FIRExpression):
+    """
+    Fixed pure delay for a complementary or parallel branch.
+
+    Parameters
+    ----------
+    samples : int
+        Nonnegative integer delay at the common signal sample rate.
+    gain : float, default: 1
+        Positive physical impulse amplitude and normalization gain.
+    """
+
+    samples: int
+    gain: float
+
+    def __init__(self, samples: int, *, gain: float = 1) -> None:
+        samples = _samples(samples, "samples")
+        if not isinstance(gain, Real) or not isfinite(gain) or gain <= 0:
+            raise ValueError("gain must be finite and positive")
+        object.__setattr__(self, "samples", samples)
+        object.__setattr__(self, "gain", float(gain))
+
+    def _layout(self) -> tuple[int, int, bool, float]:
+        return 1, self.samples, True, self.gain
+
+
+def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:
+    """Visit each expression once in dependency order, preserving identity."""
+    visited = {}
+
+    def visit(node: FIRExpression) -> None:
+        if node in visited:
+            return
+        if isinstance(node, _Operation):
+            for child in node.inputs:
+                visit(child)
+        visited[node] = None
+
+    for root in roots:
+        visit(root)
+    return tuple(visited)

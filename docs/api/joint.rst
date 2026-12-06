@@ -13,6 +13,11 @@ motivates designing all configurations together. Joint FIR design also supports
 partially shared filters, prescribed zero patterns, and fixed linear
 combinations of several banks.
 
+Views also form :doc:`filter interconnections <expression>` using cascades,
+aligned parallel sums and differences, coefficient upsampling, and explicit
+delays. These interconnections support nonlinear joint optimization with
+coefficient warm starts and specifications on both stages and complete systems.
+
 Coefficient banks and views
 ---------------------------
 
@@ -228,9 +233,8 @@ Check solver termination before reading results. Sampled specifications still
 need validation between design points.
 
 This interface supports fixed mappings, fixed gains, and structurally
-linear-phase FIR views. Optimized tap placement, adaptive gains, arbitrary
-nonlinear-phase responses, and joint optimization of cascaded unknown filters
-are outside its scope.
+linear-phase FIR views and interconnections. Optimized tap placement, adaptive
+gains, and arbitrary nonlinear-phase responses are outside its scope.
 
 API
 ---

@@ -10,6 +10,7 @@ API
     bound.rst
     designer.rst
     joint.rst
+    expression.rst
     farrow.rst
     objective.rst
     sharing.rst
