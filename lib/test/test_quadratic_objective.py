@@ -182,5 +182,3 @@ def test_quadratic_plot() -> None:
     np.testing.assert_allclose(axes.plot.call_args_list[1].args[1], [0, 0])
     assert axes.plot.call_args.kwargs["label"] == "desired"
     assert axes.axvspan.call_count == 2
-    with pytest.raises(TypeError, match="Cannot convert QuadraticObjective"):
-        QuadraticObjective([0, 1], [1]).to_constraint(1)

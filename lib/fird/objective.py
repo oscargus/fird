@@ -16,7 +16,7 @@ from fird.util import _fir_basis, _plot_mag, magnitude_response
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from fird.constraint import Constraint, LinearConstraint
+    from fird.constraint import Constraint, LinearConstraint, QuadraticConstraint
 
 
 class Objective(ABC):
@@ -627,6 +627,30 @@ class QuadraticObjective(Objective):
                 float(value) * var for value, var in zip(linear, variables, strict=True)
             )
             + float(constant)
+        )
+
+    def to_constraint(self, bound: float) -> "QuadraticConstraint":
+        """
+        Limit the same weighted integrated squared error.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative upper bound on the integral, in squared-error
+            units. Weights and integration intervals are preserved.
+
+        Returns
+        -------
+        fird.constraint.QuadraticConstraint
+            Constraint with the same bands, desired values, and weights.
+        """
+        from fird.constraint import QuadraticConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return QuadraticConstraint(
+            self._bound_pairs.ravel(),
+            self._desired_values_pairs.ravel(),
+            bound,
+            self._weights.ravel(),
         )
 
     def plot(

@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -13,7 +14,7 @@ from fird.util import _fir_basis, _plot_mag, magnitude_response
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from fird.objective import LinearObjective, Objective
+    from fird.objective import LinearObjective, Objective, QuadraticObjective
 
 
 class Constraint(ABC):
@@ -87,6 +88,63 @@ class Constraint(ABC):
            Not all constraints can be converted to objectives.
         """
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
+
+
+class QuadraticConstraint(Constraint):
+    r"""
+    Bound analytically integrated weighted squared FIR response error.
+
+    Impose :math:`J\leq\mathrm{bound}`, where :math:`J` is the integral
+    defined by :class:`~fird.objective.QuadraticObjective`. Weights enter once;
+    gaps between bands are excluded. This is an integral, not a pointwise
+    amplitude bound or an average.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+    desired_values : sequence of float
+        One constant target per band or one value per endpoint for linear
+        interpolation within each band.
+    bound : float
+        Finite nonnegative upper bound on the weighted squared-error integral.
+    weights : sequence of float, optional
+        Nonnegative weights, defaulting to one. One value per band or endpoint.
+
+    Notes
+    -----
+    Uses the objective's analytic formulation, including gain, period,
+    symmetry, and fixed-point scaling. Only constant-magnitude cascades are
+    supported. Nonconstant quadratic constraints select SCIP automatically,
+    giving a QCQP for continuous designs or MIQCP with integer variables.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: Sequence[float],
+        bound: float,
+        weights: Sequence[float] | None = None,
+    ) -> None:
+        from fird.objective import QuadraticObjective  # noqa: PLC0415 -- shared formulation avoids an import cycle
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = QuadraticObjective(bounds, desired_values, weights)
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        **kwargs: object,
+    ) -> None:
+        expression = self._objective.expression(problem, coefficients, **kwargs)
+        problem.constraints.add(pyo.inequality(None, expression, self.bound))
+
+    def to_objective(self) -> "QuadraticObjective":
+        """Return an independent objective with the same quadratic specification."""
+        return deepcopy(self._objective)
 
 
 class LinearConstraint(Constraint):

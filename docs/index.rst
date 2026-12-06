@@ -35,6 +35,8 @@ Supported features
 - Least-squares FIR design with analytically integrated :math:`W\left(f\right)E\left(f\right)^2`
   objectives, including linearly interpolated targets and weights; see
   :class:`~fird.objective.QuadraticObjective`.
+- Quadratic FIR error-integral bounds and Farrow sampled squared-error or
+  analytic stopband-energy bounds, with objective/constraint conversion.
 - Compound FIR objectives using addition and finite nonnegative integer or
   float weights, for example ``error + 0.01 * complexity``; see
   :class:`~fird.objective.CompoundObjective`.
@@ -130,7 +132,7 @@ when no solver is supplied:
      - SCIP
      - Gurobi, CPLEX
    * - QCQP / MIQCP
-     - Quadratic FIR minimax objectives or Farrow error bounds, with continuous or integer variables
+     - Quadratic FIR/Farrow error or energy bounds, including quadratic minimax components
      - SCIP
      - Gurobi, CPLEX
 

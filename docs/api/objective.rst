@@ -61,6 +61,11 @@ argument. Desired values and weights accept either one constant value per band
 or two endpoint values per band for linear interpolation. Frequencies are
 normalized so that Nyquist is 1, and gaps between bands are excluded.
 
+Use ``objective.to_constraint(bound)`` to limit this same squared-error
+integral while minimizing another cost. The resulting
+:class:`~fird.constraint.QuadraticConstraint` preserves bands, targets, and
+weights and supports ``to_objective()`` for the reverse conversion.
+
 For example, :class:`QuadraticObjective([0.5, 1], [0]) <fird.objective.QuadraticObjective>` minimizes the stopband error
 integral from 0.5 to 1. Combine it with a :class:`~fird.constraint.LinearConstraint` on the passband;
 see :ref:`sphx_glr_examples_minimizestopbandenergy.py`.

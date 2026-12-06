@@ -3,6 +3,30 @@ Constraint
 
 .. _Constraints:
 
+:class:`~fird.constraint.QuadraticConstraint` limits the analytically integrated
+weighted squared response error defined by
+:class:`~fird.objective.QuadraticObjective`. For example,
+``QuadraticConstraint([0, 0.3], [1], bound=0.001)`` bounds the passband
+squared-error integral. Band endpoints, desired values, and weights follow
+the objective's conventions, including endpoint interpolation. Weights enter
+once; the bound is on the integral, not on pointwise amplitude error or RMS.
+
+Convert an objective with ``objective.to_constraint(bound)``, or obtain an
+equivalent objective with ``constraint.to_objective()``. For example:
+
+.. code-block:: python
+
+   from fird.designer import FIRDesigner
+   from fird.objective import L1CoefficientsObjective, QuadraticObjective
+
+   error_limit = QuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).to_constraint(0.001)
+   designer = FIRDesigner(20, L1CoefficientsObjective(), error_limit)
+
+Bounds must be finite and nonnegative. Nonconstant quadratic constraints
+select SCIP automatically, giving QCQP models for continuous coefficients
+and MIQCP models when integer or binary variables are present. Gain, period,
+symmetry, and the objective's constant-magnitude cascade restriction apply.
+
 :class:`~fird.constraint.ComplexityConstraint` bounds the weighted sum of
 SPT multiplier adders, structural adders, and word registers. For example,
 ``ComplexityConstraint(20, adder_weight=1, register_weight=0.25)`` imposes

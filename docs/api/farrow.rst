@@ -92,6 +92,18 @@ objective into a hard bound with ``objective.to_constraint(bound)``.
 Here energy weights enter once; it is a sum rather than an integral.
 :class:`~fird.farrow.FarrowStopbandEnergyObjective` analytically integrates :math:`W\left|\frac{H\left(f,\mu\right)}{g}\right|^2` over
 paired frequency bands and a delay interval, with constant weights per band.
+
+Their corresponding hard bounds are
+:class:`~fird.farrow.FarrowLeastSquaresConstraint` and
+:class:`~fird.farrow.FarrowStopbandEnergyConstraint`. Both accept a finite
+nonnegative ``bound`` on the whole weighted sum or integral, in squared-error
+or energy units. These bounds are not pointwise amplitude bounds. Convert with
+``objective.to_constraint(bound)`` or ``constraint.to_objective()``; grid or band
+definitions, targets, and weights are preserved. For example,
+``FarrowStopbandEnergyObjective([0.75, 1]).to_constraint(0.001)`` limits analytic
+stopband energy while another objective is minimized. Quadratic constraints
+select SCIP automatically for both continuous and fixed-point coefficients.
+
 For example::
 
    from fird.farrow import FarrowStopbandEnergyObjective
@@ -191,8 +203,111 @@ API
 ---
 
 .. automodule:: fird.farrow
+
+Designer
+^^^^^^^^
+
+.. autoclass:: fird.farrow.FarrowDesigner
    :members:
-   :exclude-members: ABC, abstractmethod, OptSolver
+
+Objectives
+^^^^^^^^^^
+
+.. inheritance-diagram:: fird.farrow.FarrowMinimaxObjective
+   fird.farrow.FarrowLeastSquaresObjective
+   fird.farrow.FarrowStopbandEnergyObjective
+   fird.farrow.FarrowCoefficientObjective
+   fird.farrow.FarrowFilterOrderObjective
+   fird.farrow.FarrowComplexityObjective
+   fird.farrow.FarrowSPTTermObjective
+   :parts: 1
+   :top-classes: fird.farrow.FarrowObjective
+
+.. autoclass:: fird.farrow.FarrowObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowMinimaxObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowLeastSquaresObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowStopbandEnergyObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowCoefficientObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowFilterOrderObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowComplexityObjective
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowSPTTermObjective
+   :members:
+   :show-inheritance:
+
+Constraints
+^^^^^^^^^^^
+
+.. inheritance-diagram:: fird.farrow.FarrowResponseConstraint
+   fird.farrow.FarrowLeastSquaresConstraint
+   fird.farrow.FarrowStopbandEnergyConstraint
+   fird.farrow.FarrowFixedCoefficientConstraint
+   fird.farrow.FarrowDCConstraint
+   fird.farrow.FarrowCoefficientNormConstraint
+   fird.farrow.FarrowFilterOrderConstraint
+   fird.farrow.FarrowComplexityConstraint
+   fird.farrow.FarrowSPTTermConstraint
+   :parts: 1
+   :top-classes: fird.farrow.FarrowConstraint
+
+.. autoclass:: fird.farrow.FarrowConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowResponseConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowLeastSquaresConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowStopbandEnergyConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowFixedCoefficientConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowDCConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowCoefficientNormConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowFilterOrderConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowComplexityConstraint
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowSPTTermConstraint
+   :members:
    :show-inheritance:
 
 Signed-power-of-two terms

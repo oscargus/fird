@@ -7,6 +7,7 @@ The polynomial basis is :math:`\mu^p`; subfilter :math:`p` multiplies that power
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
+from copy import deepcopy
 from numbers import Integral
 from typing import TYPE_CHECKING
 
@@ -372,11 +373,31 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
         designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
-        designer.problem.objective = pyo.Objective(
-            expr=pyo.quicksum(
-                float(weight) * (real**2 + imag**2)
-                for real, imag, weight in self._errors(designer)
-            )
+        designer.problem.objective = pyo.Objective(expr=self.expression(designer))
+
+    def expression(self, designer: "FarrowDesigner") -> NumericValue:
+        """
+        Return the sampled weighted squared-error sum without adding an objective.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer supplying coefficient expressions and gain normalization.
+
+        Returns
+        -------
+        pyomo.core.expr.numeric_expr.NumericValue
+            Convex quadratic expression with weights entering once.
+        """
+        return pyo.quicksum(
+            float(weight) * (real**2 + imag**2)
+            for real, imag, weight in self._errors(designer)
+        )
+
+    def to_constraint(self, bound: float) -> "FarrowLeastSquaresConstraint":
+        """Bound the same sampled weighted squared-error sum by a finite nonnegative value."""
+        return FarrowLeastSquaresConstraint(
+            self.frequencies, self.delays, bound, self.desired_values, self.weights
         )
 
 
@@ -447,6 +468,23 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
+        designer.problem.objective = pyo.Objective(expr=self.expression(designer))
+
+    def expression(self, designer: "FarrowDesigner") -> NumericValue:
+        """
+        Return the exact stopband-energy integral without adding an objective.
+
+        Parameters
+        ----------
+        designer : FarrowDesigner
+            Designer supplying coefficients, tap offsets, and gain normalization.
+
+        Returns
+        -------
+        pyomo.core.expr.numeric_expr.NumericValue
+            Positive semidefinite Gram quadratic form integrated over frequency
+            and delay, in weighted energy units.
+        """
         indices = list(designer.problem.coefficients)
         powers = np.array([p for p, _ in indices])
         positions = np.array([designer.tap_offsets[p] + n for p, n in indices])
@@ -464,15 +502,118 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         lower, upper = self.delay_bounds
         gram *= (upper**exponents - lower**exponents) / exponents
         coefficients = list(designer._normalized_coefficients())
-        designer.problem.objective = pyo.Objective(
-            expr=pyo.quicksum(
-                float(gram[i, j] * (1 if i == j else 2))
-                * coefficients[i]
-                * coefficients[j]
-                for i in range(len(indices))
-                for j in range(i, len(indices))
-            )
+        return pyo.quicksum(
+            float(gram[i, j] * (1 if i == j else 2)) * coefficients[i] * coefficients[j]
+            for i in range(len(indices))
+            for j in range(i, len(indices))
         )
+
+    def to_constraint(self, bound: float) -> "FarrowStopbandEnergyConstraint":
+        """Bound the same frequency-delay energy integral by a finite nonnegative value."""
+        return FarrowStopbandEnergyConstraint(
+            self.bounds.ravel(), bound, tuple(self.delay_bounds), self.weights
+        )
+
+
+class FarrowLeastSquaresConstraint(FarrowConstraint):
+    r"""
+    Bound the sampled sum of weighted squared complex response errors.
+
+    Impose :math:`\sum_{i,k}W_{i,k}|H(f_i,\mu_k)/g-D_{i,k}|^2\leq\mathrm{bound}`.
+    Weights enter once. The bound is in squared-error units and applies to the
+    whole sampled sum; it is not an individual amplitude-error bound.
+
+    Parameters
+    ----------
+    frequencies, delays : 1D array
+        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+    bound : float
+        Finite nonnegative bound on the weighted squared-error sum.
+    desired_values : array-like or callable, optional
+        Complex target broadcasting to the grid. A callable receives frequency
+        columns and delay rows. Defaults to the fractional-delay response,
+        as in :class:`~fird.farrow.FarrowLeastSquaresObjective`.
+    weights : array-like, default: 1
+        Positive squared-error weights broadcasting to the grid shape.
+
+    Notes
+    -----
+    Supports gain normalization and mixed fixed-point precision. Quadratic
+    constraints select SCIP automatically, including for continuous designs.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        bound: float,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = FarrowLeastSquaresObjective(
+            frequencies, delays, desired_values, weights
+        )
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        designer.problem.constraints.add(
+            pyo.inequality(None, self._objective.expression(designer), self.bound)
+        )
+
+    def to_objective(self) -> FarrowLeastSquaresObjective:
+        """Return an independent objective preserving the grid, targets, and weights."""
+        return deepcopy(self._objective)
+
+
+class FarrowStopbandEnergyConstraint(FarrowConstraint):
+    r"""
+    Bound analytically integrated weighted Farrow stopband energy.
+
+    Impose :math:`\int\int W|H(f,\mu)/g|^2\,df\,d\mu\leq\mathrm{bound}`
+    over the supplied bands and delay interval. The target is zero. This is
+    the same integral as :class:`~fird.farrow.FarrowStopbandEnergyObjective`,
+    not an average or a pointwise amplitude bound.
+
+    Parameters
+    ----------
+    bounds : 1D array
+        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+    bound : float
+        Finite nonnegative upper bound on the weighted energy integral.
+    delay_bounds : pair of float, default: (-0.5, 0.5)
+        Delay integration interval in samples, with positive width.
+    weights : scalar or 1D array, default: 1
+        Nonnegative constant energy weight per band; at least one is positive.
+
+    Notes
+    -----
+    Both integrals are analytic. Gain, tap offsets, symmetry, and mixed
+    fixed-point precision follow the objective formulation. Quadratic
+    constraints select SCIP automatically, including for continuous designs.
+    """
+
+    def __init__(
+        self,
+        bounds: npt.ArrayLike,
+        bound: float,
+        delay_bounds: tuple[float, float] = (-0.5, 0.5),
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = FarrowStopbandEnergyObjective(bounds, delay_bounds, weights)
+
+    def add_to_problem(self, designer: "FarrowDesigner") -> None:
+        designer.problem.constraints.add(
+            pyo.inequality(None, self._objective.expression(designer), self.bound)
+        )
+
+    def to_objective(self) -> FarrowStopbandEnergyObjective:
+        """Return an independent objective preserving the bands, interval, and weights."""
+        return deepcopy(self._objective)
 
 
 def _branches(
