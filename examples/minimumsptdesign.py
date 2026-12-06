@@ -58,7 +58,7 @@ for tap, (all_values, limited) in enumerate(
 
 indices = np.arange(len(lower))
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
-axes[0].vlines(indices, lower, upper, color="C0", linewidth=4)
+bounds.plot(axes[0], whole=False, linewidth=4)
 axes[0].axhline(0, color="0.5", linewidth=0.8)
 axes[0].set(
     ylabel="Coefficient value", title="Feasible intervals before SPT optimization"

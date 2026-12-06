@@ -28,6 +28,7 @@ specification = PiecewiseLinearConstraint(
 bound_solver = BoundSolver(filter_order, specification)
 bound_solver.solve()
 lower, upper = bound_solver.get_bounds()
+coefficient_bounds = bound_solver.to_bound()
 print("Lower coefficient bounds:", lower)
 print("Upper coefficient bounds:", upper)
 
@@ -38,35 +39,52 @@ designer = FIRDesigner(
     filter_order,
     L1CoefficientsObjective(),
     specification,
-    bounds=bound_solver.to_bound(),
+    bounds=coefficient_bounds,
 )
 pyo.assert_optimal_termination(designer.solve())
-coefficients = designer.get_impulse_response()[filter_order // 2 :]
+impulse_response = designer.get_impulse_response()
+coefficients = impulse_response[filter_order // 2 :]
 
 # %%
 # Plot the independently attainable ranges and one complete feasible design.
 indices = np.arange(len(lower))
-fig, ax = plt.subplots(figsize=(8, 4.5))
-ax.vlines(
-    indices,
-    lower,
-    upper,
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+ax = axes[0]
+coefficient_bounds.plot(
+    ax,
+    whole=False,
     color="C0",
     linewidth=4,
     alpha=0.6,
     label="Feasible coefficient range",
 )
-ax.plot(indices, lower, "_", color="C0", markersize=12)
-ax.plot(indices, upper, "_", color="C0", markersize=12)
 ax.scatter(indices, coefficients, color="C1", zorder=3, label="One minimum-L1 design")
 ax.axhline(0, color="k", linewidth=0.7)
 ax.set(
     xlabel="Independent coefficient index (center outwards)",
     ylabel="Coefficient value",
-    title="Coefficient ranges for an 11-tap lowpass filter",
+    title="Independent coefficients",
     xticks=indices,
 )
 ax.grid(axis="y", alpha=0.3)
-ax.legend()
+ax.legend(loc="upper right")
+ax = axes[1]
+coefficient_bounds.plot(ax, label="Feasible coefficient range", linewidth=4, alpha=0.6)
+ax.scatter(
+    np.arange(len(impulse_response)),
+    impulse_response,
+    color="C1",
+    zorder=3,
+    label="One minimum-L1 design",
+)
+ax.axhline(0, color="k", linewidth=0.7)
+ax.set(
+    xlabel="Impulse-response tap index",
+    ylabel="Coefficient value",
+    title="Whole impulse response",
+)
+ax.grid(axis="y", alpha=0.3)
+ax.legend(loc="upper right")
+fig.suptitle("Coefficient ranges for an 11-tap lowpass filter")
 fig.tight_layout()
 fig.show()

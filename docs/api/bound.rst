@@ -58,6 +58,35 @@ The antisymmetric center, when present, is
 included with a zero interval. See
 :ref:`sphx_glr_examples_coefficientbounds.py` for a plot and reuse in a design.
 
+Plotting FIR bounds
+-------------------
+
+:meth:`~fird.bound.Bound.plot` draws intervals and endpoint markers on a
+:class:`~matplotlib.axes.Axes`. Use ``whole=True`` (the default) for the full
+impulse response, or ``whole=False`` for independent coefficients in
+center-out order. For example::
+
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2)
+    coefficient_bounds.plot(axes[0], whole=False)
+    coefficient_bounds.plot(axes[1], whole=True)
+
+:class:`~fird.bound.Bound` stores ``odd_length`` and ``even_symmetry`` metadata.
+Manual bounds default to an odd number of taps with even symmetry. Set
+``odd_length=False`` for an even tap count, and ``even_symmetry=False`` for
+antisymmetry. :meth:`~fird.bound.BoundSolver.to_bound` records the solver's
+actual settings. Antisymmetric intervals are mirrored with swapped, negated
+endpoints; an odd-length antisymmetric center is shown at zero.
+
+Array bounds determine the number of independent coefficients. For scalar
+bounds, specify it with ``num_coefficients`` when plotting. One-sided bounds
+show their finite endpoints; unbounded endpoints are omitted. Plotting uses
+physical coefficient values and leaves axes labels to the caller.
+
+Farrow bounds
+-------------
+
 Farrow example::
 
     from fird.bound import FarrowBound, FarrowBoundSolver
@@ -90,6 +119,36 @@ infinite entries leave that side unbounded. Nonzero complexity requires finite
 bounds on every selected tap. Indicators are fixed to one for intervals
 excluding zero and to zero for zero intervals. Farrow counts local taps,
 including symmetric copies.
+
+Plotting Farrow bounds
+^^^^^^^^^^^^^^^^^^^^^^
+
+:meth:`~fird.bound.FarrowBound.plot` shows each subfilter in a different color,
+with default legend labels identifying its polynomial branch. A small
+configurable x-offset separates overlapping intervals::
+
+    fig, ax = plt.subplots()
+    coefficient_bounds.plot(ax, x_offset=0.2, linewidth=3)
+    ax.set(xlabel="Physical tap index", ylabel="Coefficient value")
+    ax.legend()
+
+``x_offset`` is the spacing between successive selected branches, centered on
+each physical tap. Set it to zero to align intervals exactly. The displacement
+is visual; physical offsets come from ``tap_offsets``, which
+:meth:`~fird.bound.FarrowBoundSolver.to_bound` preserves automatically.
+Override them with ``plot(..., tap_offsets=[...])``; zeros show local-tap
+alignment. All local taps, including symmetric copies, are plotted.
+
+Array endpoints determine unequal branch lengths. For scalar branch bounds,
+provide ``lengths=[...]`` to the plot method. Lengths, physical offsets, and
+endpoint entries follow ``subfilters`` selection order. Unbounded endpoints
+are omitted, and one-sided intervals show their finite endpoints.
+
+See :ref:`sphx_glr_examples_farrowcoefficientbounds.py` for aligned and
+separated views of solved bounds for unequal-length branches.
+
+Solving and exporting
+---------------------
 
 Both bound solvers return physical, unnormalized coefficient values, including for
 fixed-point designs. Gain and precision must match when reusing the exported
