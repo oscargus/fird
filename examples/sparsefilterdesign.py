@@ -1,7 +1,7 @@
 """
-=====================
-Sparse filter design.
-=====================
+====================
+Sparse filter design
+====================
 
 Sparse filters can be easily designed.
 You just need to decide if you want to minimize the approximation error

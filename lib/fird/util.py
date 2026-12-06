@@ -1,3 +1,8 @@
+from functools import lru_cache
+from math import ceil, floor
+from numbers import Integral
+from typing import TypedDict
+
 import numpy as np
 import numpy.typing as npt
 
@@ -24,7 +29,7 @@ def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
     """
     Insert zeros/expand array.
 
-    Insert *m* - 1 zeros between every element of *a*.
+    Insert :math:`m-1` zeros between every element of *a*.
     Useful for upsampling impulse responses.
 
     Parameters
@@ -78,3 +83,140 @@ def _plot_mag(
     if not zero_phase:
         return np.abs(a)
     return a
+
+
+class CoefficientValueStatistics(TypedDict):
+    """Counts and extrema of values on a bounded fixed-point grid."""
+
+    value_count: int
+    positive_count: int
+    negative_count: int
+    zero_possible: bool
+    minimum: float | None
+    maximum: float | None
+    fixed_value: float | None
+
+
+@lru_cache(maxsize=4096)
+def _spt_count_up_to(upper: int, terms: int) -> int:
+    """Count nonnegative integers <= upper with at most terms CSD digits."""
+    if upper < 0 or terms < 0:
+        return 0
+    if upper == 0 or terms == 0:
+        return 1
+    # Even values have a zero low digit. Odd values are 4*k+1 or 4*k-1;
+    # removing their low signed digit also removes the following zero digit.
+    return (
+        _spt_count_up_to(upper // 2, terms)
+        + _spt_count_up_to((upper - 1) // 4, terms - 1)
+        + _spt_count_up_to((upper + 1) // 4, terms - 1)
+        - 1
+    )
+
+
+def coefficient_value_statistics(
+    lower: float,
+    upper: float,
+    fractional_bits: int,
+    *,
+    max_spt_terms: int | None = None,
+) -> CoefficientValueStatistics:
+    r"""
+    Count representable values in a finite physical coefficient interval.
+
+    For interval :math:`\left[l,u\right]` and :math:`F` fractional bits, count
+    :math:`q\,2^{-F}` for integers
+    :math:`\left\lceil2^F l\right\rceil\leq q\leq\left\lfloor2^F u\right\rfloor`.
+    Without a term limit the count is
+    :math:`\max\left(0,\left\lfloor2^F u\right\rfloor-\left\lceil2^F l\right\rceil+1\right)`.
+    Endpoints are rounded inwards to the fixed-point grid. Optionally count
+    only values whose canonical signed-digit representation has at most
+    ``max_spt_terms`` nonzero digits. Counts are exact Python integers; a digit
+    recurrence avoids enumerating the interval. Gain is already included in
+    the supplied physical endpoints.
+
+    Returns counts by sign, whether zero is possible, attainable minimum and
+    maximum, and ``fixed_value`` when exactly one value remains. Empty
+    intervals have zero counts and None extrema. ``fractional_bits`` and an
+    optional term limit must be nonnegative integers.
+
+    Parameters
+    ----------
+    lower, upper : float
+        Finite physical endpoints :math:`l` and :math:`u`.
+    fractional_bits : int
+        Nonnegative fractional precision :math:`F`.
+    max_spt_terms : int, optional
+        Maximum number :math:`K` of nonzero CSD digits per value. None
+        counts every fixed-point value in the interval.
+
+    Returns
+    -------
+    CoefficientValueStatistics
+        Counts by sign, zero membership, extrema, and the sole candidate
+        when exactly one value is possible.
+    """
+    if (
+        isinstance(fractional_bits, bool)
+        or not isinstance(fractional_bits, Integral)
+        or fractional_bits < 0
+    ):
+        raise ValueError("fractional_bits must be a nonnegative integer")
+    if max_spt_terms is not None and (
+        isinstance(max_spt_terms, bool)
+        or not isinstance(max_spt_terms, Integral)
+        or max_spt_terms < 0
+    ):
+        raise ValueError("max_spt_terms must be a nonnegative integer or None")
+    if not np.isfinite(lower) or not np.isfinite(upper):
+        raise ValueError("coefficient statistics require finite bounds")
+    scale = 2 ** int(fractional_bits)
+    low, high = ceil(lower * scale), floor(upper * scale)
+
+    def nonnegative_count(first: int, last: int) -> int:
+        if first > last:
+            return 0
+        if max_spt_terms is None:
+            return last - first + 1
+        return _spt_count_up_to(last, int(max_spt_terms)) - _spt_count_up_to(
+            first - 1, int(max_spt_terms)
+        )
+
+    def count(first: int, last: int) -> int:
+        if first > last:
+            return 0
+        return (
+            nonnegative_count(max(1, first), last)
+            + nonnegative_count(max(1, -last), -first)
+            + int(first <= 0 <= last)
+        )
+
+    total = count(low, high)
+    minimum = maximum = None
+    if total:
+        # Locate attainable extrema by rank, including sparse intervals.
+        left, right = low, high
+        while left < right:
+            mid = (left + right) // 2
+            if count(low, mid):
+                right = mid
+            else:
+                left = mid + 1
+        minimum = left / scale
+        left, right = low, high
+        while left < right:
+            mid = (left + right + 1) // 2
+            if count(mid, high):
+                left = mid
+            else:
+                right = mid - 1
+        maximum = left / scale
+    return {
+        "value_count": total,
+        "positive_count": count(max(1, low), high),
+        "negative_count": count(low, min(-1, high)),
+        "zero_possible": low <= 0 <= high,
+        "minimum": minimum,
+        "maximum": maximum,
+        "fixed_value": minimum if total == 1 else None,
+    }

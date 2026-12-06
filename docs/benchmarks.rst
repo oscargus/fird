@@ -13,10 +13,9 @@ These benchmarks compare solver wall times (lower is better) for seven cases:
 * The same Farrow design with 6 fractional coefficient bits (MIQCP).
 
 The Farrow cases use a Cartesian grid of 13 frequencies from zero to 0.6 times
-Nyquist and five delays from -0.5 to 0.5 samples. Their subfilters have offsets
+Nyquist and five delays :math:`\mu\in\left[-0.5,0.5\right]` samples. Their subfilters have offsets
 [0, 1, 1], alternating symmetry, exact unity DC gain, and coefficients bounded
-by [-2, 2]. The default desired total delay is two samples plus the variable
-delay. These are quadratically constrained problems, distinct from the FIR QP
+by :math:`-2\leq c_{p,n}\leq2`. The default desired total delay is :math:`2+\mu` samples. These are quadratically constrained problems, distinct from the FIR QP
 and MIQP cases, which have quadratic objectives and linear constraints.
 
 Each bar is the median of three fresh solves. Model construction and solver

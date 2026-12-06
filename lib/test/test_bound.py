@@ -409,3 +409,214 @@ def test_farrow_partial_bounds_are_reusable_and_copied() -> None:
 def test_farrow_bounds_validate_branch_selection(subfilters: list) -> None:
     with pytest.raises(ValueError, match="subfilter"):
         FarrowBoundSolver([1, 2], bounds=FarrowBound(lower=0, subfilters=subfilters))
+
+
+@pytest.mark.parametrize(
+    ("odd_length", "even_symmetry", "expected_lower", "expected_upper"),
+    [
+        (True, True, [0.3, 0.1, -0.2, 0.1, 0.3], [0.7, 0.5, 0.4, 0.5, 0.7]),
+        (True, False, [-0.7, -0.5, 0, 0.1, 0.3], [-0.3, -0.1, 0, 0.5, 0.7]),
+        (False, True, [0.3, 0.1, -0.2, -0.2, 0.1, 0.3], [0.7, 0.5, 0.4, 0.4, 0.5, 0.7]),
+        (
+            False,
+            False,
+            [-0.7, -0.5, -0.4, -0.2, 0.1, 0.3],
+            [-0.3, -0.1, 0.2, 0.4, 0.5, 0.7],
+        ),
+    ],
+)
+def test_bound_plot_whole_response(
+    odd_length: bool,
+    even_symmetry: bool,
+    expected_lower: list,
+    expected_upper: list,
+) -> None:
+    bounds = Bound(
+        lower=[-0.2, 0.1, 0.3],
+        upper=[0.4, 0.5, 0.7],
+        odd_length=odd_length,
+        even_symmetry=even_symmetry,
+    )
+    axes = Mock()
+    bounds.plot(axes, label="Bounds", linewidth=3)
+    indices, lower, upper = axes.vlines.call_args.args
+    np.testing.assert_array_equal(indices, np.arange(len(expected_lower)))
+    np.testing.assert_allclose(lower, expected_lower)
+    np.testing.assert_allclose(upper, expected_upper)
+    assert axes.vlines.call_args.kwargs["label"] == "Bounds"
+    # Plotting must leave stored independent intervals unchanged.
+    np.testing.assert_array_equal(bounds._lower, [-0.2, 0.1, 0.3])
+    np.testing.assert_array_equal(bounds._upper, [0.4, 0.5, 0.7])
+
+
+@pytest.mark.parametrize("even_symmetry", [True, False])
+def test_bound_plot_independent_coefficients(even_symmetry: bool) -> None:
+    bounds = Bound(lower=[-0.2, 0.1], upper=[0.4, 0.5], even_symmetry=even_symmetry)
+    axes = Mock()
+    bounds.plot(axes, whole=False)
+    indices, lower, upper = axes.vlines.call_args.args
+    np.testing.assert_array_equal(indices, [0, 1])
+    np.testing.assert_allclose(lower, [-0.2 if even_symmetry else 0, 0.1])
+    np.testing.assert_allclose(upper, [0.4 if even_symmetry else 0, 0.5])
+
+
+def test_bound_plot_scalar_and_one_sided_endpoints() -> None:
+    axes = Mock()
+    bounds = Bound(lower=-1, upper=2)
+    assert bounds.odd_length
+    assert bounds.even_symmetry
+    with pytest.raises(ValueError, match="num_coefficients"):
+        bounds.plot(axes)
+    bounds.plot(axes, num_coefficients=2)
+    np.testing.assert_array_equal(axes.vlines.call_args.args[1], [-1, -1, -1])
+    np.testing.assert_array_equal(axes.vlines.call_args.args[2], [2, 2, 2])
+    axes.reset_mock()
+    Bound(
+        lower=[np.nan, 0.1], upper=[1, np.inf], even_symmetry=False, odd_length=False
+    ).plot(axes)
+    assert len(axes.vlines.call_args.args[0]) == 0
+    np.testing.assert_array_equal(axes.plot.call_args_list[0].args[0], [1, 3])
+    np.testing.assert_allclose(axes.plot.call_args_list[0].args[1], [-1, 0.1])
+    np.testing.assert_array_equal(axes.plot.call_args_list[1].args[0], [0, 2])
+    np.testing.assert_allclose(axes.plot.call_args_list[1].args[1], [-0.1, 1])
+
+
+@pytest.mark.parametrize("count", [0, -1, True, 1.5])
+def test_bound_plot_invalid_count(count: object) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        Bound(lower=-1, upper=1).plot(Mock(), num_coefficients=count)
+
+
+def test_bound_plot_invalid_intervals() -> None:
+    with pytest.raises(ValueError, match="lower <= upper"):
+        Bound(lower=[1], upper=[0]).plot(Mock())
+    with pytest.raises(ValueError, match="zero antisymmetric center"):
+        Bound(lower=[1], upper=[2], even_symmetry=False).plot(Mock())
+    with pytest.raises(ValueError, match="finite bound"):
+        Bound(lower=[np.nan], upper=[np.inf]).plot(Mock())
+    with pytest.raises(ValueError, match="broadcast"):
+        Bound(lower=[0, 0], upper=[1, 1, 1]).plot(Mock())
+
+
+@pytest.mark.parametrize("filter_order", [2, 3])
+@pytest.mark.parametrize("even_symmetry", [True, False])
+def test_exported_bounds_preserve_plot_metadata(
+    filter_order: int, even_symmetry: bool
+) -> None:
+    solver = BoundSolver(
+        filter_order, bounds=Bound(lower=-1, upper=1), even_symmetry=even_symmetry
+    )
+    solver.solve()
+    bounds = solver.to_bound()
+    assert bounds.odd_length == (filter_order % 2 == 0)
+    assert bounds.even_symmetry == even_symmetry
+    axes = Mock()
+    bounds.plot(axes)
+    assert len(axes.vlines.call_args.args[0]) == filter_order + 1
+
+
+@pytest.mark.parametrize("spacing", [0, 0.2])
+def test_farrow_bound_plot_offsets_selection_and_ragged_lengths(spacing: float) -> None:
+    bounds = FarrowBound(
+        lower=[[-0.2, 0.1, 0.3], [-0.4, 0.2]],
+        upper=[[0.4, 0.5, 0.7], [-0.1, 0.6]],
+        subfilters=[2, 0],
+        tap_offsets=[1, 0],
+    )
+    axes = Mock()
+    bounds.plot(axes, x_offset=spacing, linewidth=3, alpha=0.5)
+    first, second = axes.vlines.call_args_list
+    np.testing.assert_allclose(first.args[0], np.array([1, 2, 3]) - spacing / 2)
+    np.testing.assert_allclose(second.args[0], np.array([0, 1]) + spacing / 2)
+    np.testing.assert_allclose(first.args[1], [-0.2, 0.1, 0.3])
+    np.testing.assert_allclose(second.args[2], [-0.1, 0.6])
+    assert first.kwargs == {
+        "color": "C2",
+        "label": "Subfilter 2",
+        "linewidth": 3,
+        "alpha": 0.5,
+    }
+    assert second.kwargs["color"] == "C0"
+    assert second.kwargs["label"] == "Subfilter 0"
+    axes.reset_mock()
+    bounds.plot(axes, x_offset=0, tap_offsets=[0, 0])
+    np.testing.assert_array_equal(axes.vlines.call_args_list[0].args[0], [0, 1, 2])
+    np.testing.assert_array_equal(bounds.lower[0], [-0.2, 0.1, 0.3])
+    assert bounds.tap_offsets == (1, 0)
+
+
+def test_farrow_bound_plot_scalar_bounds_and_style_overrides() -> None:
+    axes = Mock()
+    bounds = FarrowBound(lower=-1, upper=2)
+    with pytest.raises(ValueError, match="lengths is required"):
+        bounds.plot(axes)
+    bounds.plot(axes, lengths=[3, 1], x_offset=0, color="red", label="Bounds")
+    assert len(axes.vlines.call_args_list) == 2
+    np.testing.assert_array_equal(axes.vlines.call_args_list[0].args[0], [0, 1, 2])
+    np.testing.assert_array_equal(axes.vlines.call_args_list[1].args[0], [0])
+    for call in axes.vlines.call_args_list:
+        assert call.kwargs == {"color": "red", "label": "Bounds"}
+        np.testing.assert_array_equal(call.args[1], [-1] * len(call.args[0]))
+        np.testing.assert_array_equal(call.args[2], [2] * len(call.args[0]))
+
+
+def test_farrow_bound_plot_one_sided_and_unbounded_branches() -> None:
+    bounds = FarrowBound(upper=[[1, 0.5], [np.nan]], tap_offsets=[1, 0])
+    axes = Mock()
+    bounds.plot(axes, x_offset=0)
+    assert axes.vlines.call_count == 1
+    assert len(axes.vlines.call_args.args[0]) == 0
+    np.testing.assert_array_equal(axes.plot.call_args_list[1].args[0], [1, 2])
+    np.testing.assert_array_equal(axes.plot.call_args_list[1].args[1], [1, 0.5])
+    with pytest.raises(ValueError, match="finite bound"):
+        FarrowBound(lower=[[np.nan]]).plot(Mock())
+
+
+@pytest.mark.parametrize("spacing", [-0.1, np.inf, np.nan])
+def test_farrow_bound_plot_invalid_spacing(spacing: float) -> None:
+    with pytest.raises(ValueError, match="x_offset"):
+        FarrowBound(lower=[[0]], upper=[[1]]).plot(Mock(), x_offset=spacing)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"lengths": []},
+        {"lengths": [0]},
+        {"lengths": [True]},
+        {"lengths": [1.5]},
+        {"lengths": [1, 1]},
+        {"tap_offsets": [0, 1]},
+        {"tap_offsets": [-1]},
+        {"tap_offsets": [0.5]},
+    ],
+)
+def test_farrow_bound_plot_invalid_layout(kwargs: dict) -> None:
+    with pytest.raises(ValueError, match=r"lengths|tap_offsets|one entry"):
+        FarrowBound(lower=[[0]], upper=[[1]]).plot(Mock(), **kwargs)
+
+
+def test_farrow_bound_plot_invalid_selection_and_bounds() -> None:
+    with pytest.raises(ValueError, match="selected subfilters"):
+        FarrowBound(lower=[[0]], upper=[[1]], subfilters=[0, 1]).plot(Mock())
+    with pytest.raises(ValueError, match="distinct nonnegative"):
+        FarrowBound(lower=[[0], [0]], upper=1, subfilters=[0, 0]).plot(Mock())
+    with pytest.raises(ValueError, match="one entry"):
+        FarrowBound(lower=[[0]], upper=[[1], [1]]).plot(Mock())
+    with pytest.raises(ValueError, match="lower <= upper"):
+        FarrowBound(lower=[[2]], upper=[[1]]).plot(Mock())
+    with pytest.raises(ValueError, match="lengths is required"):
+        FarrowBound(lower=[0, 0], upper=[1, 1]).plot(Mock())
+
+
+def test_farrow_export_preserves_plot_offsets() -> None:
+    solver = FarrowBoundSolver(
+        [3, 1], bounds=FarrowBound(lower=-1, upper=1), tap_offsets=[0, 2]
+    )
+    solver.solve()
+    bounds = solver.to_bound()
+    assert bounds.tap_offsets == (0, 2)
+    axes = Mock()
+    bounds.plot(axes, x_offset=0)
+    np.testing.assert_array_equal(axes.vlines.call_args_list[0].args[0], [0, 1, 2])
+    np.testing.assert_array_equal(axes.vlines.call_args_list[1].args[0], [2])

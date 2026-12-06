@@ -1,7 +1,7 @@
 """
-=============================
-Simple lowpass filter design.
-=============================
+============================
+Simple lowpass filter design
+============================
 """
 
 from mplsignal import freqz_fir

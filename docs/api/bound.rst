@@ -1,14 +1,14 @@
 Coefficient bounds
 ==================
 
-``BoundSolver`` and ``FarrowBoundSolver`` find the feasible range of every coefficient
+:class:`~fird.bound.BoundSolver` and :class:`~fird.bound.FarrowBoundSolver` find the feasible range of every coefficient
 by minimizing and maximizing it separately, keeping all constraints and
 variable domains unchanged. They take the same constructor arguments as
-``FIRDesigner`` and ``FarrowDesigner``, respectively, except for ``objective``.
+:class:`~fird.designer.FIRDesigner` and :class:`~fird.farrow.FarrowDesigner`, respectively, except for ``objective``.
 This includes gain, fixed-point precision, symmetry, and the relevant FIR
 cascade/period or Farrow branch layout settings.
 
-``Bound(lower=..., upper=...)`` accepts scalars or arrays in physical
+:class:`Bound(lower=..., upper=...) <fird.bound.Bound>` accepts scalars or arrays in physical
 coefficient units. FIR designers apply these directly as variable bounds,
 rounding fixed-point endpoints inwards. NaN, infinity, and omitted endpoints
 leave that side unbounded. Bounds excluding zero fix the corresponding sparsity
@@ -16,6 +16,28 @@ indicator to one; zero intervals fix it to zero. Other sparsity links use each
 finite endpoint, falling back to ``bigM`` only for unbounded sides. This also
 applies to the nonzero-count objective. Independent coefficients are counted
 once, including symmetry-related copies.
+
+For a physical interval :math:`\left[l_i,u_i\right]` and :math:`F` fractional bits,
+write :math:`c_i=2^{-F}q_i` with :math:`q_i\in\mathbb{Z}`. Native integer
+bounds are
+
+.. math::
+
+   L_i=\left\lceil2^F l_i\right\rceil,\qquad U_i=\left\lfloor2^F u_i\right\rfloor,
+   \qquad L_i\leq q_i\leq U_i.
+
+There are :math:`N_i=\max\left(0,U_i-L_i+1\right)` grid values before applying an SPT
+limit. If :math:`N_i=1`, the coefficient is fixed to :math:`L_i2^{-F}`.
+A sign-definite interval, :math:`l_i>0` or :math:`u_i<0`, forces the sparsity
+indicator to one. The interval :math:`\left[0,0\right]` forces it to zero. For an indicator
+:math:`z_i\in\left\{0,1\right\}`, the linking bounds are
+:math:`L_i z_i\leq q_i\leq U_i z_i`; unbounded sides use the fallback ``bigM``.
+Farrow uses the same formulas with branch-specific precision :math:`F_p`.
+
+Fixed-point intervals containing only one grid value fix that coefficient.
+The utility ``fird.util.coefficient_value_statistics`` reports grid-value
+counts, signs, extrema, and optional SPT-limited counts. See
+:ref:`sphx_glr_examples_minimumsptdesign.py` for visualizing these statistics.
 
 FIR example::
 
@@ -31,10 +53,39 @@ FIR example::
     coefficient_bounds = bound_solver.to_bound()
 
 The arrays contain the independent coefficients in center-out order, matching
-``Bound``. Pass the exported object to ``FIRDesigner(..., bounds=coefficient_bounds)``.
+:class:`~fird.bound.Bound`. Pass the exported object to :class:`FIRDesigner(..., bounds=coefficient_bounds) <fird.designer.FIRDesigner>`.
 The antisymmetric center, when present, is
 included with a zero interval. See
 :ref:`sphx_glr_examples_coefficientbounds.py` for a plot and reuse in a design.
+
+Plotting FIR bounds
+-------------------
+
+:meth:`~fird.bound.Bound.plot` draws intervals and endpoint markers on a
+:class:`~matplotlib.axes.Axes`. Use ``whole=True`` (the default) for the full
+impulse response, or ``whole=False`` for independent coefficients in
+center-out order. For example::
+
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2)
+    coefficient_bounds.plot(axes[0], whole=False)
+    coefficient_bounds.plot(axes[1], whole=True)
+
+:class:`~fird.bound.Bound` stores ``odd_length`` and ``even_symmetry`` metadata.
+Manual bounds default to an odd number of taps with even symmetry. Set
+``odd_length=False`` for an even tap count, and ``even_symmetry=False`` for
+antisymmetry. :meth:`~fird.bound.BoundSolver.to_bound` records the solver's
+actual settings. Antisymmetric intervals are mirrored with swapped, negated
+endpoints; an odd-length antisymmetric center is shown at zero.
+
+Array bounds determine the number of independent coefficients. For scalar
+bounds, specify it with ``num_coefficients`` when plotting. One-sided bounds
+show their finite endpoints; unbounded endpoints are omitted. Plotting uses
+physical coefficient values and leaves axes labels to the caller.
+
+Farrow bounds
+-------------
 
 Farrow example::
 
@@ -59,15 +110,45 @@ Farrow example::
 
 Each Farrow result is a tuple of arrays, in polynomial branch order and then
 local tap order. Unequal branch lengths are preserved; leading/trailing offset
-padding is not included. The exported ``FarrowBound``
+padding is not included. The exported :class:`~fird.bound.FarrowBound`
 contains per-tap bounds for every branch, including symmetric copies. Pass it
-to ``FarrowDesigner(..., bounds=coefficient_bounds)``. To supply bounds manually,
-``FarrowBound(lower=..., upper=..., subfilters=...)`` accepts scalars or one
+to :class:`FarrowDesigner(..., bounds=coefficient_bounds) <fird.farrow.FarrowDesigner>`. To supply bounds manually,
+:class:`FarrowBound(lower=..., upper=..., subfilters=...) <fird.bound.FarrowBound>` accepts scalars or one
 scalar/local-tap array per selected branch. Endpoints are optional; NaN and
 infinite entries leave that side unbounded. Nonzero complexity requires finite
 bounds on every selected tap. Indicators are fixed to one for intervals
 excluding zero and to zero for zero intervals. Farrow counts local taps,
 including symmetric copies.
+
+Plotting Farrow bounds
+^^^^^^^^^^^^^^^^^^^^^^
+
+:meth:`~fird.bound.FarrowBound.plot` shows each subfilter in a different color,
+with default legend labels identifying its polynomial branch. A small
+configurable x-offset separates overlapping intervals::
+
+    fig, ax = plt.subplots()
+    coefficient_bounds.plot(ax, x_offset=0.2, linewidth=3)
+    ax.set(xlabel="Physical tap index", ylabel="Coefficient value")
+    ax.legend()
+
+``x_offset`` is the spacing between successive selected branches, centered on
+each physical tap. Set it to zero to align intervals exactly. The displacement
+is visual; physical offsets come from ``tap_offsets``, which
+:meth:`~fird.bound.FarrowBoundSolver.to_bound` preserves automatically.
+Override them with ``plot(..., tap_offsets=[...])``; zeros show local-tap
+alignment. All local taps, including symmetric copies, are plotted.
+
+Array endpoints determine unequal branch lengths. For scalar branch bounds,
+provide ``lengths=[...]`` to the plot method. Lengths, physical offsets, and
+endpoint entries follow ``subfilters`` selection order. Unbounded endpoints
+are omitted, and one-sided intervals show their finite endpoints.
+
+See :ref:`sphx_glr_examples_farrowcoefficientbounds.py` for aligned and
+separated views of solved bounds for unequal-length branches.
+
+Solving and exporting
+---------------------
 
 Both bound solvers return physical, unnormalized coefficient values, including for
 fixed-point designs. Gain and precision must match when reusing the exported
@@ -92,6 +173,6 @@ padding to your solver tolerances and scale, or set it to zero for raw bounds.
 
 .. automodule:: fird.bound
    :members:
-   :exclude-members: OptSolver
+   :exclude-members: OptSolver, coefficient_value_statistics
    :inherited-members:
    :show-inheritance:

@@ -1,7 +1,7 @@
 """
-========================================
-FIR filter with magnitude from function.
-========================================
+=======================================
+FIR filter with magnitude from function
+=======================================
 """
 
 import math
@@ -14,7 +14,7 @@ from fird.objective import FunctionLinearObjective
 
 # %%
 # First, design a filter minimizing the approximation error when approximating cos in the range 0 to 0.3π.
-o = FunctionLinearObjective([0, 0.3], lambda f: (1 - math.sin(f * math.pi)))
+o = FunctionLinearObjective([0, 0.3], lambda f: 1 - math.sin(f * math.pi))
 d = FIRDesigner(15, o)
 d.solve()
 fig, ax = plt.subplots()

@@ -1,0 +1,127 @@
+"""
+============================================
+Minimum-SPT design and possible-value counts
+============================================
+
+Compute fixed-point coefficient bounds for a lowpass specification. Display
+possible-value statistics before minimizing signed-power-of-two (SPT) terms.
+Nonadjacent signed digits give a canonical signed-digit (CSD) representation.
+A per-coefficient budget can reduce the possible values before optimization.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pyomo.environ as pyo
+
+from fird.bound import BoundSolver
+from fird.constraint import PiecewiseLinearConstraint, SPTTermConstraint
+from fird.designer import FIRDesigner
+from fird.objective import SPTTermObjective
+from fird.util import coefficient_value_statistics
+
+# %%
+# Bound each independent tap on the same grid used by the final design.
+# Retain the response constraints: the coefficient box alone cannot encode
+# correlations between taps. Frequencies are normalized to Nyquist = 1.
+filter_order = 16
+fractional_bits = 8
+per_coefficient_terms = 2
+specification = PiecewiseLinearConstraint(
+    [0, 0.25, 0.5, 1], [1, 1, 0, 0], [0.06, 0.04], points=41
+)
+bound_solver = BoundSolver(filter_order, specification, fractional_bits=fractional_bits)
+bound_solver.solve()
+bounds = bound_solver.to_bound()
+lower, upper = bound_solver.get_bounds()
+
+# %%
+# Intermediate statistics: show all grid values, then retain only values with
+# at most two SPT terms. The counting utility uses a digit recurrence, without
+# enumerating the coefficient interval. A count of one fixes that coefficient.
+statistics = [
+    coefficient_value_statistics(low, high, fractional_bits)
+    for low, high in zip(lower, upper, strict=True)
+]
+limited_statistics = [
+    coefficient_value_statistics(
+        low, high, fractional_bits, max_spt_terms=per_coefficient_terms
+    )
+    for low, high in zip(lower, upper, strict=True)
+]
+print("Tap    Grid values    SPT-limited values    Fixed value")
+for tap, (all_values, limited) in enumerate(
+    zip(statistics, limited_statistics, strict=True)
+):
+    print(
+        f"{tap:3d}    {all_values['value_count']:11d}    {limited['value_count']:18d}    {limited['fixed_value']}"
+    )
+
+indices = np.arange(len(lower))
+fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
+bounds.plot(axes[0], whole=False, linewidth=4)
+axes[0].axhline(0, color="0.5", linewidth=0.8)
+axes[0].set(
+    ylabel="Coefficient value", title="Feasible intervals before SPT optimization"
+)
+axes[1].bar(
+    indices - 0.2,
+    [s["value_count"] for s in statistics],
+    width=0.4,
+    color="0.8",
+    label="All grid values",
+)
+bottom = np.zeros(len(indices))
+for field, label, color in [
+    ("negative_count", "Negative", "C0"),
+    ("zero_possible", "Zero", "C2"),
+    ("positive_count", "Positive", "C1"),
+]:
+    counts = np.array([s[field] for s in limited_statistics], dtype=int)
+    axes[1].bar(
+        indices + 0.2, counts, width=0.4, bottom=bottom, color=color, label=label
+    )
+    bottom += counts
+axes[1].set(
+    xlabel="Independent coefficient (center outwards)",
+    ylabel="Possible values",
+    title=f"All grid values versus values with at most {per_coefficient_terms} SPT terms",
+    xticks=indices,
+)
+axes[1].legend(ncol=4)
+fig.show()
+
+# %%
+# Only after inspecting the statistics, minimize the total term count. Limits
+# can also be supplied per coefficient: per_coefficient_terms=[2, 1, 2, ...].
+designer = FIRDesigner(
+    filter_order,
+    SPTTermObjective(),
+    [specification, SPTTermConstraint(per_coefficient_terms=per_coefficient_terms)],
+    bounds=bounds,
+    fractional_bits=fractional_bits,
+)
+pyo.assert_optimal_termination(designer.solve())
+print(f"Minimum total SPT terms: {designer.objective_value:.0f}")
+h = designer.get_impulse_response()
+term_counts = [round(pyo.value(value)) for value in designer._problem.SPTTerms.values()]
+
+# %%
+# Plot the final response on an independent grid, plus the terms used per tap.
+frequencies = np.linspace(0, 1, 2049)
+response = np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(h)))) @ h
+fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
+axes[0].plot(frequencies, 20 * np.log10(np.maximum(np.abs(response), 1e-8)))
+axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude (dB)", ylim=(-80, 3))
+axes[0].grid()
+axes[1].bar(indices, term_counts)
+axes[1].axhline(
+    per_coefficient_terms, color="C1", linestyle="--", label="Per-coefficient limit"
+)
+axes[1].set(
+    xlabel="Independent coefficient (center outwards)",
+    ylabel="SPT terms",
+    xticks=indices,
+)
+axes[1].legend()
+fig.suptitle(f"Minimum-SPT lowpass: {designer.objective_value:.0f} terms")
+fig.show()

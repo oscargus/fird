@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from numbers import Integral
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
@@ -16,34 +17,187 @@ from fird.farrow import (
     FarrowObjective,
 )
 from fird.objective import Objective
+from fird.util import coefficient_value_statistics
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+
+def _plot_intervals(
+    ax: "Axes",
+    indices: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    *,
+    color: str,
+    **kwargs: object,
+) -> None:
+    """Draw finite intervals and caps, retaining any one-sided endpoints."""
+    finite = np.isfinite(lower) & np.isfinite(upper)
+    ax.vlines(indices[finite], lower[finite], upper[finite], color=color, **kwargs)
+    for endpoint in (lower, upper):
+        finite = np.isfinite(endpoint)
+        ax.plot(
+            indices[finite],
+            endpoint[finite],
+            linestyle="None",
+            marker="_",
+            color=color,
+            alpha=kwargs.get("alpha"),
+        )
+
+
+def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None:
+    """Fix singleton bounded intervals, accounting for coefficient precision."""
+    low, high = coefficient.bounds
+    if low is None or high is None:
+        return
+    if fractional_bits is None:
+        if low == high:
+            coefficient.fix(low)
+        return
+    scale = 2**fractional_bits
+    statistics = coefficient_value_statistics(
+        low / scale, high / scale, fractional_bits
+    )
+    if not statistics["value_count"]:
+        raise ValueError("coefficient bounds have no feasible grid value")
+    if statistics["fixed_value"] is not None:
+        coefficient.fix(round(statistics["fixed_value"] * scale))
 
 
 class Bound:
-    """
+    r"""
     Bounds on independent FIR coefficients, ordered from the center outwards.
 
     Keyword-only ``lower`` and ``upper`` are scalars or one-dimensional arrays with one
     entry per independent coefficient. None, NaN and infinite entries leave
     that endpoint unbounded. Values use actual coefficient units, including
     gain. Fixed-point endpoints are rounded inwards to the coefficient grid.
+    With :math:`F` fractional bits and :math:`q_i=2^F c_i`, the native
+    integer bounds are :math:`\left\lceil2^F l_i\right\rceil\leq q_i\leq\left\lfloor2^F u_i\right\rfloor`.
     Instances can be reused with compatible designs.
+
+    Parameters
+    ----------
+    lower, upper : scalar or array-like, optional
+        Physical coefficient endpoints :math:`l_i` and :math:`u_i`, given
+        as scalars or one entry per independent coefficient. Omitted,
+        infinite, or NaN endpoints leave that side unbounded.
+    odd_length : bool, default: True
+        Whether the impulse response has an odd number of taps. If True,
+        independent coefficient zero is the center tap; otherwise it is the
+        first tap to the right of the midpoint.
+    even_symmetry : bool, default: True
+        Even symmetry if True, antisymmetry if False. Together with
+        ``odd_length``, this determines how :meth:`~fird.bound.Bound.plot` mirrors the bounds.
+        :meth:`~fird.bound.BoundSolver.to_bound` preserves both settings.
     """
 
-    __slots__ = ("_lower", "_upper")
+    __slots__ = ("_lower", "_upper", "even_symmetry", "odd_length")
 
     def __init__(
         self,
         *,
         lower: npt.ArrayLike | None = None,
         upper: npt.ArrayLike | None = None,
+        odd_length: bool = True,
+        even_symmetry: bool = True,
     ) -> None:
         self._upper = None if upper is None else np.array(upper, dtype=float, copy=True)
         self._lower = None if lower is None else np.array(lower, dtype=float, copy=True)
+        self.odd_length = odd_length
+        self.even_symmetry = even_symmetry
+
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        whole: bool = True,
+        num_coefficients: int | None = None,
+        color: str = "C0",
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot coefficient intervals for a whole impulse response or its right half.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes in which to draw vertical intervals and endpoint markers.
+        whole : bool, default: True
+            Show all taps in impulse-response order. If False, show independent
+            coefficients in center-out order, including the center when present.
+        num_coefficients : int, optional
+            Number of independent coefficients, including the center when
+            present. Inferred from array endpoints; required for scalar bounds.
+        color : str, default: "C0"
+            Color of intervals and endpoint markers.
+        **kwargs : dict
+            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
+            such as ``label``, ``linewidth``, and ``alpha``.
+
+        Notes
+        -----
+        Mirroring an antisymmetric interval :math:`\left[l,u\right]` gives
+        :math:`\left[-u,-l\right]`. An odd-length antisymmetric response has
+        a zero center tap. Infinite and NaN endpoints are omitted; one-sided
+        bounds show only the finite endpoint. No axes labels are set.
+        """
+        endpoints = [a for a in (self._lower, self._upper) if a is not None]
+        if num_coefficients is None:
+            arrays = [a for a in endpoints if a.ndim == 1]
+            if not arrays:
+                raise ValueError("num_coefficients is required for scalar bounds")
+            num_coefficients = max(a.size for a in arrays)
+        if (
+            isinstance(num_coefficients, bool)
+            or not isinstance(num_coefficients, Integral)
+            or num_coefficients < 1
+        ):
+            raise ValueError("num_coefficients must be a positive integer")
+        shape = (num_coefficients,)
+        lower = np.broadcast_to(
+            np.asarray(np.nan if self._lower is None else self._lower), shape
+        ).copy()
+        upper = np.broadcast_to(
+            np.asarray(np.nan if self._upper is None else self._upper), shape
+        ).copy()
+        lower[~np.isfinite(lower)] = np.nan
+        upper[~np.isfinite(upper)] = np.nan
+        if np.any(lower > upper):
+            raise ValueError("coefficient bounds must have lower <= upper")
+        if self.odd_length and not self.even_symmetry:
+            if lower[0] > 0 or upper[0] < 0:
+                raise ValueError("bounds exclude the zero antisymmetric center")
+            lower[0] = upper[0] = 0
+        if whole:
+            start = 1 if self.odd_length else 0
+            left_lower = lower[start:][::-1]
+            left_upper = upper[start:][::-1]
+            if not self.even_symmetry:
+                left_lower, left_upper = -left_upper, -left_lower
+            lower = np.concatenate((left_lower, lower))
+            upper = np.concatenate((left_upper, upper))
+        if not np.any(np.isfinite(lower) | np.isfinite(upper)):
+            raise ValueError("at least one finite bound is required for plotting")
+        indices = np.arange(lower.size)
+        _plot_intervals(ax, indices, lower, upper, color=color, **kwargs)
 
     def apply_to(
         self, coefficients: pyo.Var, fractional_bits: int | None = None
     ) -> None:
-        """Intersect coefficient variable bounds with these intervals."""
+        r"""
+        Intersect coefficient variable bounds with these intervals.
+
+        Parameters
+        ----------
+        coefficients : pyomo.environ.Var
+            Independent coefficient variables, using integer grid indices
+            :math:`q_i` for fixed-point designs.
+        fractional_bits : int, optional
+            Fractional precision :math:`F`. None selects continuous values.
+        """
         shape = (len(coefficients),)
         lower = np.broadcast_to(
             np.asarray(-np.inf if self._lower is None else self._lower), shape
@@ -72,6 +226,8 @@ class Bound:
                     high if coefficient.ub is None else min(high, coefficient.ub)
                 )
 
+            _fix_single_value(coefficient, fractional_bits)
+
 
 class FarrowBound:
     """
@@ -92,6 +248,9 @@ class FarrowBound:
         per selected branch, in selection order.
     subfilters : sequence of int, optional
         Selected polynomial branch indices. Defaults to all branches in order.
+    tap_offsets : sequence of int, optional
+        Physical starting tap of each selected branch, in selection order.
+        Defaults to zero when plotting. Solver exports preserve these offsets.
     """
 
     def __init__(
@@ -100,6 +259,7 @@ class FarrowBound:
         lower: float | Sequence[npt.ArrayLike] | None = None,
         upper: float | Sequence[npt.ArrayLike] | None = None,
         subfilters: Sequence[int] | None = None,
+        tap_offsets: Sequence[int] | None = None,
     ) -> None:
         self.lower = self._limits(-np.inf if lower is None else lower)
         self.upper = self._limits(np.inf if upper is None else upper)
@@ -112,6 +272,112 @@ class FarrowBound:
         ):
             raise ValueError("coefficient bounds must have lower <= upper")
         self.subfilters = None if subfilters is None else tuple(subfilters)
+        self.tap_offsets = None if tap_offsets is None else tuple(tap_offsets)
+
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        x_offset: float = 0.15,
+        lengths: Sequence[int] | None = None,
+        tap_offsets: Sequence[int] | None = None,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot all local-tap intervals with a small x-offset between subfilters.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes in which to plot the bounds. Colors and default legend labels
+            identify polynomial branches; call ``ax.legend()`` to show them.
+        x_offset : float, default: 0.15
+            Finite nonnegative spacing between branches in tap units. Shifts
+            are centered around each physical tap. Zero aligns the branches.
+        lengths : sequence of int, optional
+            Local tap counts in selected-branch order. Inferred from array
+            endpoints; required for scalar branch bounds.
+        tap_offsets : sequence of int, optional
+            Physical starting taps in selected-branch order. Overrides stored
+            offsets; omitted offsets default to zero. Pass zeros for local-tap
+            alignment when stored offsets are present.
+        **kwargs : dict
+            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
+            such as ``linewidth`` and ``alpha``. ``color`` or ``label``
+            overrides the default for every branch.
+
+        Notes
+        -----
+        For selected-branch position :math:`r` among :math:`B` branches,
+        local tap :math:`n` is plotted at
+        :math:`n+o_p+\left(r-\frac{B-1}{2}\right)\Delta x`.
+        Here :math:`o_p` is the physical tap offset and :math:`\Delta x`
+        is ``x_offset``. All local taps, including symmetric copies, are shown.
+        Unbounded endpoints are omitted. No axes labels are set.
+        """
+        if not np.isfinite(x_offset) or x_offset < 0:
+            raise ValueError("x_offset must be finite and nonnegative")
+        endpoints = [a for a in (self.lower, self.upper) if not isinstance(a, float)]
+        if lengths is None:
+            if not endpoints:
+                raise ValueError("lengths is required for scalar branch bounds")
+            count = len(endpoints[0])
+            if any(len(a) != count for a in endpoints):
+                raise ValueError("bounds must have one entry per selected subfilter")
+            inferred = []
+            for index in range(count):
+                sizes = [a[index].size for a in endpoints if a[index].ndim == 1]
+                if not sizes:
+                    raise ValueError("lengths is required for scalar branch bounds")
+                inferred.append(max(sizes))
+            lengths = inferred
+        lengths = tuple(lengths)
+        if not lengths or any(
+            isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in lengths
+        ):
+            raise ValueError("lengths must contain positive integers")
+        count = len(lengths)
+        selected = tuple(range(count)) if self.subfilters is None else self.subfilters
+        if len(selected) != count:
+            raise ValueError("lengths must match selected subfilters")
+        if len(set(selected)) != count or any(
+            isinstance(p, bool) or not isinstance(p, Integral) or p < 0
+            for p in selected
+        ):
+            raise ValueError("subfilters must contain distinct nonnegative integers")
+        offsets = self.tap_offsets if tap_offsets is None else tuple(tap_offsets)
+        offsets = (0,) * count if offsets is None else offsets
+        if len(offsets) != count or any(
+            isinstance(o, bool) or not isinstance(o, Integral) or o < 0 for o in offsets
+        ):
+            raise ValueError(
+                "tap_offsets must contain one nonnegative integer per selected subfilter"
+            )
+        intervals = []
+        for index, (p, length, offset) in enumerate(
+            zip(selected, lengths, offsets, strict=True)
+        ):
+            lower = self._branch_limits(self.lower, index, count, length).copy()
+            upper = self._branch_limits(self.upper, index, count, length).copy()
+            lower[~np.isfinite(lower)] = np.nan
+            upper[~np.isfinite(upper)] = np.nan
+            if np.any(lower > upper):
+                raise ValueError("coefficient bounds must have lower <= upper")
+            shift = (index - (count - 1) / 2) * x_offset
+            indices = np.arange(length) + offset + shift
+            intervals.append((p, indices, lower, upper))
+        if not any(
+            np.any(np.isfinite(low) | np.isfinite(high))
+            for _, _, low, high in intervals
+        ):
+            raise ValueError("at least one finite bound is required for plotting")
+        for p, indices, lower, upper in intervals:
+            if not np.any(np.isfinite(lower) | np.isfinite(upper)):
+                continue
+            style = dict(kwargs)
+            color = style.pop("color", f"C{p}")
+            style.setdefault("label", f"Subfilter {p}")
+            _plot_intervals(ax, indices, lower, upper, color=color, **style)
 
     @staticmethod
     def _limits(
@@ -142,7 +408,16 @@ class FarrowBound:
     def apply_to(
         self, coefficients: pyo.Var, fractional_bits: Sequence[int | None]
     ) -> None:
-        """Intersect native coefficient bounds, rounding to each branch's grid."""
+        r"""
+        Intersect native coefficient bounds, rounding to each branch's grid.
+
+        Parameters
+        ----------
+        coefficients : pyomo.environ.Var
+            Coefficient variables indexed by branch and local tap.
+        fractional_bits : sequence of int or None
+            Precision :math:`F_p` per branch; None selects continuous values.
+        """
         branches = [[] for _ in fractional_bits]
         for (p, _), var in coefficients.items():
             branches[p].append(var)
@@ -184,6 +459,7 @@ class FarrowBound:
                     raise ValueError(f"Bounds exclude fixed coefficient {var.name}")
                 var.setlb(float(lb) if np.isfinite(lb) else None)
                 var.setub(float(ub) if np.isfinite(ub) else None)
+                _fix_single_value(var, fractional_bits[p])
 
 
 class _FeasibilityObjective(Objective):
@@ -326,11 +602,11 @@ class BoundSolver(_CoefficientBoundSolver):
     """
     Bound each independent FIR coefficient subject to a set of constraints.
 
-    Parameters follow FIRDesigner without an objective: ``filter_order`` and
+    Parameters follow :class:`~fird.designer.FIRDesigner` without an objective: ``filter_order`` and
     ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
     cascade_filter, period, gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
-    from the center outwards, as in Bound.
+    from the center outwards, as in :class:`~fird.bound.Bound`.
 
     This performs two optimization solves per independent coefficient. It does
     not optimize filter order or relax fixed-point/sparsity requirements.
@@ -341,8 +617,8 @@ class BoundSolver(_CoefficientBoundSolver):
         Nonnegative order of the FIR filter.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : Bound, optional
-        Initial native coefficient bounds, as in FIRDesigner.
+    bounds : :class:`~fird.bound.Bound`, optional
+        Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : int, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
     even_symmetry : bool, default: True
@@ -395,6 +671,8 @@ class BoundSolver(_CoefficientBoundSolver):
             bigM=bigM,
         )
         coefficients = list(designer._coefficients.values())
+        self._odd_length = filter_order % 2 == 0
+        self._even_symmetry = even_symmetry
         super().__init__(
             designer._problem,
             coefficients,
@@ -420,14 +698,19 @@ class BoundSolver(_CoefficientBoundSolver):
         """
         lower, upper = self._bounds()
         padding = self._padding(padding)
-        return Bound(lower=lower - padding, upper=upper + padding)
+        return Bound(
+            lower=lower - padding,
+            upper=upper + padding,
+            odd_length=self._odd_length,
+            even_symmetry=self._even_symmetry,
+        )
 
 
 class FarrowBoundSolver(_CoefficientBoundSolver):
     """
     Bound every local Farrow coefficient, preserving unequal branch lengths.
 
-    Parameters follow FarrowDesigner without an objective: ``lengths`` and
+    Parameters follow :class:`~fird.farrow.FarrowDesigner` without an objective: ``lengths`` and
     ``constraints``, plus bounds, tap_offsets, fractional_bits, symmetry, base_delay,
     and gain. All branch coefficients are bounded, including symmetric copies.
     There are two solves per local tap. The default solver is SCIP for quadratic
@@ -439,14 +722,14 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Number of local taps per polynomial branch.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : FarrowBound, optional
-        Initial native coefficient bounds, as in FarrowDesigner.
+    bounds : :class:`~fird.bound.FarrowBound`, optional
+        Initial native coefficient bounds, as in :class:`~fird.farrow.FarrowDesigner`.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch; defaults to zero.
     fractional_bits : int or sequence of int or None, optional
         Fractional bits per branch. None uses continuous coefficients.
     symmetry : {None, "alternating"} or sequence, optional
-        Branch symmetry, as in FarrowDesigner. Defaults to no symmetry.
+        Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : float, optional
         Fixed target delay; defaults to half the largest occupied tap index.
     gain : float, default: 1
@@ -477,6 +760,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             gain=gain,
         )
         self.lengths = designer.lengths
+        self.tap_offsets = designer.tap_offsets
         super().__init__(
             designer.problem,
             list(designer.problem.coefficients.values()),
@@ -494,7 +778,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Return per-tap bounds for ``FarrowDesigner(bounds=...)``.
 
         Padding expands endpoints in actual coefficient units; see
-        BoundSolver.to_bound. Reuse with the same branch layout, precision,
+        :meth:`~fird.bound.BoundSolver.to_bound`. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
 
         Parameters
@@ -507,4 +791,5 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         return FarrowBound(
             lower=tuple(branch - padding for branch in lower),
             upper=tuple(branch + padding for branch in upper),
+            tap_offsets=self.tap_offsets,
         )

@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
+from fird._spt import _spt_terms
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ class Objective(ABC):
 
         Returns
         -------
-        Constraint
+        :class:`~fird.constraint.Constraint`
 
         Raises
         ------
@@ -97,15 +98,17 @@ class LinearObjective(Objective):
 
         \begin{array}{ll}
         \mathrm{minimize} &  \delta \\
-        \mathrm{subject\ to} & W(\omega)\left|H_R(\omega) - D(\omega)\right|  \leq \delta
+        \mathrm{subject\ to} & W\left(f\right)\left|H_R\left(f\right) - D\left(f\right)\right|  \leq \delta
         \end{array}
 
-    where :math:`H_R(\omega)` is the zero-phase magnitude response.
+    where :math:`H_R\left(f\right)` is the gain-normalized zero-phase magnitude response.
     For antisymmetric filters, the real amplitude is defined by removing both
     the linear phase and the factor :math:`-j` from the frequency response.
 
-    The values are represented as arrays with *frequencies* :math:`= \omega`,
-    *desired_values* :math:`= D(\omega)`, and *weights* :math:`= W(\omega)`.
+    Frequencies are normalized to Nyquist; angular frequency is :math:`\omega=\pi f`.
+
+    The values are represented as arrays with *frequencies* :math:`= f`,
+    *desired_values* :math:`= D\left(f\right)`, and *weights* :math:`= W\left(f\right)`.
 
     Parameters
     ----------
@@ -118,8 +121,8 @@ class LinearObjective(Objective):
 
     See Also
     --------
-    PiecewiseLinearObjective
-    FunctionLinearObjective
+    fird.objective.PiecewiseLinearObjective
+    fird.objective.FunctionLinearObjective
     """
 
     __slots__ = ("_desired_value_points", "_frequencies", "_weight_points")
@@ -198,14 +201,14 @@ class LinearObjective(Objective):
 
         Returns
         -------
-        Constraint
+        :class:`~fird.constraint.Constraint`
 
         Raises
         ------
         TypeError
             Not all objectives can be converted to constraints.
         """
-        from fird.constraint import LinearConstraint
+        from fird.constraint import LinearConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         if not np.all(np.isfinite(self._weight_points)) or np.any(
             self._weight_points <= 0
@@ -224,6 +227,7 @@ class LinearObjective(Objective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -238,14 +242,14 @@ class LinearObjective(Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
-        frequency_scale : float, default: pi
+        frequency_scale : float, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
         zero_phase : bool, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude can take on negative values, set this to True.
         desired_line : str or None, default: 'g'
             Matplotlib line definition string for the desired values. Set to None to not plot desired line.
         plot_db : bool, default: False
-            If True, plot :math:`20\log_{10}` of the desired values.
+            If True, plot :math:`20\log_{10}\left|D\left(f\right)\right|` for desired amplitude :math:`D\left(f\right)`.
         plot_range : bool, default: False
             Mark where the objective is active.
         **kwargs : dict
@@ -298,10 +302,11 @@ class QuadraticObjective(Objective):
 
     .. math::
 
-        J = \sum_b \int_{l_b}^{u_b} W_b(f)
-            \left(H_R(f)/\mathrm{gain} - D_b(f)\right)^2\,df.
+        J = \sum_b \int_{l_b}^{u_b} W_b\left(f\right)
+            \left(\frac{H_R\left(f\right)}{g} - D_b\left(f\right)\right)^2\,\mathrm{d}f,
 
-    Only the supplied bands contribute. Desired values and weights may each
+    where :math:`g` is ``gain``. Only the supplied bands contribute.
+    Desired values and weights may each
     be constant per band or linearly interpolated between band endpoints.
     Products of the FIR sine/cosine basis are integrated analytically to form
     a quadratic polynomial in the coefficient variables; no grid is sampled.
@@ -310,7 +315,7 @@ class QuadraticObjective(Objective):
     Parameters
     ----------
     bounds : sequence of float
-        Ordered pairs of band endpoints in [0, 1], e.g. [0, 0.3, 0.5, 1].
+        Ordered pairs of band endpoints in :math:`\left[0,1\right]`, e.g. ``[0, 0.3, 0.5, 1]``.
         Bands must have positive widths and may touch but must not overlap.
     desired_values : sequence of float
         One value per band for constant targets, or one value per endpoint
@@ -321,14 +326,14 @@ class QuadraticObjective(Objective):
 
     See Also
     --------
-    PiecewiseLinearObjective
-    LinearObjective
+    fird.objective.PiecewiseLinearObjective
+    fird.objective.LinearObjective
 
     Notes
     -----
     Gain, period, both symmetries, and fixed-point coefficient grids are
-    supported. Antisymmetric amplitude uses the same -j convention as
-    LinearObjective. A cascade is supported only when its magnitude is
+    supported. Antisymmetric amplitude uses the same :math:`-j` convention as
+    :class:`~fird.objective.LinearObjective`. A cascade is supported only when its magnitude is
     constant (a single nonzero tap, with optional delay); general cascade
     magnitudes do not have the trigonometric-polynomial form used here.
 
@@ -474,6 +479,7 @@ class QuadraticObjective(Objective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -488,14 +494,14 @@ class QuadraticObjective(Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
-        frequency_scale : float, default: pi
+        frequency_scale : float, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         zero_phase : bool, default: False
             Retain signed desired amplitudes instead of taking absolute values.
         desired_line : str or None, default: 'g'
             Matplotlib line format for the target; None omits the line.
         plot_db : bool, default: False
-            Plot desired amplitudes as :math:`20\log_{10}` of their magnitude.
+            Plot desired amplitudes as :math:`20\log_{10}\left|D\left(f\right)\right|`.
         plot_range : bool, default: False
             Shade bands with nonzero objective weights.
         **kwargs : dict
@@ -587,6 +593,7 @@ class PiecewiseLinearObjective(LinearObjective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -666,6 +673,7 @@ class FunctionLinearObjective(LinearObjective):
     def plot(
         self,
         ax: "Axes",
+        *,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -751,6 +759,15 @@ class RootRaisedCosineLinearObjective(FunctionLinearObjective):
 
 
 class MaxNonzeroCoefficientsObjective(Objective):
+    r"""
+    Minimize the number of nonzero independent coefficients.
+
+    The objective is :math:`\left\lVert c\right\rVert_0=\sum_i\mathbf{1}_{c_i\ne0}`.
+
+    Independent FIR coefficients count once per symmetry group. Binary
+    indicators identify nonzero coefficients; bounds tighten their links.
+    """
+
     _need_Linf = True
 
     def __init__(
@@ -791,21 +808,23 @@ class MaxNonzeroCoefficientsObjective(Objective):
 
         Returns
         -------
-        Constraint
+        :class:`~fird.constraint.Constraint`
 
         Raises
         ------
         TypeError
             Not all objectives can be converted to constraints.
         """
-        from fird.constraint import MaxNonzeroCoefficientsConstraint
+        from fird.constraint import MaxNonzeroCoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return MaxNonzeroCoefficientsConstraint(bound)
 
 
 class L1CoefficientsObjective(Objective):
-    """
+    r"""
     Minimize the sum of absolute independent coefficients in physical units.
+
+    Minimize :math:`\left\lVert c\right\rVert_1=\sum_i\left|c_i\right|`.
 
     Symmetry-related copies are counted once, including for fixed-point designs.
     """
@@ -836,3 +855,44 @@ class L1CoefficientsObjective(Objective):
         problem.objective = pyo.Objective(
             expr=pyo.quicksum(L1_coefficients.values()) / 2 ** (fractional_bits or 0)
         )
+
+
+class SPTTermObjective(Objective):
+    r"""
+    Minimize nonzero signed-power-of-two digits of independent FIR coefficients.
+
+    Requires fixed-point coefficients and finite bounds on each unfixed tap.
+    For coefficient :math:`c_i` with :math:`F` fractional bits, use
+
+    .. math::
+
+        c_i=2^{-F}\sum_{b=0}^{B_i-1}2^b\left(p_{i,b}-n_{i,b}\right),\qquad
+        p_{i,b},n_{i,b}\in\left\{0,1\right\}.
+
+    With :math:`a_{i,b}=p_{i,b}+n_{i,b}`, the CSD constraints are
+    :math:`a_{i,b}\leq1` and :math:`a_{i,b}+a_{i,b+1}\leq1`.
+    The objective minimizes :math:`\sum_{i,b}a_{i,b}`.
+    Bounds determine the digit widths, including a possible carry digit.
+    Counts use actual coefficients including gain; symmetry copies count once.
+    """
+
+    def __init__(self) -> None:
+        pass
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        fractional_bits: int | None = None,
+        **kwargs: object,
+    ) -> None:
+        terms = _spt_terms(
+            problem, [(i, var, fractional_bits) for i, var in coefficients.items()]
+        )
+        problem.objective = pyo.Objective(expr=pyo.quicksum(terms))
+
+    def to_constraint(self, bound: int) -> "Constraint":
+        from fird.constraint import SPTTermConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return SPTTermConstraint(bound)
