@@ -9,6 +9,7 @@ API
     constraint.rst
     bound.rst
     designer.rst
+    joint.rst
     farrow.rst
     objective.rst
     sharing.rst

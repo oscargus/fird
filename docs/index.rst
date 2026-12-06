@@ -76,6 +76,8 @@ Supported features
   structural adders, and word registers, with symmetry folding.
 - Joint FIR coefficient selection and CSD subexpression sharing, including
   adder budgets and a total-complexity variant with register costs.
+- :doc:`Joint FIR design <api/joint>` with shared coefficient banks, partial
+  sharing, coefficient-decimated views, and joint coefficient bounds.
 - Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
   and access to solver settings.
 

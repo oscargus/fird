@@ -1,0 +1,58 @@
+"""
+==============================================
+Joint design of coefficient-decimated filters
+==============================================
+
+Optimize one coefficient bank against three response specifications. Each
+compacted view uses every Dth prototype tap and normalizes its nominal gain
+by 1/D. See :doc:`../api/joint` and the :ref:`coefficient-decimation reference
+<ref-coefficient-decimation2012>` for the joint-design principle.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pyomo.environ as pyo
+
+from fird.bound import Bound
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+from fird.objective import MinimaxObjective, PiecewiseLinearObjective
+
+# %%
+# The prototype order is divisible by all factors, preserving symmetry.
+prototype = FIRCoefficients(12, fractional_bits=5, bounds=Bound(lower=-1, upper=1))
+views = {
+    f"D{factor}": FIRView(prototype.decimate(factor), gain=1 / factor)
+    for factor in (1, 2, 3)
+}
+errors = [
+    view.objective(
+        PiecewiseLinearObjective(
+            [0, 0.08 * factor, 0.25 * factor, 1],
+            [1, 1, 0, 0],
+            [1, 4],
+            points=31,
+        )
+    )
+    for factor, view in enumerate(views.values(), 1)
+]
+designer = JointFIRDesigner(views, MinimaxObjective(errors))
+pyo.assert_optimal_termination(designer.solve())
+print(f"Joint weighted peak error: {designer.objective_value:g}")
+original = designer.get_impulse_response("D1")
+for factor in (1, 2, 3):
+    np.testing.assert_array_equal(
+        designer.get_impulse_response(f"D{factor}"), original[::factor]
+    )
+
+# %%
+# Validate on a denser grid; sampled constraints apply at design points.
+frequencies = np.linspace(0, 1, 2001)
+fig, ax = plt.subplots(layout="constrained")
+for name in views:
+    response = designer.frequency_response(name, frequencies, normalized=True)
+    ax.plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-12)), label=name)
+ax.set(
+    xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)", ylim=(-80, 5)
+)
+ax.legend()
+plt.show()

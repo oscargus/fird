@@ -1,0 +1,1007 @@
+"""Joint linear-phase FIR design with shared coefficient banks and tap maps."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from math import isfinite
+from numbers import Integral, Real
+from types import MappingProxyType
+from warnings import warn
+
+import numpy as np
+import numpy.typing as npt
+import pyomo.environ as pyo
+from pyomo.opt import OptSolver, SolverResults
+
+from fird._solver_log import (
+    LogDestination,
+    _model_progress,
+    _solver_logging,
+    _solver_name,
+)
+from fird.bound import Bound, _CoefficientBoundSolver
+from fird.constraint import (
+    Constraint,
+    L1CoefficientsConstraint,
+    MaxNonzeroCoefficientsConstraint,
+    SharingConstraint,
+    SPTTermConstraint,
+)
+from fird.designer import FIRDesigner
+from fird.objective import (
+    CompoundObjective,
+    L1CoefficientsObjective,
+    MaxNonzeroCoefficientsObjective,
+    MinimaxObjective,
+    Objective,
+    SharingObjective,
+    SPTTermObjective,
+)
+from fird.util import CoefficientValueStatistics, coefficient_value_statistics
+
+
+class UnusedCoefficientWarning(UserWarning):
+    """Bank coefficients absent from every joint filter view were fixed to zero."""
+
+
+def _integer(value: int, name: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
+@dataclass(frozen=True)
+class _Tap:
+    terms: tuple = ()
+
+    def __add__(self, other: object) -> "_Tap":
+        if isinstance(other, Real) and other == 0:
+            return self
+        if not isinstance(other, _Tap):
+            return NotImplemented
+        weights = {}
+        for bank, index, weight in (*self.terms, *other.terms):
+            key = bank, index
+            weights[key] = weights.get(key, 0) + weight
+        if any(not isfinite(weight) for weight in weights.values()):
+            raise ValueError("tap weights must be finite")
+        return _Tap(
+            tuple(
+                (b, i, w)
+                for (b, i), w in sorted(
+                    weights.items(), key=lambda item: (id(item[0][0]), item[0][1])
+                )
+                if w
+            )
+        )
+
+    def __radd__(self, other: object) -> "_Tap":
+        return self + other
+
+    def __neg__(self) -> "_Tap":
+        return self * -1
+
+    def __sub__(self, other: object) -> "_Tap":
+        if isinstance(other, _Tap):
+            return self + -other
+        if isinstance(other, Real) and other == 0:
+            return self
+        return NotImplemented
+
+    def __rsub__(self, other: object) -> "_Tap":
+        return -self + other
+
+    def __mul__(self, weight: float) -> "_Tap":
+        if not isinstance(weight, Real) or not isfinite(weight):
+            raise ValueError("tap weights must be finite real numbers")
+        result = _Tap(
+            tuple((b, i, w * float(weight)) for b, i, w in self.terms if w * weight)
+        )
+        if any(not isfinite(w) for _, _, w in result.terms):
+            raise ValueError("tap weights must be finite")
+        return result
+
+    def __rmul__(self, weight: float) -> "_Tap":
+        return self * weight
+
+
+class _Frozen:
+    def __setattr__(self, name: str, value: object) -> None:
+        if getattr(self, "_configured", False):
+            raise AttributeError(
+                "coefficient banks, tap maps and FIR views are immutable"
+            )
+        object.__setattr__(self, name, value)
+
+
+class FIRTapMap(_Frozen, Sequence):
+    """
+    Fixed linear mapping from coefficient banks to full impulse-response taps.
+
+    Parameters
+    ----------
+    taps : sequence
+        Tap references, linear combinations of references, or zero. Obtain
+        references by indexing an FIRCoefficients bank in full tap order.
+
+    Notes
+    -----
+    Slices return maps. Addition, subtraction and finite real scaling of tap
+    references form linear combinations; multiplication of references is excluded.
+    """
+
+    def __init__(self, taps: Sequence) -> None:
+        converted = []
+        for tap in taps:
+            if isinstance(tap, _Tap):
+                converted.append(tap)
+            elif tap is None or (isinstance(tap, Real) and tap == 0):
+                converted.append(_Tap())
+            else:
+                raise TypeError("taps must be coefficient references or zero")
+        if not converted:
+            raise ValueError("a tap map must be nonempty")
+        self._taps = tuple(converted)
+        self._configured = True
+
+    def __len__(self) -> int:
+        """Return the number of full impulse-response taps."""
+        return len(self._taps)
+
+    def __getitem__(self, index: int | slice) -> "_Tap | FIRTapMap":
+        """Return a tap reference or a sliced tap map."""
+        return (
+            FIRTapMap(self._taps[index])
+            if isinstance(index, slice)
+            else self._taps[index]
+        )
+
+    def decimate(self, factor: int, offset: int = 0) -> "FIRTapMap":
+        """
+        Retain every factor-th tap and compact the result.
+
+        Parameters
+        ----------
+        factor : int
+            Positive coefficient decimation factor.
+        offset : int, default: 0
+            First retained tap; must be in [0, factor).
+
+        Returns
+        -------
+        FIRTapMap
+            The full tap sequence ``taps[offset::factor]``.
+        """
+        factor = _integer(factor, "factor", 1)
+        offset = _integer(offset, "offset")
+        if offset >= factor:
+            raise ValueError("offset must be smaller than factor")
+        return self[offset::factor]
+
+    def mask_every(self, factor: int, offset: int = 0) -> "FIRTapMap":
+        """
+        Retain every factor-th tap and zero the others without compacting.
+
+        Parameters
+        ----------
+        factor : int
+            Positive spacing of retained taps.
+        offset : int, default: 0
+            Residue class of retained indices; must be in [0, factor).
+
+        Returns
+        -------
+        FIRTapMap
+            A map with the original length and tap positions.
+        """
+        factor = _integer(factor, "factor", 1)
+        offset = _integer(offset, "offset")
+        if offset >= factor:
+            raise ValueError("offset must be smaller than factor")
+        return FIRTapMap(
+            [tap if i % factor == offset else 0 for i, tap in enumerate(self)]
+        )
+
+    def scaled(self, scale: float) -> "FIRTapMap":
+        """
+        Multiply all tap references by a fixed scale.
+
+        Parameters
+        ----------
+        scale : float
+            Finite real multiplier applied to actual coefficients.
+
+        Returns
+        -------
+        FIRTapMap
+            A scaled map referencing the same banks.
+        """
+        return FIRTapMap([tap * scale for tap in self])
+
+
+class FIRCoefficients(FIRTapMap):
+    """
+    Independent coefficient bank with a linear-phase prototype tap map.
+
+    Parameters
+    ----------
+    filter_order : int
+        Nonnegative prototype order. Indexing uses full left-to-right tap order.
+    fractional_bits : int, optional
+        Nonnegative fractional precision; None selects continuous variables.
+    bounds : Bound, optional
+        Physical bounds on independent coefficients, ordered from center out.
+    even_symmetry : bool, default: True
+        Symmetric prototype if True, antisymmetric otherwise.
+
+    Notes
+    -----
+    Bank identity determines sharing. Reusing the same object shares variables;
+    separate banks remain independent even if their settings are identical.
+    """
+
+    def __init__(
+        self,
+        filter_order: int,
+        *,
+        fractional_bits: int | None = None,
+        bounds: Bound | None = None,
+        even_symmetry: bool = True,
+    ) -> None:
+        self.filter_order = _integer(filter_order, "filter_order")
+        self.fractional_bits = (
+            None
+            if fractional_bits is None
+            else _integer(fractional_bits, "fractional_bits")
+        )
+        if bounds is not None and not isinstance(bounds, Bound):
+            raise TypeError("bounds must be a Bound")
+        if not isinstance(even_symmetry, bool):
+            raise TypeError("even_symmetry must be a bool")
+        self.bounds = bounds
+        self.even_symmetry = even_symmetry
+        right = [_Tap(((self, i, 1.0),)) for i in range(filter_order // 2 + 1)]
+        if not even_symmetry and filter_order % 2 == 0:
+            right[0] = _Tap()
+        left = list(reversed(right if filter_order % 2 else right[1:]))
+        if not even_symmetry:
+            left = [-tap for tap in left]
+        super().__init__([*left, *right])
+
+    def objective(self, objective: Objective) -> Objective:
+        """
+        Bind a coefficient cost to this bank, counting each independent once.
+
+        Parameters
+        ----------
+        objective : Objective
+            L1, nonzero, SPT, or sharing cost, or a compound of those costs.
+            Sharing counts multiplier adders only at bank scope.
+
+        Returns
+        -------
+        Objective
+            A joint objective supporting weighted sums and minimax composition.
+        """
+        _check_bank_objective(objective)
+        return _BoundObjective(self, objective)
+
+    def constraint(self, constraint: Constraint) -> Constraint:
+        """
+        Bind an independent-coefficient budget to the bank.
+
+        Parameters
+        ----------
+        constraint : Constraint
+            L1, nonzero, SPT, or sharing constraint. Sharing bounds multiplier
+            adders only, without structural FIR additions.
+
+        Returns
+        -------
+        Constraint
+            A constraint on the shared bank.
+        """
+        if not isinstance(
+            constraint,
+            (
+                L1CoefficientsConstraint,
+                MaxNonzeroCoefficientsConstraint,
+                SPTTermConstraint,
+                SharingConstraint,
+            ),
+        ):
+            raise TypeError(
+                "bank constraints must bound L1, nonzero, SPT, or sharing costs"
+            )
+        return _BoundConstraint(self, constraint)
+
+
+class FIRView(_Frozen):
+    """
+    Named-response specification target backed by shared coefficient references.
+
+    Parameters
+    ----------
+    coefficients : FIRTapMap or sequence
+        Full tap map. It must be structurally symmetric or antisymmetric.
+    gain : float, default: 1
+        Fixed positive gain used to normalize specifications. Returned taps
+        retain their actual gain. Does not rescale shared coefficient storage.
+    bounds : Bound, optional
+        Additional physical bounds on this view's independent coefficients.
+    period : int, default: 1
+        Positive spacing of the tap positions in response specifications.
+    cascade_filter : array-like, optional
+        Known cascade, with the same restrictions as FIRDesigner.
+    """
+
+    def __init__(
+        self,
+        coefficients: FIRTapMap | Sequence,
+        *,
+        gain: float = 1,
+        bounds: Bound | None = None,
+        period: int = 1,
+        cascade_filter: npt.ArrayLike | None = None,
+    ) -> None:
+        self.coefficients = (
+            coefficients
+            if isinstance(coefficients, FIRTapMap)
+            else FIRTapMap(coefficients)
+        )
+        if not isfinite(gain) or gain <= 0:
+            raise ValueError("gain must be finite and positive")
+        self.gain = float(gain)
+        self.period = _integer(period, "period", 1)
+        if bounds is not None and not isinstance(bounds, Bound):
+            raise TypeError("bounds must be a Bound")
+        self.bounds = bounds
+        self.cascade_filter = (
+            None
+            if cascade_filter is None
+            else np.array(cascade_filter, dtype=float, copy=True)
+        )
+        if self.cascade_filter is not None:
+            if (
+                self.cascade_filter.ndim != 1
+                or not self.cascade_filter.size
+                or not np.all(np.isfinite(self.cascade_filter))
+            ):
+                raise ValueError("cascade_filter must be a finite nonempty 1D array")
+            self.cascade_filter.setflags(write=False)
+        taps = self.coefficients._taps
+        self.even_symmetry = taps == tuple(reversed(taps))
+        if not self.even_symmetry and taps != tuple(-tap for tap in reversed(taps)):
+            raise ValueError(
+                "FIRView requires a structurally symmetric or antisymmetric tap map"
+            )
+        self._configured = True
+
+    @classmethod
+    def from_taps(cls, taps: Sequence, **kwargs: object) -> "FIRView":
+        """
+        Construct a view from explicit references, combinations, and zeros.
+
+        Parameters
+        ----------
+        taps : sequence
+            Full left-to-right tap map, including symmetry-related entries.
+        **kwargs : dict
+            Additional FIRView settings.
+
+        Returns
+        -------
+        FIRView
+            A view that can partially share several banks.
+        """
+        return cls(FIRTapMap(taps), **kwargs)
+
+    def objective(self, objective: Objective) -> Objective:
+        """
+        Bind an existing FIR objective to this view.
+
+        Parameters
+        ----------
+        objective : Objective
+            Response or per-view coefficient/hardware objective.
+
+        Returns
+        -------
+        Objective
+            A joint objective, composable through weights, sums and minimax.
+        """
+        if not isinstance(objective, Objective):
+            raise TypeError("objective must be an Objective")
+        return _BoundObjective(self, objective)
+
+    def constraint(self, constraint: Constraint) -> Constraint:
+        """
+        Bind an existing FIR constraint to this view.
+
+        Parameters
+        ----------
+        constraint : Constraint
+            Response or per-view coefficient/hardware constraint.
+
+        Returns
+        -------
+        Constraint
+            A constraint sharing this view's underlying coefficient variables.
+        """
+        if not isinstance(constraint, Constraint):
+            raise TypeError("constraint must be a Constraint")
+        return _BoundConstraint(self, constraint)
+
+
+def _children(objective: Objective) -> tuple:
+    if isinstance(objective, CompoundObjective):
+        return tuple(obj for obj, _ in objective._terms)
+    if isinstance(objective, MinimaxObjective):
+        return objective._objectives
+    return ()
+
+
+def _check_bank_objective(objective: Objective) -> None:
+    if isinstance(objective, (CompoundObjective, MinimaxObjective)):
+        for child in _children(objective):
+            _check_bank_objective(child)
+    elif not isinstance(
+        objective,
+        (
+            L1CoefficientsObjective,
+            MaxNonzeroCoefficientsObjective,
+            SPTTermObjective,
+            SharingObjective,
+        ),
+    ):
+        raise TypeError("bank objectives must be L1, nonzero, SPT, or sharing costs")
+
+
+class _SetupObjective(Objective):
+    def __init__(self, specs: Sequence = ()) -> None:
+        self._need_L1 = any(spec._need_L1 for spec in specs)
+        self._need_Linf = any(spec._need_Linf for spec in specs)
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> int:
+        return 0
+
+
+class _BoundObjective(Objective):
+    def __init__(self, target: FIRView | FIRCoefficients, spec: Objective) -> None:
+        self.target, self.spec = target, spec
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> object:
+        return _cost(self.target, self.spec, problem._joint_contexts[self.target])
+
+    def to_constraint(self, bound: float) -> Constraint:
+        return self.target.constraint(self.spec.to_constraint(bound))
+
+
+class _BoundConstraint(Constraint):
+    def __init__(self, target: FIRView | FIRCoefficients, spec: Constraint) -> None:
+        self.target, self.spec = target, spec
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        local = problem._joint_contexts[self.target]
+        if isinstance(self.target, FIRCoefficients) and isinstance(
+            self.spec, SharingConstraint
+        ):
+            expression = _cost(self.target, self.spec.to_objective(), local)
+            local._problem.constraints.add(expression <= self.spec.bound)
+        else:
+            self.spec.add_to_problem(
+                local._problem, local._coefficients, **_settings(local)
+            )
+
+    def to_objective(self) -> Objective:
+        return self.target.objective(self.spec.to_objective())
+
+
+def _settings(local: FIRDesigner) -> dict:
+    return {
+        "odd_order": local._odd_order,
+        "even_symmetry": local._even_symmetry,
+        "fractional_bits": local._fractional_bits,
+        "gain": local._gain,
+        "period": local._period,
+        "cascade_filter": local._cascade_filter,
+        "L1_coefficients": local._L1_coefficients,
+        "Linf_coefficients": local._Linf_coefficients,
+    }
+
+
+def _cost(
+    target: FIRView | FIRCoefficients, spec: Objective, local: FIRDesigner
+) -> object:
+    if isinstance(target, FIRCoefficients):
+        if isinstance(spec, CompoundObjective):
+            return pyo.quicksum(
+                weight * _cost(target, child, local) for child, weight in spec._terms
+            )
+        if isinstance(spec, MinimaxObjective):
+            # Bind leaves separately so sharing retains bank-only accounting.
+            return MinimaxObjective(
+                [_LocalCost(target, child, local) for child in spec._objectives]
+            ).expression(local._problem, local._coefficients)
+    result = spec.expression(local._problem, local._coefficients, **_settings(local))
+    if isinstance(target, FIRCoefficients) and isinstance(spec, SharingObjective):
+        return result.parent_block().multiplier_adders
+    return result
+
+
+class _LocalCost(Objective):
+    def __init__(
+        self, target: FIRCoefficients, spec: Objective, local: FIRDesigner
+    ) -> None:
+        self.target, self.spec, self.local = target, spec, local
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> object:
+        return _cost(self.target, self.spec, self.local)
+
+
+def _precision(taps: FIRTapMap) -> int | None:
+    bits = 0
+    for tap in taps:
+        for bank, _, weight in tap.terms:
+            if bank.fractional_bits is None:
+                return None
+            numerator, denominator = abs(weight).as_integer_ratio()
+            trailing = (numerator & -numerator).bit_length() - 1
+            bits = max(
+                bits, bank.fractional_bits + denominator.bit_length() - 1 - trailing
+            )
+    return bits
+
+
+class JointFIRDesigner:
+    """
+    Optimize several linear-phase FIR views in one shared coefficient model.
+
+    Parameters
+    ----------
+    filters : mapping of str to FIRView
+        Nonempty named views. Reusing the same view under two names is allowed.
+    objective : Objective
+        Bound view/bank objectives, or their weighted sums and minimax combinations.
+    constraints : Constraint or sequence of Constraint, optional
+        Constraints bound through a view or coefficient bank.
+    bounds : mapping of FIRCoefficients to Bound, optional
+        Additional bank bounds, for example from JointFIRBoundSolver.to_bound().
+        Intersect the bank's own bounds without modifying the bank object.
+    bigM : float, default: 100
+        Fallback physical magnitude for sparsity and sharing, as in FIRDesigner.
+
+    Notes
+    -----
+    Gains and tap mappings are fixed. Views must preserve linear phase
+    structurally. Each bank owns its precision; a quantized view uses the
+    common grid implied by its references and exact floating-point weights.
+    Bank coefficients absent from every supplied view are fixed to zero and
+    reported with UnusedCoefficientWarning. Bounds excluding zero raise ValueError.
+    """
+
+    def __init__(
+        self,
+        filters: Mapping[str, FIRView],
+        objective: Objective,
+        constraints: Constraint | Sequence[Constraint] | None = None,
+        *,
+        bounds: Mapping[FIRCoefficients, Bound] | None = None,
+        bigM: float = 100,
+    ) -> None:
+        if not isinstance(filters, Mapping) or not filters:
+            raise ValueError(
+                "filters must be a nonempty mapping of names to FIRView objects"
+            )
+        if any(
+            not isinstance(name, str) or not name or not isinstance(view, FIRView)
+            for name, view in filters.items()
+        ):
+            raise TypeError("filters must map nonempty strings to FIRView objects")
+        if not isinstance(objective, Objective):
+            raise TypeError("objective must be an Objective")
+        if not isfinite(bigM) or bigM <= 0:
+            raise ValueError("bigM must be finite and positive")
+        self.filters = MappingProxyType(dict(filters))
+        constraints = (
+            []
+            if constraints is None
+            else [constraints]
+            if isinstance(constraints, Constraint)
+            else list(constraints)
+        )
+        bindings = []
+
+        def collect(spec: Objective) -> None:
+            if isinstance(spec, _BoundObjective):
+                bindings.append(spec)
+            elif isinstance(spec, (CompoundObjective, MinimaxObjective)):
+                for child in _children(spec):
+                    collect(child)
+            else:
+                raise TypeError("joint objectives must be bound to a view or bank")
+
+        collect(objective)
+        if any(not isinstance(spec, _BoundConstraint) for spec in constraints):
+            raise TypeError("joint constraints must be bound to a view or bank")
+        bindings.extend(constraints)
+        views = tuple(dict.fromkeys(filters.values()))
+        if any(
+            isinstance(binding.target, FIRView) and binding.target not in views
+            for binding in bindings
+        ):
+            raise ValueError("bound view is not present in filters")
+        banks = dict.fromkeys(
+            bank
+            for view in views
+            for tap in view.coefficients
+            for bank, _, _ in tap.terms
+        )
+        for view in views:
+            if isinstance(view.coefficients, FIRCoefficients):
+                banks[view.coefficients] = None
+        for binding in bindings:
+            if isinstance(binding.target, FIRCoefficients):
+                banks[binding.target] = None
+        self.banks = tuple(banks)
+        bounds = {} if bounds is None else dict(bounds)
+        if any(
+            bank not in banks or not isinstance(bound, Bound)
+            for bank, bound in bounds.items()
+        ):
+            raise ValueError("bounds must map participating banks to Bound objects")
+        model = self._problem = self.problem = pyo.ConcreteModel(name="JointFIR")
+        model.constraints = pyo.ConstraintList()
+        contexts = model._joint_contexts = {}
+        for index, bank in enumerate(self.banks):
+            specs = [binding.spec for binding in bindings if binding.target is bank]
+            local = FIRDesigner(
+                bank.filter_order,
+                _SetupObjective(specs),
+                bounds=bank.bounds,
+                fractional_bits=bank.fractional_bits,
+                even_symmetry=bank.even_symmetry,
+                bigM=bigM,
+            )
+            if bank in bounds:
+                bounds[bank].apply_to(local._coefficients, bank.fractional_bits)
+            local._problem.objective.deactivate()
+            model.add_component(f"bank_{index}", local._problem)
+            contexts[bank] = local
+        used = {
+            (bank, index)
+            for view in views
+            for tap in view.coefficients
+            for bank, index, _ in tap.terms
+        }
+        unused = []
+        for bank in self.banks:
+            local = contexts[bank]
+            for index, var in local._coefficients.items():
+                # The antisymmetric center is a structural zero, not a bank value.
+                if (bank, index) in used or (
+                    not bank.even_symmetry and bank.filter_order % 2 == 0 and index == 0
+                ):
+                    continue
+                if (
+                    (var.lb is not None and var.lb > 0)
+                    or (var.ub is not None and var.ub < 0)
+                    or (var.fixed and pyo.value(var) != 0)
+                ):
+                    raise ValueError(
+                        f"Unused coefficient {var.name} must allow zero in its bounds"
+                    )
+                var.fix(0)
+                if local._Linf_coefficients is not None:
+                    local._Linf_coefficients[index].fix(0)
+                if local._L1_coefficients is not None:
+                    local._L1_coefficients[index].fix(0)
+                unused.append(var.name)
+        if unused:
+            warn(
+                f"Unused coefficients fixed to zero: {', '.join(unused)}",
+                UnusedCoefficientWarning,
+                stacklevel=2,
+            )
+        for index, view in enumerate(views):
+            taps = view.coefficients
+            bits = _precision(taps)
+            independent = taps._taps[len(taps) // 2 :]
+            intervals = [self._interval(tap) for tap in independent]
+            specs = [binding.spec for binding in bindings if binding.target is view]
+            local = FIRDesigner(
+                len(taps) - 1,
+                _SetupObjective(specs),
+                bounds=Bound(
+                    lower=[lo for lo, _ in intervals], upper=[hi for _, hi in intervals]
+                ),
+                fractional_bits=bits,
+                even_symmetry=view.even_symmetry,
+                gain=view.gain,
+                period=view.period,
+                cascade_filter=view.cascade_filter,
+                bigM=bigM,
+            )
+            if view.bounds is not None:
+                view.bounds.apply_to(local._coefficients, bits)
+            local._problem.objective.deactivate()
+            model.add_component(f"view_{index}", local._problem)
+            contexts[view] = local
+            for var, tap in zip(local._coefficients.values(), independent, strict=True):
+                model.constraints.add(
+                    var == self._tap_expression(tap) * 2 ** (bits or 0)
+                )
+        # Keep fully fixed feasibility models nonempty for solver interfaces.
+        model.FeasibilityZero = pyo.Var(bounds=(0, 0))
+        model.objective = pyo.Objective(
+            expr=objective.expression(model, None) + model.FeasibilityZero
+        )
+        for constraint in constraints:
+            constraint.add_to_problem(model, None)
+
+    def _tap_expression(self, tap: _Tap) -> object:
+        return pyo.quicksum(
+            weight
+            * self._problem._joint_contexts[bank]._coefficients[index]
+            / 2 ** (bank.fractional_bits or 0)
+            for bank, index, weight in tap.terms
+        )
+
+    def _interval(self, tap: _Tap) -> tuple[float, float]:
+        low = high = 0.0
+        for bank, index, weight in tap.terms:
+            var = self._problem._joint_contexts[bank]._coefficients[index]
+            lb, ub = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+            a, b = (-np.inf if lb is None else lb), (np.inf if ub is None else ub)
+            a, b = sorted((weight * a, weight * b))
+            low += a / 2 ** (bank.fractional_bits or 0)
+            high += b / 2 ** (bank.fractional_bits or 0)
+        return low, high
+
+    def solve(
+        self,
+        solver: str | OptSolver | None = None,
+        *,
+        log: LogDestination = False,
+        verbose: bool = False,
+    ) -> SolverResults:
+        """
+        Solve the joint model with the standard solver and logging interface.
+
+        Parameters
+        ----------
+        solver : str or OptSolver, optional
+            Solver name or configured instance; HiGHS/SCIP selected automatically.
+        log : bool, text stream, or logging.Logger, default: False
+            Quiet, stdout, text stream, or logger output, respectively.
+        verbose : bool, default: False
+            Include local DEBUG details such as fixed variables.
+
+        Returns
+        -------
+        SolverResults
+            Solver result; check termination before reading coefficients.
+        """
+        if solver is None:
+            nonlinear = any(
+                c.body.polynomial_degree() not in (0, 1)
+                for c in self.problem.component_data_objects(
+                    pyo.Constraint, active=True
+                )
+            )
+            integer = any(
+                v.is_integer() and not v.fixed
+                for v in self.problem.component_data_objects(pyo.Var, active=True)
+            )
+            quadratic = self.problem.objective.expr.polynomial_degree() == 2
+            solver = "scip_direct" if nonlinear or (integer and quadratic) else "highs"
+        if isinstance(solver, str):
+            solver = pyo.SolverFactory(solver)
+        with _solver_logging(solver, log, verbose) as progress:
+            _model_progress(self.problem, progress)
+            progress.info(
+                "Solving %d FIR views with %s", len(self.filters), _solver_name(solver)
+            )
+            result = solver.solve(self.problem, tee=progress.enabled)
+            progress.info(
+                "Joint FIR solve finished: %s", result.solver.termination_condition
+            )
+            return result
+
+    def get_impulse_response(self, name: str) -> npt.NDArray[np.float64]:
+        """
+        Return actual taps for a named view, retaining gain and tap-map scaling.
+
+        Parameters
+        ----------
+        name : str
+            Registered filter name. Period and a known cascade are not expanded.
+
+        Returns
+        -------
+        numpy.ndarray
+            Full impulse response in physical coefficient units.
+        """
+        return np.asarray(
+            [
+                pyo.value(self._tap_expression(tap))
+                for tap in self.filters[name].coefficients
+            ],
+            dtype=float,
+        )
+
+    def get_coefficients(self, bank: FIRCoefficients) -> npt.NDArray[np.float64]:
+        """
+        Return a bank's independent coefficients in center-out order.
+
+        Parameters
+        ----------
+        bank : FIRCoefficients
+            Participating coefficient bank.
+
+        Returns
+        -------
+        numpy.ndarray
+            Independent physical coefficient values, each stored once.
+        """
+        local = self.problem._joint_contexts[bank]
+        return np.asarray(
+            [
+                pyo.value(var) / 2 ** (bank.fractional_bits or 0)
+                for var in local._coefficients.values()
+            ]
+        )
+
+    def get_coefficient_statistics(
+        self, bank: FIRCoefficients, *, max_spt_terms: int | None = None
+    ) -> tuple[CoefficientValueStatistics, ...]:
+        """
+        Count candidates in each independent bank interval without alias copies.
+
+        Parameters
+        ----------
+        bank : FIRCoefficients
+            Participating fixed-point bank with finite coefficient bounds.
+        max_spt_terms : int, optional
+            Optional CSD-weight limit when counting candidate grid values.
+
+        Returns
+        -------
+        tuple of CoefficientValueStatistics
+            Per-coefficient interval statistics in independent center-out order.
+            Joint response correlations are excluded; tighten intervals with
+            JointFIRBoundSolver when useful.
+        """
+        if bank.fractional_bits is None:
+            raise ValueError("coefficient statistics require fixed-point coefficients")
+        scale = 2**bank.fractional_bits
+        result = []
+        for var in self.problem._joint_contexts[bank]._coefficients.values():
+            low, high = (pyo.value(var), pyo.value(var)) if var.fixed else var.bounds
+            if low is None or high is None:
+                raise ValueError("coefficient statistics require finite bank bounds")
+            result.append(
+                coefficient_value_statistics(
+                    low / scale,
+                    high / scale,
+                    bank.fractional_bits,
+                    max_spt_terms=max_spt_terms,
+                )
+            )
+        return tuple(result)
+
+    def frequency_response(
+        self, name: str, frequencies: npt.ArrayLike, *, normalized: bool = False
+    ) -> npt.NDArray[np.complex128]:
+        """
+        Evaluate a named view's complex response, including period and cascade.
+
+        Parameters
+        ----------
+        name : str
+            Registered filter name.
+        frequencies : array-like
+            Frequencies normalized to Nyquist.
+        normalized : bool, default: False
+            Divide the response by the view's fixed gain.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex frequency response with the frequencies' shape.
+        """
+        view = self.filters[name]
+        z = np.exp(-1j * np.pi * np.asarray(frequencies))
+        response = np.polynomial.polynomial.polyval(
+            z**view.period, self.get_impulse_response(name)
+        )
+        if view.cascade_filter is not None:
+            response *= np.polynomial.polynomial.polyval(z, view.cascade_filter)
+        return response / view.gain if normalized else response
+
+    @property
+    def objective_value(self) -> float:
+        """Value of the complete weighted or minimax joint objective."""
+        return pyo.value(self.problem.objective)
+
+
+class JointFIRBoundSolver(_CoefficientBoundSolver):
+    """
+    Bound every independent bank coefficient under all view constraints.
+
+    Parameters
+    ----------
+    filters : mapping of str to FIRView
+        Named, structurally linear-phase filter views.
+    constraints : Constraint or sequence of Constraint, optional
+        Bound view/bank constraints defining the joint feasible set.
+    bounds : mapping of FIRCoefficients to Bound, optional
+        Additional physical bank bounds, as in JointFIRDesigner.
+    bigM : float, default: 100
+        Fallback physical magnitude for sparsity and sharing links.
+    """
+
+    def __init__(
+        self,
+        filters: Mapping[str, FIRView],
+        constraints: Constraint | Sequence[Constraint] | None = None,
+        *,
+        bounds: Mapping[FIRCoefficients, Bound] | None = None,
+        bigM: float = 100,
+    ) -> None:
+        self.designer = JointFIRDesigner(
+            filters, CompoundObjective([]), constraints, bounds=bounds, bigM=bigM
+        )
+        self.banks = self.designer.banks
+        if not self.banks:
+            raise ValueError(
+                "a joint bound solver requires at least one coefficient bank"
+            )
+        variables, scales = [], []
+        for bank in self.banks:
+            local = self.designer.problem._joint_contexts[bank]
+            variables.extend(local._coefficients.values())
+            scales.extend([2 ** (bank.fractional_bits or 0)] * len(local._coefficients))
+        super().__init__(self.designer.problem, variables, scales)
+
+    def get_bounds(self) -> dict[FIRCoefficients, tuple[np.ndarray, np.ndarray]]:
+        """
+        Return physical coefficient intervals for each bank in center-out order.
+
+        Returns
+        -------
+        dict
+            Bank keys with independent lower/upper arrays as values.
+        """
+        lower, upper = self._bounds()
+        result = {}
+        offset = 0
+        for bank in self.banks:
+            size = bank.filter_order // 2 + 1
+            result[bank] = (
+                lower[offset : offset + size].copy(),
+                upper[offset : offset + size].copy(),
+            )
+            offset += size
+        return result
+
+    def to_bound(self) -> dict[FIRCoefficients, Bound]:
+        """
+        Export bounds for a JointFIRDesigner using the same bank objects.
+
+        Returns
+        -------
+        dict
+            Physical Bound objects keyed by bank identity.
+        """
+        return {
+            bank: Bound(lower=lower, upper=upper)
+            for bank, (lower, upper) in self.get_bounds().items()
+        }

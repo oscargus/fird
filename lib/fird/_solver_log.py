@@ -69,7 +69,18 @@ def _model_progress(model: pyo.ConcreteModel, progress: _Progress) -> None:
         len(fixed),
         constraints,
     )
-    changes = getattr(model, "_fird_bound_changes", [])
+    blocks = list(model.block_data_objects(active=True))
+    changes = [
+        (
+            name
+            if block is model or name.startswith(block.name + ".")
+            else f"{block.name}.{name}",
+            before,
+            after,
+        )
+        for block in blocks
+        for name, before, after in getattr(block, "_fird_bound_changes", [])
+    ]
     if changes:
         progress.info(
             "Coefficient bounds: %d intervals tightened, %d coefficients fixed",
@@ -87,12 +98,16 @@ def _model_progress(model: pyo.ConcreteModel, progress: _Progress) -> None:
         progress.info(
             "Simplification: %d binary variables in %s fixed to %d", count, name, value
         )
-    widths = getattr(model, "_spt_widths", {})
+    widths = [
+        width
+        for block in blocks
+        for width in getattr(block, "_spt_widths", {}).values()
+    ]
     if widths:
         progress.info(
             "SPT: %d coefficients require no digit variables; %d digit positions modeled",
-            sum(width == 0 for width in widths.values()),
-            sum(widths.values()),
+            sum(width == 0 for width in widths),
+            sum(widths),
         )
     if progress.verbose:
         for var in fixed:

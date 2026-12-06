@@ -84,6 +84,22 @@ Linear programming sparsity heuristics
   the coefficient norm; its explicit nonzero-count objective uses binary
   indicators. The paper's multi-stage heuristic algorithms are not implemented.
 
+.. _ref-coefficient-decimation2012:
+
+Joint coefficient-decimation FIR design
+---------------------------------------
+
+- Z. U. Sheikh and O. Gustafsson,
+  "`Linear Programming Design of Coefficient Decimation FIR Filters
+  <https://doi.org/10.1109/TCSII.2011.2173965>`__,"
+  *IEEE Trans. Circuits Syst. II: Express Briefs*, vol. 59, no. 1,
+  pp. 60-64, Jan. 2012.
+
+  Jointly optimizes the configuration modes of a coefficient-decimation FIR
+  filter using linear programming. Provides the joint-design principle used by
+  :class:`~fird.joint.JointFIRDesigner`; the implementation also supports
+  general fixed linear tap maps and partially shared coefficient banks.
+
 .. _ref-cls1996:
 
 Constrained least-squares FIR design
