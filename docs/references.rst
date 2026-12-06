@@ -315,6 +315,45 @@ These provide background for fird's full-response specifications. fird uses
 real quadratic objectives and constraints, or conservative finite-angle linear
 approximations, rather than constructing the paper's SOCP model directly.
 
+.. _ref-wu1998:
+
+Magnitude-only FIR design and spectral factorization
+----------------------------------------------------
+
+- S.-P. Wu, S. Boyd, and L. Vandenberghe,
+  "`FIR Filter Design via Spectral Factorization and Convex Optimization
+  <https://stanford.edu/~boyd/papers/pdf/magdes.pdf>`__,"
+  in *Applied and Computational Control, Signals and Circuits*,
+  B. Datta, editor, vol. 1, pp. 215-245, 1998.
+
+  `Author publication page <https://stanford.edu/~boyd/papers/magdes.html>`__.
+
+Equation (1.3) specifies lower and upper magnitude masks. Equations (1.5)-(1.6)
+define the autocorrelation and its Fourier transform, the squared magnitude
+response. Nonnegative power spectra admit spectral factors; choosing the
+minimum-phase factor fixes phase without adding a desired-phase specification.
+fird uses sampled magnitude masks and numerical stationary-point refinement
+for global power nonnegativity, rather than a semidefinite solver formulation.
+See :ref:`fir-magnitude-design`.
+
+.. _ref-smith2007:
+
+Schur recursion and minimum-phase polynomials
+---------------------------------------------
+
+- J. O. Smith III,
+  "`Introduction to Digital Filters with Audio Applications
+  <https://www.dsprelated.com/freebooks/filters/>`__,"
+  W3K Publishing, 2007.
+
+  The section `Stability Revisited
+  <https://www.dsprelated.com/freebooks/filters/Stability_Revisited.html>`__
+  describes the Schur-Cohn test and reflection-coefficient recursion. The
+  linked-tap magnitude formulation uses the inverse (step-up) recursion to
+  parameterize real polynomials, with coefficient scaling to impose a zero
+  radius strictly below one. This polynomial construction does not introduce
+  IIR filter design. See :ref:`fir-magnitude-design`.
+
 .. _ref-complex1987:
 
 Complex-error linear approximation

@@ -18,7 +18,17 @@ def _normalize(value: int) -> int:
 
 
 def _variable_patterns(width: int, limit: int | None) -> Iterator[int]:
-    """Enumerate positive odd CSD patterns without enumerating coefficient values."""
+    """
+    Enumerate positive odd CSD patterns without enumerating coefficient values.
+
+    Parameters
+    ----------
+    width : int
+        Number of available binary digit positions, starting at position zero.
+    limit : int or None
+        Maximum number of nonzero digits per pattern. None leaves the count
+        limited only by the width and nonadjacent-digit requirement.
+    """
     for terms in range(2, min((width + 1) // 2, limit or width) + 1):
         for upper in combinations(range(2, width), terms - 1):
             positions = (0, *upper)

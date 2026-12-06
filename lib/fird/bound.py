@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from numbers import Integral
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -41,7 +41,22 @@ def _plot_intervals(
     color: str,
     **kwargs: object,
 ) -> None:
-    """Draw finite intervals and caps, retaining any one-sided endpoints."""
+    """
+    Draw finite intervals and caps, retaining any one-sided endpoints.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes receiving the interval plot.
+    indices : ndarray
+        Horizontal positions of coefficient intervals.
+    lower, upper : ndarray
+        Lower and upper interval endpoints, possibly infinite.
+    color : str
+        Matplotlib color for interval lines and endpoint caps.
+    **kwargs : object
+        Additional options forwarded to Matplotlib.
+    """
     finite = np.isfinite(lower) & np.isfinite(upper)
     ax.vlines(indices[finite], lower[finite], upper[finite], color=color, **kwargs)
     for endpoint in (lower, upper):
@@ -57,7 +72,16 @@ def _plot_intervals(
 
 
 def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None:
-    """Fix singleton bounded intervals, accounting for coefficient precision."""
+    """
+    Fix singleton bounded intervals, accounting for coefficient precision.
+
+    Parameters
+    ----------
+    coefficient : pyomo.environ.Var
+        Coefficient variable whose native bounds are inspected.
+    fractional_bits : int or None
+        Grid precision, or None for a continuous variable.
+    """
     low, high = coefficient.bounds
     if low is None or high is None:
         return
@@ -726,7 +750,9 @@ class _CoefficientBoundSolver:
             )
         return self._lower.copy(), self._upper.copy()
 
-    def _component_bounds(self, component: str | None) -> tuple[np.ndarray, np.ndarray]:
+    def _component_bounds(
+        self, component: Literal["real", "imag"] | None
+    ) -> tuple[np.ndarray, np.ndarray]:
         if component is None:
             if self.coefficient_domain == "complex":
                 raise ValueError(
@@ -786,6 +812,19 @@ class BoundSolver(_CoefficientBoundSolver):
     symmetry : {"none", "even", "odd", "conjugate"}, optional
         Tap symmetry, as in FIRDesigner. Cannot be combined with even_symmetry.
         Independent taps use causal order; symmetric taps use center-out order.
+    phase : {None}, optional
+        Reserved for FIRDesigner signature compatibility. Magnitude-only
+        autocorrelation modes do not expose coefficient-bound problems and
+        are rejected.
+    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
+        Reserved for FIRDesigner signature compatibility. Nondefault selections
+        require a magnitude phase mode, which bound solvers reject.
+    minimum_phase_radius : float, default: 0.999999
+        Reserved for FIRDesigner signature compatibility; unused without a
+        magnitude phase mode.
+    spectral_floor : float, default: 1e-8
+        Reserved for FIRDesigner signature compatibility; unused without a
+        magnitude phase mode.
     cascade_filter : array-like, optional
         Impulse response of a filter cascaded with the designed filter.
     period : int, default: 1
@@ -809,14 +848,22 @@ class BoundSolver(_CoefficientBoundSolver):
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool | None = None,
-        coefficient_domain: str = "real",
-        symmetry: str | None = None,
+        coefficient_domain: Literal["real", "complex"] = "real",
+        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
+        phase: Literal["unrestricted", "minimum"] | None = None,
+        magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
+        minimum_phase_radius: float = 0.999999,
+        spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
+        if phase is not None:
+            raise ValueError(
+                "coefficient-bound solvers do not support magnitude phase modes"
+            )
         if (
             isinstance(filter_order, bool)
             or not isinstance(filter_order, Integral)
@@ -838,6 +885,9 @@ class BoundSolver(_CoefficientBoundSolver):
             even_symmetry=even_symmetry,
             coefficient_domain=coefficient_domain,
             symmetry=symmetry,
+            magnitude_formulation=magnitude_formulation,
+            minimum_phase_radius=minimum_phase_radius,
+            spectral_floor=spectral_floor,
             cascade_filter=cascade_filter,
             period=period,
             gain=gain,
@@ -858,7 +908,7 @@ class BoundSolver(_CoefficientBoundSolver):
         )
 
     def get_bounds(
-        self, *, component: str | None = None
+        self, *, component: Literal["real", "imag"] | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Return copies of lower and upper arrays in independent coefficient order.
@@ -959,8 +1009,10 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
-        coefficient_domain: str = "real",
-        symmetry: str | Sequence[str | None] | None = None,
+        coefficient_domain: Literal["real", "complex"] = "real",
+        symmetry: Literal["alternating", "conjugate"]
+        | Sequence[Literal["even", "odd", "conjugate"] | None]
+        | None = None,
         base_delay: float | None = None,
         gain: float = 1,
     ) -> None:
@@ -991,7 +1043,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         )
 
     def get_bounds(
-        self, *, component: str | None = None
+        self, *, component: Literal["real", "imag"] | None = None
     ) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
         """
         Return lower and upper tuples of local-tap arrays by branch.

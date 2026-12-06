@@ -7,6 +7,24 @@ combinations. This preserves specification weights and reported objective units.
 The solve-time ``constraint_scale`` similarly scales active constraint equations.
 See :ref:`solver-scaling`.
 
+Magnitude-only objectives
+-------------------------
+
+:class:`~fird.objective.MagnitudeMinimaxObjective` minimizes weighted peak
+amplitude-magnitude error with unrestricted or minimum phase.
+:class:`~fird.objective.PowerLeastSquaresObjective` minimizes weighted squared
+power error. The latter expects power targets, not magnitudes; these are
+different criteria. See :ref:`fir-magnitude-design` and :ref:`ref-wu1998`.
+
+:class:`~fird.objective.PiecewiseLinearMagnitudeMinimaxObjective` and
+:class:`~fird.objective.PiecewiseLinearPowerLeastSquaresObjective` accept
+``bounds`` as paired band endpoints and ``desired_values`` at each endpoint,
+with constant ``weights`` per band. ``points`` gives samples per band (default
+100, including both endpoints); gaps remain unspecified. Power targets are
+interpolated in power, magnitude targets in amplitude. Shared endpoints retain
+both specifications. Magnitude minimax ``to_constraint(bound)`` preserves the
+sampled weighted amplitude tolerances as lower and upper magnitude masks.
+
 Full complex-response objectives
 --------------------------------
 

@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
 from numbers import Integral, Real
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -10,6 +10,11 @@ import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
+from fird._magnitude import (
+    _MagnitudeSpecification,
+    _piecewise_magnitude_samples,
+    _power_rows,
+)
 from fird._response import (
     _diagonal_quadratic,
     _FIRResponseSpecification,
@@ -106,6 +111,95 @@ class Constraint(ABC):
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
 
 
+class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
+    r"""
+    Bound sampled magnitude without imposing a desired phase.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Finite frequencies normalized to Nyquist, in [-1, 1].
+    lower : array-like or callable, default: 0
+        Finite nonnegative lower magnitudes broadcasting to the grid.
+    upper : array-like or callable
+        Finite nonnegative upper magnitudes, no smaller than lower magnitudes.
+        Callables receive the frequency array.
+
+    Notes
+    -----
+    Imposes :math:`L_i\leq|H(f_i)/g|\leq U_i` at supplied points only.
+    Requires a magnitude phase mode. The autocorrelation backend squares the
+    endpoints, preserving their amplitude meaning. See :ref:`ref-wu1998`,
+    equations (1.3) and (1.6).
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        *,
+        lower: npt.ArrayLike | Callable = 0,
+        upper: npt.ArrayLike | Callable,
+    ) -> None:
+        super().__init__(frequencies, 0)
+        self.lower = self._values(lower, "lower")
+        self.upper = self._values(upper, "upper")
+        if np.any(self.lower > self.upper):
+            raise ValueError("lower magnitude must not exceed upper magnitude")
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        """
+        Add linear power bounds to an autocorrelation model.
+
+        Parameters
+        ----------
+        problem : pyomo.environ.ConcreteModel
+            Magnitude optimization model.
+        coefficients : pyomo.environ.Var
+            Autocorrelation variables.
+        **kwargs : object
+            Additional designer context.
+        """
+        for power, lower, upper in zip(
+            _power_rows(problem, self.frequencies), self.lower, self.upper, strict=True
+        ):
+            problem.constraints.add(
+                pyo.inequality(float(lower**2), power, float(upper**2))
+            )
+
+
+class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
+    """
+    Specify lower and upper magnitude masks at band endpoints.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
+    lower : array-like, default: 0
+        Nonnegative lower magnitudes at endpoints, or a scalar. Interpolation
+        is in amplitude before conversion to power constraints.
+    upper : array-like
+        Nonnegative upper magnitudes at endpoints, or a scalar; at least lower.
+    points : int or sequence of int, optional
+        Samples per band including endpoints; defaults to 100. At least two
+        per band. Both copies of shared endpoints are retained.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        *,
+        lower: npt.ArrayLike = 0,
+        upper: npt.ArrayLike,
+        points: Sequence[int] | int | None = None,
+    ) -> None:
+        frequencies, lows, _ = _piecewise_magnitude_samples(bounds, lower, None, points)
+        _, highs, _ = _piecewise_magnitude_samples(bounds, upper, None, points)
+        super().__init__(frequencies, lower=lows, upper=highs)
+
+
 class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
     r"""
     Bound sampled weighted complex FIR response error in amplitude units.
@@ -134,7 +228,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         error_bounds: npt.ArrayLike,
         weights: npt.ArrayLike = 1,
         *,
-        method: str = "quadratic",
+        method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
     ) -> None:
         super().__init__(frequencies, desired_values, weights)
@@ -1263,7 +1357,7 @@ class SPTTermConstraint(Constraint):
         max_terms: int | None = None,
         *,
         per_coefficient_terms: int | Sequence[int] | None = None,
-        component: str = "both",
+        component: Literal["both", "real", "imag"] = "both",
     ) -> None:
         self.component = _spt_component(component)
         if max_terms is None and per_coefficient_terms is None:

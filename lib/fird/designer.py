@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from numbers import Integral
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import apytypes as apy
 import numpy as np
@@ -8,6 +8,8 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._convexity import _is_convex
+from fird._magnitude import _MagnitudeDesign
 from fird._response import _diagonal_quadratic
 from fird._solution import _solution_value
 from fird._solver_log import (
@@ -61,6 +63,30 @@ class FIRDesigner:
         and odd imaginary components. Unsymmetric or complex
         designs require response-error or SPT objectives and constraints.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
+    phase : {"unrestricted", "minimum"}, optional
+        Select magnitude-only design with real coefficients, explicit
+        ``symmetry="none"``, fixed gain, unit period, no cascade,
+        and standalone magnitude/power specifications. Minimum phase verifies
+        all zeros lie inside the unit circle. The tap formulation supports
+        fixed-point grids and finite native coefficient bounds.
+        Omit to preserve ordinary tap optimization. See :ref:`fir-magnitude-design`.
+    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
+        Auto selects linked tap/autocorrelation optimization when fractional
+        bits or bounds are supplied, otherwise autocorrelation optimization
+        followed by spectral factorization. The tap formulation requires finite
+        bounds for every coefficient and uses SCIP by default. Autocorrelation
+        recovery requires continuous coefficients without tap bounds.
+        Nondefault selections require a phase mode.
+    minimum_phase_radius : float, default: 0.999999
+        Maximum zero radius for minimum-phase tap optimization. Must lie
+        strictly between zero and one. A Schur recursion enforces this margin
+        during optimization; final taps are also checked for strict minimum
+        phase. Unused by autocorrelation recovery or unrestricted phase.
+    spectral_floor : float, default: 1e-8
+        Lower bound on normalized power across all frequencies in magnitude
+        modes. Must be finite and nonnegative, and strictly positive for minimum
+        phase. This explicit regularization excludes exact spectral zeros.
+        Unused when phase is omitted.
     cascade_filter : 1D array, optional
         The optional filter in cascade with the designed.
     period : int, default: 1
@@ -102,6 +128,7 @@ class FIRDesigner:
         "_fractional_bits",
         "_gain",
         "_imag_coefficients",
+        "_magnitude",
         "_objective",
         "_odd_order",
         "_period",
@@ -118,14 +145,116 @@ class FIRDesigner:
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool | None = None,
-        coefficient_domain: str = "real",
-        symmetry: str | None = None,
+        coefficient_domain: Literal["real", "complex"] = "real",
+        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
+        phase: Literal["unrestricted", "minimum"] | None = None,
+        magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
+        minimum_phase_radius: float = 0.999999,
+        spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
+        self._magnitude = None
+        if magnitude_formulation not in ("auto", "autocorrelation", "taps"):
+            raise ValueError(
+                "magnitude_formulation must be auto, autocorrelation, or taps"
+            )
+        if (
+            isinstance(minimum_phase_radius, bool)
+            or not np.isfinite(minimum_phase_radius)
+            or not 0 < minimum_phase_radius < 1
+        ):
+            raise ValueError(
+                "minimum_phase_radius must be finite and strictly between zero and one"
+            )
+        if phase is None and magnitude_formulation != "auto":
+            raise ValueError("magnitude_formulation requires a magnitude phase mode")
+        if phase not in (None, "unrestricted", "minimum"):
+            raise ValueError("phase must be None, 'unrestricted', or 'minimum'")
+        if phase is not None:
+            if (
+                isinstance(filter_order, bool)
+                or not isinstance(filter_order, Integral)
+                or filter_order < 0
+            ):
+                raise ValueError("filter_order must be a nonnegative integer")
+            if (
+                coefficient_domain != "real"
+                or symmetry != "none"
+                or even_symmetry is not None
+                or unity_gain is not True
+                or isinstance(period, bool)
+                or not isinstance(period, Integral)
+                or period != 1
+                or cascade_filter is not None
+            ):
+                raise ValueError(
+                    'magnitude modes require real coefficients, symmetry="none", '
+                    "fixed gain, period=1, and no cascade"
+                )
+            if fractional_bits is not None:
+                if (
+                    isinstance(fractional_bits, bool)
+                    or not isinstance(fractional_bits, Integral)
+                    or fractional_bits < 0
+                ):
+                    raise ValueError(
+                        "fractional_bits must be a nonnegative integer or None"
+                    )
+                fractional_bits = int(fractional_bits)
+            formulation = magnitude_formulation
+            if formulation == "auto":
+                formulation = (
+                    "taps"
+                    if fractional_bits is not None or bounds is not None
+                    else "autocorrelation"
+                )
+            if formulation == "autocorrelation" and (
+                fractional_bits is not None or bounds is not None
+            ):
+                raise ValueError(
+                    "autocorrelation formulation requires continuous coefficients without tap bounds"
+                )
+            if isinstance(gain, bool) or not np.isfinite(gain) or gain <= 0:
+                raise ValueError("gain must be finite and positive")
+            if (
+                isinstance(spectral_floor, bool)
+                or not np.isfinite(spectral_floor)
+                or spectral_floor < 0
+                or (phase == "minimum" and spectral_floor == 0)
+            ):
+                raise ValueError(
+                    "spectral_floor must be finite and nonnegative, and positive for minimum phase"
+                )
+            magnitude_constraints = (
+                []
+                if constraints is None
+                else [constraints]
+                if isinstance(constraints, Constraint)
+                else list(constraints)
+            )
+            self._magnitude = _MagnitudeDesign(
+                filter_order,
+                objective,
+                magnitude_constraints,
+                phase,
+                spectral_floor,
+                fractional_bits=fractional_bits,
+                gain=gain,
+                bounds=bounds,
+                formulation=formulation,
+                minimum_phase_radius=minimum_phase_radius,
+            )
+            self._problem = self._magnitude.model
+            self._gain = gain
+            self._period = period
+            self._cascade_filter = None
+            self._objective = objective
+            self._fractional_bits = fractional_bits
+            return
         if coefficient_domain not in ("real", "complex"):
             raise ValueError("coefficient_domain must be 'real' or 'complex'")
         if fractional_bits is not None:
@@ -398,6 +527,33 @@ class FIRDesigner:
                 self._problem.constraints.add(coefficient >= low * indicator)
                 self._problem.constraints.add(coefficient <= high * indicator)
 
+    def is_convex(self) -> bool:
+        """
+        Return whether the current optimization is recognized as convex.
+
+        Returns
+        -------
+        bool
+            True for continuous models with a convex quadratic or affine
+            objective, affine equalities, and appropriately curved quadratic
+            inequalities. Fixed variables are substituted. Unfixed discrete
+            variables, unsupported nonlinear expressions, and magnitude minimax
+            bisection return False. Without linked taps, magnitude minimax is
+            quasiconvex and each fixed-error feasibility model is convex.
+            Power least squares is convex in free autocorrelations; linked
+            tap formulations are generally nonconvex. Checks include active
+            user-added model components.
+
+        Notes
+        -----
+        This is conservative recognition, not a proof that every False result
+        is nonconvex. Semidefiniteness uses floating-point eigenvalue tolerances.
+        The method does not solve the model or test feasibility.
+        """
+        if self._magnitude is not None and self._magnitude.minimax:
+            return False
+        return _is_convex(self._problem)
+
     def solve(
         self,
         solver: str | OptSolver | None = None,
@@ -456,6 +612,10 @@ class FIRDesigner:
         :class:`~pyomo.opt.results.results_.SolverResults`
             Pyomo solver results, including the termination condition.
         """
+        if self._magnitude is not None:
+            return self._magnitude.solve(
+                solver, objective_scale, constraint_scale, log, verbose
+            )
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed
             for variable in self._problem.component_data_objects(pyo.Var, active=True)
@@ -504,6 +664,24 @@ class FIRDesigner:
             array, using APyCFixedArray for complex coefficients. Both
             components share a format wide enough to prevent overflow.
         """
+        if self._magnitude is not None:
+            if self._magnitude.taps is None:
+                raise ValueError(
+                    "solve the magnitude design successfully before reading coefficients"
+                )
+            taps = self._magnitude.taps.copy()
+            if not apytypes:
+                return taps
+            if self._fractional_bits is None:
+                raise ValueError(
+                    "APyTypes impulse response requires fixed-point coefficients."
+                )
+            integers = [round(float(v) * 2**self._fractional_bits) for v in taps]
+            bits = max((v if v >= 0 else ~v).bit_length() + 1 for v in integers)
+            return (
+                apy.fx(integers, bits=max(bits, self._fractional_bits + 1), frac_bits=0)
+                >> self._fractional_bits
+            )
         if apytypes and self._fractional_bits is None:
             raise ValueError(
                 "APyTypes impulse response requires fixed-point coefficients."
@@ -588,7 +766,13 @@ class FIRDesigner:
 
     @property
     def problem(self) -> pyo.ConcreteModel:
-        """Pyomo model, available for additional application-specific constraints."""
+        """
+        Pyomo model, available for additional application-specific constraints.
+
+        Magnitude modes expose normalized ``Autocorrelation`` variables.
+        The tap formulation also exposes ``Coefficients`` in physical units
+        or integer grid indices; use ``coefficient_components`` for physical taps.
+        """
         return self._problem
 
     def coefficient_components(self, tap: int) -> tuple:
@@ -602,6 +786,19 @@ class FIRDesigner:
             internal independent variables, these expressions use causal order
             and include symmetry expansion and fixed-point scaling.
         """
+        if self._magnitude is not None:
+            if self._magnitude.formulation == "taps":
+                if (
+                    isinstance(tap, bool)
+                    or not isinstance(tap, Integral)
+                    or not 0 <= tap < len(self._problem.Coefficients)
+                ):
+                    raise IndexError("tap index out of range")
+                scale = 1 if self._fractional_bits is None else 2**self._fractional_bits
+                return self._problem.Coefficients[tap] / scale, 0
+            raise ValueError(
+                "tap constraints are unavailable in autocorrelation magnitude modes"
+            )
         components = self._problem._fir_response[0]
         if (
             isinstance(tap, bool)
@@ -623,6 +820,12 @@ class FIRDesigner:
 
         Frequency objective values use the gain-normalized response.
         """
+        if self._magnitude is not None:
+            if self._magnitude.value is None:
+                raise ValueError(
+                    "solve the magnitude design successfully before reading its objective"
+                )
+            return self._magnitude.value
         value = _solution_value(self._problem.objective)
         if (
             isinstance(self._objective, ResponseMinimaxObjective)

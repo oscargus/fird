@@ -1,0 +1,476 @@
+from itertools import product
+
+import numpy as np
+import pyomo.environ as pyo
+import pytest
+
+from fird._magnitude import _power_extrema
+from fird.bound import Bound
+from fird.constraint import (
+    MagnitudeBoundsConstraint,
+    PiecewiseLinearMagnitudeBoundsConstraint,
+    ResponseErrorConstraint,
+)
+from fird.designer import FIRDesigner
+from fird.objective import (
+    MagnitudeMinimaxObjective,
+    PiecewiseLinearMagnitudeMinimaxObjective,
+    PiecewiseLinearPowerLeastSquaresObjective,
+    PowerLeastSquaresObjective,
+    ResponseLeastSquaresObjective,
+)
+
+
+def _designer(
+    order: int, objective: object, constraints: object = None, **kwargs: object
+) -> FIRDesigner:
+    return FIRDesigner(
+        order, objective, constraints, symmetry="none", phase="minimum", **kwargs
+    )
+
+
+@pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
+def test_recover_known_factor(phase: str) -> None:
+    taps = np.array([0.8, -0.25, 0.1])
+    f = np.linspace(0, 1, 41)
+    power = np.abs(np.polynomial.polynomial.polyval(np.exp(-1j * np.pi * f), taps)) ** 2
+    designer = FIRDesigner(
+        2, PowerLeastSquaresObjective(f, power), symmetry="none", phase=phase, gain=3
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), 3 * taps, atol=3e-7)
+    np.testing.assert_allclose(
+        np.abs(designer.frequency_response(-f)) ** 2, power, atol=3e-7
+    )
+    assert np.max(np.abs(np.roots(designer.get_impulse_response()))) < 1
+    assert designer.objective_value < 1e-10
+    exported = designer.get_impulse_response()
+    exported[:] = 0
+    assert designer.get_impulse_response()[0] != 0
+
+
+def test_power_least_squares_normal_equations_and_weights() -> None:
+    f = np.linspace(0, 1, 51)
+    desired = 1 + 0.2 * np.cos(np.pi * f) + 0.1 * np.cos(4 * np.pi * f)
+    weights = np.linspace(1, 3, len(f))
+    basis = np.column_stack([np.ones(len(f)), 2 * np.cos(np.pi * f)])
+    expected = np.linalg.solve(
+        basis.T @ (weights[:, None] * basis), basis.T @ (weights * desired)
+    )
+    designer = _designer(1, PowerLeastSquaresObjective(f, desired, weights))
+    pyo.assert_optimal_termination(
+        designer.solve(objective_scale=2, constraint_scale=3)
+    )
+    taps = designer.get_impulse_response()
+    correlation = np.correlate(taps, taps, "full")[1:]
+    np.testing.assert_allclose(correlation, expected, atol=2e-7)
+    error = np.abs(designer.frequency_response(f)) ** 2 - desired
+    assert designer.objective_value == pytest.approx(
+        np.sum(weights * error**2), abs=1e-10
+    )
+
+
+def test_weighted_magnitude_minimax_in_amplitude_units() -> None:
+    designer = _designer(0, MagnitudeMinimaxObjective([0, 1], [1, 3], [1, 2]), gain=2)
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [14 / 3], atol=5e-7)
+    assert designer.objective_value == pytest.approx(4 / 3, abs=3e-7)
+    pyo.assert_optimal_termination(designer.solve())
+    assert designer.objective_value == pytest.approx(4 / 3, abs=3e-7)
+
+
+def test_minimax_conversion_and_magnitude_masks() -> None:
+    f = np.linspace(0, 1, 41)
+    objective = MagnitudeMinimaxObjective(f, lambda f: 1 + 0 * f, weights=2)
+    mask = objective.to_constraint(0.1)
+    np.testing.assert_allclose(mask.lower, 0.95)
+    np.testing.assert_allclose(mask.upper, 1.05)
+    designer = _designer(2, PowerLeastSquaresObjective(f, 2), mask)
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(np.abs(designer.frequency_response(f)), 1.05, atol=2e-6)
+    with pytest.raises(ValueError, match="nonnegative"):
+        objective.to_constraint(-1)
+
+
+def test_global_positivity_checks_stationary_points() -> None:
+    correlation = np.array([0.53, -0.2, 0.25])
+    f, power = _power_extrema(correlation)
+    assert np.min(power) == pytest.approx(-0.01)
+    assert f[np.argmin(power)] == pytest.approx(np.arccos(0.2) / np.pi)
+    designer = _designer(2, PowerLeastSquaresObjective([0, 1], [1, 1]))
+    for variable, value in zip(
+        designer.problem.Autocorrelation.values(), correlation, strict=True
+    ):
+        variable.fix(float(value))
+    result = designer.solve()
+    assert not pyo.check_optimal_termination(result)
+    with pytest.raises(ValueError, match="successfully"):
+        designer.get_impulse_response()
+
+
+def test_positivity_refinement_recovers_valid_spectrum() -> None:
+    # The initial positivity grid misses this narrow negative dip entirely.
+    x = np.array([-1, 0.5, 1])
+    f = np.arccos(x) / np.pi
+    designer = _designer(2, PowerLeastSquaresObjective(f, (x - 0.23) ** 2 - 1e-4))
+    pyo.assert_optimal_termination(designer.solve())
+    taps = designer.get_impulse_response()
+    r = np.correlate(taps, taps, "full")[2:]
+    assert np.min(_power_extrema(r)[1]) >= -2e-7
+    assert np.max(np.abs(np.roots(taps))) < 1
+    assert len(designer.problem.positivity) > 33
+
+
+def test_infeasible_masks_and_unread_solution() -> None:
+    designer = _designer(
+        0,
+        MagnitudeMinimaxObjective([0], 1),
+        [
+            MagnitudeBoundsConstraint([0], lower=2, upper=3),
+            MagnitudeBoundsConstraint([0], upper=1),
+        ],
+    )
+    with pytest.raises(ValueError, match="successfully"):
+        _ = designer.objective_value
+    assert not pyo.check_optimal_termination(designer.solve())
+    with pytest.raises(ValueError, match="successfully"):
+        designer.get_impulse_response()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"fractional_bits": 8},
+        {"coefficient_domain": "complex"},
+        {"unity_gain": False},
+        {"period": 2},
+        {"cascade_filter": [1]},
+        {"bounds": object()},
+        {"spectral_floor": 0},
+        {"spectral_floor": -1},
+        {"spectral_floor": np.nan},
+        {"gain": 0},
+    ],
+)
+def test_unsupported_settings(kwargs: dict) -> None:
+    with pytest.raises(ValueError, match=r"require|spectral_floor|gain"):
+        _designer(2, PowerLeastSquaresObjective([0], 1), **kwargs)
+
+
+def test_explicit_symmetry_and_unsupported_compositions() -> None:
+    objective = MagnitudeMinimaxObjective([0], 1)
+    with pytest.raises(ValueError, match="symmetry"):
+        FIRDesigner(2, objective, phase="minimum")
+    for unsupported in (
+        2 * objective,
+        objective + PowerLeastSquaresObjective([0], 1),
+        ResponseLeastSquaresObjective([0], 1),
+    ):
+        with pytest.raises(ValueError, match="standalone"):
+            _designer(2, unsupported)
+    with pytest.raises(ValueError, match="only MagnitudeBoundsConstraint"):
+        _designer(2, objective, ResponseErrorConstraint([0], 0, 1))
+    with pytest.raises(ValueError, match="unavailable"):
+        _designer(2, objective).coefficient_components(0)
+    with pytest.raises(ValueError, match="phase mode"):
+        FIRDesigner(2, PowerLeastSquaresObjective([0], 1))
+
+
+@pytest.mark.parametrize(
+    ("frequencies", "desired", "weights"),
+    [
+        ([], 1, 1),
+        ([1.1], 1, 1),
+        ([np.nan], 1, 1),
+        ([0], -1, 1),
+        ([0], 1j, 1),
+        ([0], 1, 0),
+        ([0], np.inf, 1),
+    ],
+)
+def test_input_validation(
+    frequencies: object, desired: object, weights: object
+) -> None:
+    with pytest.raises(ValueError, match=r"frequencies|desired_values|weights"):
+        MagnitudeMinimaxObjective(frequencies, desired, weights)
+
+
+def test_invalid_magnitude_bounds() -> None:
+    with pytest.raises(ValueError, match="exceed"):
+        MagnitudeBoundsConstraint([0], lower=2, upper=1)
+    with pytest.raises(ValueError, match="nonnegative"):
+        MagnitudeBoundsConstraint([0], upper=-1)
+
+
+def test_zero_filter_requires_unrestricted_phase() -> None:
+    designer = FIRDesigner(
+        2,
+        PowerLeastSquaresObjective([0, 0.5, 1], 0),
+        symmetry="none",
+        phase="unrestricted",
+        spectral_floor=0,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), 0, atol=1e-6)
+
+
+def test_lowpass_minimax_and_recovered_masks() -> None:
+    bands = [0, 0.3, 0.55, 1]
+    objective = PiecewiseLinearMagnitudeMinimaxObjective(
+        bands, [1, 1, 0, 0], weights=[1, 5], points=[101, 151]
+    )
+    constraint = PiecewiseLinearMagnitudeBoundsConstraint(
+        bands,
+        lower=[0.97, 0.97, 0, 0],
+        upper=[1.03, 1.03, 0.02, 0.02],
+        points=[101, 151],
+    )
+    designer = _designer(16, objective, constraint)
+    pyo.assert_optimal_termination(designer.solve())
+    magnitude = abs(designer.frequency_response(objective.frequencies))
+    assert (
+        np.max(objective.weights * abs(magnitude - objective.desired_values))
+        == designer.objective_value
+    )
+    assert designer.objective_value < 0.011
+    assert np.all(magnitude >= constraint.lower - 2e-6)
+    assert np.all(magnitude <= constraint.upper + 2e-6)
+    assert np.max(abs(np.roots(designer.get_impulse_response()))) < 1
+
+
+def test_piecewise_sampling_and_conversions() -> None:
+    bands = [0, 0.2, 0.2, 1]
+    objective = PiecewiseLinearMagnitudeMinimaxObjective(
+        bands, [1, 2, 3, 4], weights=[2, 3], points=[3, 2]
+    )
+    np.testing.assert_allclose(objective.frequencies, [0, 0.1, 0.2, 0.2, 1])
+    np.testing.assert_allclose(objective.desired_values, [1, 1.5, 2, 3, 4])
+    np.testing.assert_allclose(objective.weights, [2, 2, 2, 3, 3])
+    mask = objective.to_constraint(0.3)
+    np.testing.assert_allclose(
+        mask.lower, objective.desired_values - 0.3 / objective.weights
+    )
+    power = PiecewiseLinearPowerLeastSquaresObjective([0, 1], [1, 4], points=3)
+    np.testing.assert_allclose(power.desired_values, [1, 2.5, 4])
+    mask = PiecewiseLinearMagnitudeBoundsConstraint(
+        [0, 1], lower=[0, 1], upper=[1, 3], points=3
+    )
+    np.testing.assert_allclose(mask.upper, [1, 2, 3])
+    np.testing.assert_allclose(mask.lower, [0, 0.5, 1])
+    designer = _designer(
+        0,
+        PiecewiseLinearMagnitudeMinimaxObjective([0, 1], 1),
+        PiecewiseLinearMagnitudeBoundsConstraint([0, 1], upper=2),
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    assert designer.objective_value < 2e-6
+    designer = _designer(0, PiecewiseLinearPowerLeastSquaresObjective([0, 1], 1))
+    pyo.assert_optimal_termination(designer.solve())
+    assert designer.objective_value < 1e-10
+
+
+@pytest.mark.parametrize(
+    ("bands", "values", "points"),
+    [
+        ([], [], 2),
+        ([0], [1], 2),
+        ([-1, 1], [1, 1], 2),
+        ([0.5, 0], [1, 1], 2),
+        ([0, 1], [1, 2, 3], 2),
+        ([0, 1], [1, -1], 2),
+        ([0, 1], [1, 1], 1),
+        ([0, 1], [1, 1], True),
+    ],
+)
+def test_piecewise_validation(bands: list, values: list, points: object) -> None:
+    with pytest.raises(
+        ValueError, match=r"bounds|bands|desired|broadcast|sample_number"
+    ):
+        PiecewiseLinearMagnitudeMinimaxObjective(bands, values, points=points)
+
+
+@pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
+@pytest.mark.parametrize("minimax", [False, True])
+def test_fixedpoint_magnitude_against_enumeration(phase: str, minimax: bool) -> None:
+    frequencies = np.array([0, 0.3, 0.75, 1])
+    target = np.array([0.85, 0.8, 0.4, 0.3])
+    weights = np.array([1, 2, 1.5, 1])
+    gain = 1.5
+    radius = 0.9
+    candidates = np.array(list(product(np.arange(-1, 1.01, 0.5), repeat=3)))
+    if phase == "minimum":
+        candidates = np.array(
+            [h for h in candidates if h[0] != 0 and np.all(abs(np.roots(h)) <= radius)]
+        )
+    basis = np.exp(-1j * np.pi * frequencies[:, None] * np.arange(3))
+    magnitude = abs(candidates @ basis.T / gain)
+    # Match the positive global floor, including frequencies between samples.
+    valid = [
+        np.min(_power_extrema(np.correlate(h / gain, h / gain, "full")[2:])[1]) >= 1e-8
+        for h in candidates
+    ]
+    magnitude = magnitude[valid]
+    errors = (
+        np.max(weights * abs(magnitude - target), axis=1)
+        if minimax
+        else np.sum(weights * (magnitude**2 - target**2) ** 2, axis=1)
+    )
+    objective = (
+        MagnitudeMinimaxObjective(frequencies, target, weights)
+        if minimax
+        else PowerLeastSquaresObjective(frequencies, target**2, weights)
+    )
+    designer = FIRDesigner(
+        2,
+        objective,
+        MagnitudeBoundsConstraint(frequencies, upper=2),
+        phase=phase,
+        symmetry="none",
+        fractional_bits=1,
+        bounds=Bound(lower=-1, upper=1),
+        gain=gain,
+        minimum_phase_radius=radius,
+    )
+    assert not designer.is_convex()
+    pyo.assert_optimal_termination(
+        designer.solve(objective_scale=2, constraint_scale=3)
+    )
+    taps = designer.get_impulse_response()
+    np.testing.assert_array_equal(taps * 2, np.rint(taps * 2))
+    assert designer.objective_value == pytest.approx(np.min(errors), abs=3e-6)
+    np.testing.assert_array_equal(
+        designer.get_impulse_response(apytypes=True).to_numpy(), taps
+    )
+    assert pyo.value(designer.coefficient_components(1)[0]) == taps[1]
+    if phase == "minimum":
+        assert np.all(abs(np.roots(taps)) <= radius + 1e-6)
+    pyo.assert_optimal_termination(designer.solve("scip_direct"))
+    assert designer.objective_value == pytest.approx(np.min(errors), abs=3e-6)
+
+
+def test_fixedpoint_magnitude_physical_bounds_and_custom_constraints() -> None:
+    designer = FIRDesigner(
+        1,
+        PowerLeastSquaresObjective([0, 1], [1, 0.25]),
+        phase="minimum",
+        symmetry="none",
+        magnitude_formulation="taps",
+        fractional_bits=2,
+        gain=2,
+        bounds=Bound(lower=[0.6, 0.1], upper=[1.1, 0.6]),
+    )
+    real, imag = designer.coefficient_components(1)
+    assert imag == 0
+    designer.problem.constraints.add(real == 0.5)
+    pyo.assert_optimal_termination(designer.solve())
+    taps = designer.get_impulse_response()
+    np.testing.assert_array_equal(taps, [1, 0.5])
+    with pytest.raises(IndexError, match="tap index"):
+        designer.coefficient_components(2)
+
+
+@pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
+def test_tap_formulation_continuous(phase: str) -> None:
+    designer = FIRDesigner(
+        1,
+        PowerLeastSquaresObjective([0, 1], [1, 0.25]),
+        symmetry="none",
+        phase=phase,
+        magnitude_formulation="taps",
+        bounds=Bound(lower=[0.7, 0.2], upper=[0.8, 0.3]),
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [0.75, 0.25], atol=2e-5)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"magnitude_formulation": "invalid"},
+        {"magnitude_formulation": "autocorrelation", "fractional_bits": 2},
+        {"magnitude_formulation": "taps"},
+        {"fractional_bits": 2, "bounds": Bound(lower=-1)},
+        {"fractional_bits": True},
+        {"fractional_bits": -1},
+        {"fractional_bits": 1.5},
+        {"minimum_phase_radius": 1},
+        {"minimum_phase_radius": 0},
+        {"minimum_phase_radius": np.nan},
+    ],
+)
+def test_magnitude_formulation_validation(kwargs: dict) -> None:
+    with pytest.raises(
+        ValueError, match=r"formulation|requires|fractional_bits|minimum_phase_radius"
+    ):
+        _designer(1, PowerLeastSquaresObjective([0], 1), **kwargs)
+
+
+def test_fixedpoint_minimum_phase_infeasible_and_unread_solution() -> None:
+    designer = FIRDesigner(
+        1,
+        PowerLeastSquaresObjective([0], 1),
+        symmetry="none",
+        phase="minimum",
+        fractional_bits=2,
+        bounds=Bound(lower=[0.25, 0.5], upper=[0.25, 0.5]),
+    )
+    assert not pyo.check_optimal_termination(designer.solve())
+    with pytest.raises(ValueError, match="successfully"):
+        designer.get_impulse_response()
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_fixedpoint_minimum_phase_higher_order_and_gain(sign: int) -> None:
+    taps = sign * np.array([64, -24, -6, 1]) / 128
+    frequencies = np.linspace(0, 1, 9)
+    gain = 3.7
+    power = (
+        abs(np.exp(-1j * np.pi * frequencies[:, None] * np.arange(4)) @ taps / gain)
+        ** 2
+    )
+    designer = FIRDesigner(
+        3,
+        PowerLeastSquaresObjective(frequencies, power),
+        phase="minimum",
+        symmetry="none",
+        fractional_bits=7,
+        gain=gain,
+        bounds=Bound(lower=taps, upper=taps),
+        minimum_phase_radius=0.6,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_array_equal(designer.get_impulse_response(), taps)
+    assert designer.objective_value < 1e-12
+    np.testing.assert_allclose(np.sort(np.roots(taps)), [-0.25, 0.125, 0.5])
+
+
+def test_fixedpoint_minimum_phase_radius_excludes_roots() -> None:
+    designer = FIRDesigner(
+        1,
+        PowerLeastSquaresObjective([0], 1),
+        phase="minimum",
+        symmetry="none",
+        fractional_bits=2,
+        bounds=Bound(lower=[1, -0.75], upper=[1, -0.75]),
+        minimum_phase_radius=0.5,
+    )
+    assert not pyo.check_optimal_termination(designer.solve())
+
+
+def test_fixedpoint_unrestricted_zero_filter() -> None:
+    designer = FIRDesigner(
+        0,
+        PowerLeastSquaresObjective([0], 0),
+        phase="unrestricted",
+        symmetry="none",
+        fractional_bits=2,
+        bounds=Bound(lower=0, upper=0),
+        spectral_floor=0,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_array_equal(designer.get_impulse_response(), [0])
+
+
+def test_magnitude_formulation_requires_phase() -> None:
+    with pytest.raises(ValueError, match="phase mode"):
+        FIRDesigner(1, PowerLeastSquaresObjective([0], 1), magnitude_formulation="taps")

@@ -243,7 +243,16 @@ def _fundamentals(maximum: int, config: SharingConfig) -> tuple[int, ...]:
 def _operations(
     nodes: tuple[int, ...], config: SharingConfig
 ) -> dict[tuple[int, int, int], tuple[int, int, int, int, int]]:
-    """Deduplicate equivalent parent pairs, retaining a shift/sign witness."""
+    """
+    Deduplicate equivalent parent pairs, retaining a shift/sign witness.
+
+    Parameters
+    ----------
+    nodes : tuple of int
+        Nonempty candidate set of positive odd graph fundamentals.
+    config : SharingConfig
+        Candidate-space limits, including the maximum number of operations.
+    """
     allowed = set(nodes)
     maximum = max(nodes)
     operations = {}

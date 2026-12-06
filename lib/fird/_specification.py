@@ -13,7 +13,23 @@ def _sample_bands(
     functions: ResponseFunction | Sequence[ResponseFunction],
     sample_number: Sequence[int] | int,
 ) -> list[tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]]:
-    """Sample each band independently, retaining both sides of shared edges."""
+    """
+    Sample each band independently, retaining both sides of shared edges.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered, nonoverlapping band endpoint pairs normalized to Nyquist.
+        Endpoints lie in the closed interval from zero to one.
+    functions : callable or sequence of callable
+        One function for all bands, or one per band. Each receives a scalar
+        frequency and returns a desired value or a pair containing the desired
+        value and its nonnegative weight or deviation. Scalar outputs use one
+        for the second component.
+    sample_number : int or sequence of int
+        Number of samples per band, including both endpoints. Each count must
+        be at least two; a scalar applies to all bands.
+    """
     endpoints = np.asarray(bounds, dtype=float)
     if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
         raise ValueError("bounds must be a nonempty, even-length sequence")

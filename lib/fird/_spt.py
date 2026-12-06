@@ -2,6 +2,7 @@
 
 from collections.abc import Hashable, Sequence
 from numbers import Integral
+from typing import Literal
 
 import pyomo.environ as pyo
 from pyomo.core.base.var import VarData
@@ -13,7 +14,9 @@ from fird.util import coefficient_value_statistics
 SPTEntry = tuple[Hashable, VarData, int | None]
 
 
-def _spt_component(component: str) -> str:
+def _spt_component(
+    component: Literal["both", "real", "imag"],
+) -> Literal["both", "real", "imag"]:
     if component not in ("both", "real", "imag"):
         raise ValueError("component must be 'both', 'real', or 'imag'")
     return component
@@ -23,7 +26,7 @@ def _fir_spt_entries(
     problem: pyo.ConcreteModel,
     coefficients: pyo.Var,
     fractional_bits: int | None,
-    component: str,
+    component: Literal["both", "real", "imag"],
 ) -> list[SPTEntry]:
     if not hasattr(problem, "FilterTapImag"):
         if component == "imag":

@@ -13,6 +13,7 @@ import pyomo.environ as pyo
 from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._convexity import _is_convex
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -157,7 +158,14 @@ class FIRTapMap(_Frozen, Sequence):
         return len(self._taps)
 
     def __getitem__(self, index: int | slice) -> "_Tap | FIRTapMap":
-        """Return a tap reference or a sliced tap map."""
+        """
+        Return a tap reference or a sliced tap map.
+
+        Parameters
+        ----------
+        index : int or slice
+            Tap position or slice in causal order.
+        """
         return (
             FIRTapMap(self._taps[index])
             if isinstance(index, slice)
@@ -942,6 +950,21 @@ class JointFIRDesigner:
             low += a / 2 ** (bank.fractional_bits or 0)
             high += b / 2 ** (bank.fractional_bits or 0)
         return low, high
+
+    def is_convex(self) -> bool:
+        """
+        Return whether the current continuous joint model is recognized as convex.
+
+        Returns
+        -------
+        bool
+            True for recognized convex linear/quadratic objectives and
+            constraints, including active user additions. Unfixed discrete
+            variables and unrecognized nonlinear expressions return False.
+            Fixed variables are substituted; quadratic curvature uses numerical
+            eigenvalue tolerances. This does not test feasibility.
+        """
+        return _is_convex(self._problem)
 
     def solve(
         self,

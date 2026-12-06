@@ -206,6 +206,169 @@ Examples:
 :ref:`real Hilbert transformer <sphx_glr_examples_hilberttransformer.py>`, and
 :ref:`chromatic-dispersion compensation <sphx_glr_examples_chromaticdispersion.py>`.
 
+Convexity inspection
+--------------------
+
+``is_convex()`` returns a Python Boolean for the current model, including active
+custom objectives and constraints. It recognizes affine and convex quadratic
+minimization objectives, concave maximization objectives, affine equalities,
+and quadratic inequalities with the appropriate curvature. Fixed variables
+are substituted; unfixed integer/binary variables return ``False``.
+Unsupported nonlinear expressions also return ``False``, even if mathematically
+convex. Quadratic semidefiniteness uses floating-point eigenvalue tolerances.
+This conservative inspection does not solve the model or test feasibility.
+
+For autocorrelation magnitude modes, power least squares returns ``True`` before custom
+nonconvex additions. Magnitude minimax returns ``False`` for the overall
+quasiconvex bisection problem, although each fixed-error feasibility problem
+is convex. Convexity refers to the optimized autocorrelations; spectral
+factorization is a subsequent recovery step. FarrowDesigner and JointFIRDesigner
+provide the same model inspection method.
+
+.. _fir-magnitude-design:
+
+Magnitude-only real FIR design
+------------------------------
+
+Use ``coefficient_domain="real", symmetry="none"`` and select
+``phase="unrestricted"`` or ``phase="minimum"``. Both modes optimize magnitude
+without a desired phase. Unrestricted phase permits any spectral factor;
+the current implementation selects the same causal factor in both modes.
+Minimum phase additionally verifies strictly interior unit-circle zeros.
+The order refers to the returned filter, not its autocorrelation. These recovery
+statements apply to the ``"autocorrelation"`` formulation described below.
+
+``magnitude_formulation`` accepts ``"auto"`` (default), ``"autocorrelation"``,
+or ``"taps"``. Auto selects ``"taps"`` when ``fractional_bits`` or native
+``bounds`` are supplied, otherwise ``"autocorrelation"``. The latter preserves
+the continuous convex autocorrelation model and spectral-factor recovery.
+
+For example::
+
+    from fird.designer import FIRDesigner
+    from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
+
+    designer = FIRDesigner(
+        20,
+        PiecewiseLinearMagnitudeMinimaxObjective(
+            [0, 0.3, 0.5, 1], [1, 1, 0, 0], weights=[1, 5],
+        ),
+        symmetry="none",
+        phase="minimum",
+    )
+
+As in :ref:`Wu et al. <ref-wu1998>`, equations (1.5)-(1.6), optimization uses
+normalized autocorrelations rather than taps:
+
+.. math::
+
+   P(f)=|H(f)/g|^2=r_0+2\sum_{k=1}^N r_k\cos(\pi f k).
+
+``problem.Autocorrelation`` exposes these normalized variables. In the
+autocorrelation formulation there are no tap variables, and
+``coefficient_components`` raises an error.
+Returned coefficients retain the configured positive gain.
+
+The standalone magnitude minimax objective uses bisection on feasibility
+problems, with an absolute/relative bracket tolerance of :math:`10^{-7}`:
+the stopping width is at most :math:`10^{-7}\max(1,t)` in weighted amplitude
+units. Solver feasibility tolerances also apply. Power least squares is a
+quadratic problem in autocorrelations, with weights applied once. The default
+solver is HiGHS for autocorrelation minimax feasibility and SCIP for power least
+squares. Autocorrelation feasibility subproblems are linear; tap-formulation
+subproblems are generally nonconvex mixed-integer quadratically constrained models.
+Explicit solver selections are retained. The final minimax solver result is
+the feasible upper-bracket problem; its problem bounds describe the amplitude
+bracket. ``objective_value`` is evaluated on the recovered taps in the original
+objective's units, including when solve-time scaling is requested.
+
+``spectral_floor=1e-8`` bounds normalized power away from zero over the entire
+frequency range. It is an explicit regularization and may limit stopband
+attenuation. Minimum phase requires a strictly positive floor; unrestricted
+phase permits zero. Exact unit-circle zeros and the zero filter cannot be
+strictly minimum phase. Spectral factorization uses an FFT-based homomorphic
+method with refinement and verifies the recovered autocorrelation, magnitude
+masks, and minimax error. Failure to recover an accurate factor or to verify
+strict minimum phase raises an error instead of returning an unchecked design.
+
+An initial positivity grid is refined at stationary points obtained from the
+derivative of the power polynomial in :math:`x=\cos(\pi f)`. This checks between
+grid points, with numerical root and solver tolerances; it is not an exact
+arithmetic certificate. Magnitude masks and error objectives still apply only
+at their supplied design points. Check a separate dense grid without claiming
+a continuous-frequency mask certificate.
+
+Both formulations require real coefficients, explicit ``symmetry="none"``,
+fixed gain, unit period, and no cascade. Only standalone
+magnitude/power objectives and magnitude mask constraints are supported.
+Compound or nested objectives, tap symmetry, coefficient
+norms, hardware costs, and mixed full-response specifications are rejected.
+For real taps, magnitude is even in frequency; specifying :math:`[0,1]` is
+sufficient. Negative-frequency samples are accepted and retain their weights.
+Existing signed zero-phase amplitude and full complex-response APIs are unchanged.
+
+Fixed-point magnitude design
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The ``"taps"`` formulation requires finite :class:`~fird.bound.Bound` endpoints
+for every physical tap, in causal order. It supports continuous taps or
+``fractional_bits=F`` for integer grid indices exposed as ``problem.Coefficients``.
+There is no spectral-factor recovery or post-design coefficient rounding.
+With physical taps :math:`h_n=2^{-F}u_n`, the model imposes
+
+.. math::
+
+   r_k=\frac{1}{g^2}\sum_{n=0}^{N-k}h_nh_{n+k},\qquad u_n\in\mathbb Z.
+
+These nonconvex quadratic equalities connect coefficient constraints to the
+normalized magnitude model, following the autocorrelation definition in
+:ref:`ref-wu1998`, equation (1.5). Bounds are rounded inward to the physical
+grid; gain normalization does not change that grid. ``coefficient_components``
+exposes physical tap expressions for additional custom Pyomo constraints.
+``get_impulse_response(apytypes=True)`` exports fixed-point taps as APyTypes.
+
+For example::
+
+    from fird.bound import Bound
+    from fird.objective import PowerLeastSquaresObjective
+
+    designer = FIRDesigner(
+        2, PowerLeastSquaresObjective([0, 0.3, 0.75, 1], [1, 0.81, 0.09, 0.01]),
+        symmetry="none", phase="minimum", fractional_bits=2,
+        bounds=Bound(lower=0, upper=1), magnitude_formulation="taps",
+        minimum_phase_radius=0.95,
+    )
+
+``phase="minimum"`` adds a real Schur step-up recursion with reflection
+coefficients :math:`k_m\in[-1,1]`, initialized by :math:`a_{0,0}=1`:
+
+.. math::
+
+   a_{m,0}=1,\quad a_{m,m}=k_m,\quad
+   a_{m,i}=a_{m-1,i}+k_m a_{m-1,m-i}\quad(1\leq i<m),
+   \qquad h_i=h_0\rho^i a_{N,i}.
+
+See :ref:`ref-smith2007`, the Schur-Cohn stability test and step-up recursion.
+The parameter ``minimum_phase_radius`` supplies :math:`\rho`, default
+:math:`0.999999`, strictly between zero and one. The closed reflection interval
+allows roots on the unit circle before radius scaling; scaling moves them
+inside it. This margin can exclude otherwise strictly minimum-phase grid
+solutions. The leading tap must be nonzero; either sign is allowed.
+The continuous tap path imposes a normalized leading magnitude of at least
+:math:`10^{-8}`. Returned taps are independently checked for strict minimum phase.
+``phase="unrestricted"`` omits the recursion and radius restriction.
+
+SCIP is selected automatically for the tap formulation. Tight finite bounds
+are useful: these are nonconvex models and global optimization can be expensive.
+``is_convex()`` returns ``False`` for unfixed integer taps or nonconvex links.
+Check solver termination before reading results; interrupted or infeasible
+solves leave magnitude results unavailable. The power floor still uses
+stationary-point refinement, while response masks remain sampled.
+See :ref:`sphx_glr_examples_fixedpointmagnitude.py`.
+
+See :ref:`sphx_glr_examples_minimumphase.py` and
+:ref:`sphx_glr_examples_magnitudeonly.py`.
+
 .. _fir-complex-symmetry:
 
 When complex taps can be symmetric

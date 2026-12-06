@@ -47,7 +47,16 @@ def _start_solver(solver: object) -> tuple[object, dict]:
 
 
 def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
-    """Initialize response error bounds after all physical coefficients are set."""
+    """
+    Initialize response error bounds after all physical coefficients are set.
+
+    Parameters
+    ----------
+    model : pyomo.environ.ConcreteModel
+        Model with initialized coefficients and response-error constraints.
+        Error-envelope variables in this model and descendant blocks are
+        updated to accommodate the current response.
+    """
     epigraphs = {
         id(var): var
         for var in model.component_data_objects(pyo.Var)

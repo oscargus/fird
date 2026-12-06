@@ -106,6 +106,17 @@ Analytic quadratic FIR objectives support only
 constant-magnitude cascades; general cascade responses remain available for
 the supported sampled FIR specifications.
 
+Magnitude-only real FIR designs support unrestricted or minimum phase through
+autocorrelation optimization and spectral factorization. Sampled magnitude
+masks, magnitude minimax error, and power least squares have separate
+specifications, including piecewise-linear band helpers. These modes currently
+support continuous real taps through autocorrelation optimization, or continuous
+and fixed-point real taps with finite coefficient bounds through a nonconvex
+linked-tap formulation. Select ``magnitude_formulation="auto"``,
+``"autocorrelation"``, or ``"taps"``; hardware objectives remain unsupported.
+See :ref:`fir-magnitude-design` and
+:ref:`the minimum-phase lowpass example <sphx_glr_examples_minimumphase.py>`.
+
 Not yet supported
 ^^^^^^^^^^^^^^^^^
 
@@ -133,6 +144,14 @@ Outside the current scope
   Weighted sums and minimax combinations of FIR objectives are supported; use hard constraints to
   express requirements that must hold independently of objective weights.
 - IIR filter design, including stability and implementation-structure choices.
+
+All designer classes provide ``is_convex()`` for conservative recognition of
+continuous linear/quadratic convex models, including active custom constraints.
+Unfixed integer variables and unrecognized nonlinear expressions return
+``False``. Autocorrelation magnitude minimax also returns ``False`` because it is quasiconvex;
+its autocorrelation fixed-error feasibility subproblems are convex. The linked-tap
+formulation is generally nonconvex. This check does not solve
+the problem or determine feasibility.
 
 Choosing an optimization solver
 -------------------------------

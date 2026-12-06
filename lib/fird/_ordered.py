@@ -19,7 +19,21 @@ def _conditional_equal(
     selected: NumericValue,
     bounds: tuple[float, float],
 ) -> None:
-    """Enforce left == right when selected; bounds enclose left - right."""
+    """
+    Enforce equality when a binary selector is active.
+
+    Parameters
+    ----------
+    block : pyomo.environ.Block
+        Block receiving the inequalities in its ``constraints`` list.
+    left, right : pyomo.core.expr.numeric_expr.NumericValue
+        Expressions equated when the selector is one.
+    selected : pyomo.core.expr.numeric_expr.NumericValue
+        Binary expression activating the equality.
+    bounds : tuple of float
+        Lower and upper bounds on the difference of the left and right
+        expressions, used to relax the equality when the selector is zero.
+    """
     block.constraints.add(left - right >= bounds[0] * (1 - selected))
     block.constraints.add(left - right <= bounds[1] * (1 - selected))
 
@@ -50,7 +64,22 @@ def _outputs(
     ceiling: int,
     config: SharingConfig,
 ) -> None:
-    """Connect signed, shifted slot values directly to coefficient variables."""
+    """
+    Connect signed, shifted slot values directly to coefficient variables.
+
+    Parameters
+    ----------
+    block : pyomo.environ.Block
+        Adder-slot block with value, usage, and constraint components.
+    coefficients : pyomo.environ.Var
+        Bounded integer coefficient variables indexed by independent tap.
+    indicators : pyomo.environ.Var
+        Binary nonzero-coefficient indicators with matching indices.
+    ceiling : int
+        Inclusive upper bound on positive odd slot fundamentals.
+    config : SharingConfig
+        Coefficient choices and candidate-space limits for the sharing search.
+    """
     block.outputs = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
     block.coefficient_choices = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
     if isinstance(config.coefficient_values, Mapping) and any(

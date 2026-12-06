@@ -8,4 +8,6 @@ build/
 *.egg-info/
 
 docs/examples/
+docs/_build/
+docs/benchmark_solvers.*
 docs/sg_execution_times.rst

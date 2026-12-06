@@ -22,7 +22,20 @@ def _solver_scaling(
     objective_scale: float = 1,
     constraint_scale: float = 1,
 ) -> Iterator[None]:
-    """Scale active expressions for a solve and restore them even on failure."""
+    """
+    Scale active expressions for a solve and restore them even on failure.
+
+    Parameters
+    ----------
+    problem : pyomo.environ.ConcreteModel
+        Model whose active objectives and constraints are temporarily scaled,
+        including components in descendant blocks.
+    objective_scale : float, default: 1
+        Finite positive multiplier on each active objective expression.
+    constraint_scale : float, default: 1
+        Finite positive multiplier on each active constraint body and finite
+        endpoint. Variable bounds and domains are unchanged.
+    """
     objective_scale = _positive_scale(objective_scale, "objective_scale")
     constraint_scale = _positive_scale(constraint_scale, "constraint_scale")
     saved = []

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from numbers import Integral
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -12,7 +13,9 @@ from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
 
-def _response_method(method: str, projection_count: int) -> None:
+def _response_method(
+    method: Literal["quadratic", "linear"], projection_count: int
+) -> None:
     if method not in ("quadratic", "linear"):
         raise ValueError("method must be 'quadratic' or 'linear'")
     if (
@@ -29,9 +32,19 @@ def _chirp_integral(
     r"""
     Integrate :math:`e^{j(K\omega^2+r\omega)}/(2\pi)` in closed form.
 
-    Complete the square as in Eghbali et al., JLT 32(8), equations (12)-(13).
+    Complete the square as in :ref:`ref-chromatic-dispersion2014`,
+    equations (12)-(13).
     Scaled complementary error functions avoid subtracting two values close
     to one and avoid cancellation in the large completing-the-square phase.
+
+    Parameters
+    ----------
+    dispersion : float
+        Quadratic phase coefficient :math:`K`.
+    rates : ndarray
+        Linear phase coefficients :math:`r`, one per integral.
+    lower, upper : float
+        Angular-frequency integration endpoints in radians per sample.
     """
     width = upper - lower
     midpoint = (upper + lower) / 2
@@ -69,7 +82,22 @@ def _complex_errors(
     desired: np.ndarray,
     weights: np.ndarray,
 ) -> list[tuple]:
-    """Form complex response errors without complex solver expressions."""
+    """
+    Form complex response errors without complex solver expressions.
+
+    Parameters
+    ----------
+    basis : ndarray
+        Complex response basis with one column per coefficient and one row
+        per sample after flattening the leading dimensions.
+    components : sequence of tuple
+        Real and imaginary solver expressions for each coefficient.
+    desired : ndarray
+        Complex targets aligned with the basis samples.
+    weights : ndarray
+        Sample weights aligned with the targets. Returned unchanged alongside
+        each real and imaginary error pair.
+    """
     errors = []
     for row, target, weight in zip(
         basis.reshape(-1, len(components)),
@@ -112,7 +140,18 @@ def _explicit_errors(problem: pyo.ConcreteModel, errors: list[tuple]) -> list[tu
 def _diagonal_quadratic(
     problem: pyo.ConcreteModel, expression: NumericValue
 ) -> NumericValue:
-    """Expose a convex dense quadratic through linear links and squared variables."""
+    """
+    Expose a convex dense quadratic through linear links and squared variables.
+
+    Parameters
+    ----------
+    problem : pyomo.environ.ConcreteModel
+        Model receiving auxiliary variables and linear links in its
+        ``constraints`` constraint list.
+    expression : pyomo.core.expr.numeric_expr.NumericValue
+        Quadratic expression to factor. Nonquadratic, already diagonal, or
+        nonconvex expressions are returned unchanged.
+    """
     repn = generate_standard_repn(expression)
     if not repn.is_quadratic() or all(a is b for a, b in repn.quadratic_vars):
         return expression
@@ -230,7 +269,7 @@ def _sampled_error_bounds(
     problem: pyo.ConcreteModel,
     errors: list[tuple],
     bounds: Sequence,
-    method: str,
+    method: Literal["quadratic", "linear"],
     projection_count: int,
     *,
     squared_bound: bool = False,

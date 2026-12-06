@@ -1,3 +1,3 @@
 """
-fird is a framework for optimizing FIR filters.
+A framework for optimizing FIR filters.
 """

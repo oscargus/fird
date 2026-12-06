@@ -1,0 +1,55 @@
+r"""
+==================================
+Fixed-point minimum-phase FIR taps
+==================================
+
+Optimize real taps directly on a fixed-point grid with a magnitude-only
+power-error objective. The nonconvex model links taps to autocorrelations
+(:ref:`ref-wu1998`, equation (1.5)) and uses a Schur recursion to enforce a
+minimum-phase radius (:ref:`ref-smith2007`). SCIP solves the linked model.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pyomo.environ as pyo
+
+from fird.bound import Bound
+from fird.designer import FIRDesigner
+from fird.objective import PowerLeastSquaresObjective
+
+# %%
+# Finite native bounds and fractional precision define the coefficient search
+# space. Desired values are powers, rather than magnitudes. Both coefficient
+# signs are supported; nonnegative bounds here select a simple lowpass family.
+frequencies = np.array([0, 0.3, 0.75, 1])
+desired_power = np.array([1, 0.81, 0.09, 0.01])
+designer = FIRDesigner(
+    2,
+    PowerLeastSquaresObjective(frequencies, desired_power),
+    symmetry="none",
+    phase="minimum",
+    fractional_bits=2,
+    bounds=Bound(lower=0, upper=1),
+    magnitude_formulation="taps",
+    minimum_phase_radius=0.95,
+)
+pyo.assert_optimal_termination(designer.solve())
+taps = designer.get_impulse_response()
+np.testing.assert_array_equal(4 * taps, np.rint(4 * taps))
+assert np.all(abs(np.roots(taps)) < 1)
+print("Fixed-point taps:", taps)
+print("Power least-squares error:", designer.objective_value)
+print("APyTypes taps:", designer.get_impulse_response(apytypes=True))
+
+# %%
+# Inspect an independent dense frequency grid. This illustrates the response
+# between design samples without establishing a continuous-frequency certificate.
+dense = np.linspace(0, 1, 1001)
+fig, axes = plt.subplots(2, 1, figsize=(7, 5), layout="constrained")
+axes[0].plot(dense, abs(designer.frequency_response(dense)) ** 2)
+axes[0].plot(frequencies, desired_power, "o", label="Target power")
+axes[0].set(xlabel="Frequency / Nyquist", ylabel="Power")
+axes[0].legend()
+axes[1].stem(np.arange(len(taps)), taps)
+axes[1].set(xlabel="Tap index", ylabel="Coefficient")
+plt.show()

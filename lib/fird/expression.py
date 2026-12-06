@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from math import isclose, isfinite
 from numbers import Integral, Real
+from typing import Literal
 
 from fird.constraint import Constraint
 from fird.objective import Objective
@@ -37,7 +38,15 @@ class FIRExpression:
         return (length - 1) / 2 + offset
 
     def __mul__(self, other: object) -> "FIRExpression":
-        """Cascade expressions, or apply a finite real physical multiplier."""
+        """
+        Cascade expressions, or apply a finite real physical multiplier.
+
+        Parameters
+        ----------
+        other : FIRExpression or real scalar
+            Filter to cascade with this expression, or finite multiplier
+            applied to its physical impulse response.
+        """
         if isinstance(other, FIRExpression):
             return _Operation("cascade", (self, other))
         if isinstance(other, Real):
@@ -47,17 +56,40 @@ class FIRExpression:
         return NotImplemented
 
     def __rmul__(self, other: object) -> "FIRExpression":
-        """Apply a scalar on the left."""
+        """
+        Apply multiplication with this expression on the right.
+
+        Parameters
+        ----------
+        other : FIRExpression or real scalar
+            Filter or finite physical multiplier, handled as in ``__mul__``.
+        """
         return self * other
 
     def __add__(self, other: object) -> "FIRExpression":
-        """Add delay-, gain-, and symmetry-aligned branches."""
+        """
+        Add delay-, gain-, and symmetry-aligned branches.
+
+        Parameters
+        ----------
+        other : FIRExpression
+            Parallel branch with the same structural delay, normalization
+            gain, and symmetry as this expression.
+        """
         if not isinstance(other, FIRExpression):
             return NotImplemented
         return _Operation("add", (self, other))
 
     def __sub__(self, other: object) -> "FIRExpression":
-        """Subtract delay-, gain-, and symmetry-aligned branches."""
+        """
+        Subtract delay-, gain-, and symmetry-aligned branches.
+
+        Parameters
+        ----------
+        other : FIRExpression
+            Parallel branch to subtract, with the same structural delay,
+            normalization gain, and symmetry as this expression.
+        """
         if not isinstance(other, FIRExpression):
             return NotImplemented
         return _Operation("subtract", (self, other))
@@ -141,7 +173,7 @@ class FIRExpression:
 
 @dataclass(frozen=True, eq=False)
 class _Operation(FIRExpression):
-    kind: str
+    kind: Literal["cascade", "add", "subtract", "upsample", "delay", "scale"]
     inputs: tuple[FIRExpression, ...]
     argument: float | int = 0
 
@@ -208,7 +240,14 @@ class FIRDelay(FIRExpression):
 
 
 def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:
-    """Visit each expression once in dependency order, preserving identity."""
+    """
+    Visit each expression once in dependency order, preserving identity.
+
+    Parameters
+    ----------
+    roots : tuple of FIRExpression
+        Root expressions whose dependency graphs are traversed together.
+    """
     visited = {}
 
     def visit(node: FIRExpression) -> None:

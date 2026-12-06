@@ -1,6 +1,24 @@
 Constraint
 ==========
 
+Magnitude-only masks
+--------------------
+
+:class:`~fird.constraint.MagnitudeBoundsConstraint` imposes independent lower
+and upper magnitude masks without a phase target. Scalars, arrays and callables
+receiving the frequency grid are accepted. Endpoints are specified in
+gain-normalized amplitude units and squared internally in the autocorrelation
+model. See :ref:`fir-magnitude-design` and :ref:`ref-wu1998`, equation (1.3).
+
+:class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` accepts
+paired frequency ``bounds`` and corresponding ``lower`` and ``upper`` endpoint
+arrays (or scalar masks), with ``points`` samples per band, default 100.
+Interpolation is in amplitude before squaring. For example,
+``PiecewiseLinearMagnitudeBoundsConstraint([0, 0.3, 0.5, 1],
+lower=[0.98, 0.98, 0, 0], upper=[1.02, 1.02, 0.01, 0.01])`` specifies passband
+and stopband masks and leaves the transition unspecified. All mask guarantees
+are sampled, subject to numerical solver and factorization tolerances.
+
 Complex-response error bounds
 -----------------------------
 

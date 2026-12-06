@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from numbers import Integral
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Literal
 
 from fird._spt import _csd_digits
 
@@ -30,8 +30,9 @@ def _value_set(values: Iterable[int], name: str, maximum: int) -> tuple[int, ...
     return tuple(sorted(result))
 
 
+# The AST-based hook cannot inspect the dataclass-generated constructor.
 @dataclass(frozen=True, slots=True)
-class SharingConfig:
+class SharingConfig:  # numpydoc ignore=PR02
     """
     Immutable search settings for FIR multiplier sharing.
 
@@ -84,7 +85,7 @@ class SharingConfig:
     continue to describe actual coefficient integers, independently of graphs.
     """
 
-    approach: str = "ordered"
+    approach: Literal["csd", "ordered", "hypergraph"] = "ordered"
     max_adders: int | None = None
     max_depth: int | None = None
     max_subexpression_value: int | None = None

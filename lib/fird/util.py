@@ -15,7 +15,24 @@ def _fir_basis(
     even_symmetry: bool,
     period: int,
 ) -> npt.NDArray[np.float64]:
-    """Return the real amplitude basis for a linear-phase FIR filter."""
+    """
+    Return the real amplitude basis for a linear-phase FIR filter.
+
+    Parameters
+    ----------
+    indices : array-like
+        Independent coefficient indices ordered from the center outwards.
+    frequency : float
+        Frequency normalized to Nyquist.
+    odd_order : bool
+        Whether the filter order is odd, giving half-sample tap offsets
+        relative to the symmetry center.
+    even_symmetry : bool
+        Select the cosine basis for symmetric taps when True, or the sine
+        basis for antisymmetric taps when False.
+    period : int
+        Spacing of designed tap positions in samples.
+    """
     indices = np.asarray(indices)
     positions = indices + 0.5 if odd_order else indices
     angles = positions * frequency * period * np.pi
@@ -76,6 +93,17 @@ def _plot_mag(
 ) -> npt.NDArray[float]:
     """
     Adapt magnitude values for plotting based on the *zero_phase* and *plot_db* arguments.
+
+    Parameters
+    ----------
+    a : ndarray
+        Response values to transform for plotting.
+    zero_phase : bool
+        Retain signed zero-phase values when True and decibel plotting is
+        disabled. Otherwise use the absolute response.
+    plot_db : bool
+        Convert the absolute response to decibels when True, regardless of
+        the zero-phase setting.
     """
     if plot_db:
         with np.errstate(divide="ignore"):
@@ -99,7 +127,16 @@ class CoefficientValueStatistics(TypedDict):
 
 @lru_cache(maxsize=4096)
 def _spt_count_up_to(upper: int, terms: int) -> int:
-    """Count nonnegative integers <= upper with at most terms CSD digits."""
+    """
+    Count nonnegative integers under an inclusive bound with a CSD digit budget.
+
+    Parameters
+    ----------
+    upper : int
+        Inclusive integer upper bound. Negative bounds give an empty set.
+    terms : int
+        Maximum number of nonzero CSD digits. Negative budgets give an empty set.
+    """
     if upper < 0 or terms < 0:
         return 0
     if upper == 0 or terms == 0:

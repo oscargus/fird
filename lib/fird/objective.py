@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
 from itertools import pairwise
 from types import NotImplementedType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -14,6 +14,11 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
+from fird._magnitude import (
+    _MagnitudeSpecification,
+    _piecewise_magnitude_samples,
+    _power_rows,
+)
 from fird._response import (
     _chirp_integral,
     _FIRResponseSpecification,
@@ -305,6 +310,179 @@ class MinimaxObjective(Objective):
 
 
 # The AST-based hook cannot resolve the inherited constructor's parameters.
+class MagnitudeMinimaxObjective(
+    _MagnitudeSpecification, Objective
+):  # numpydoc ignore=PR02
+    r"""
+    Minimize sampled weighted magnitude error without specifying phase.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Finite frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Finite nonnegative target magnitudes broadcasting to the grid. A callable
+        receives the frequency array.
+    weights : array-like, default: 1
+        Finite strictly positive amplitude-error weights broadcasting to the grid.
+
+    Notes
+    -----
+    Minimizes :math:`\max_i W_i\left||H(f_i)/g|-A_i\right|` by bisection
+    on autocorrelation feasibility problems, convex only without linked tap
+    constraints. Requires FIRDesigner with
+    ``phase="unrestricted"`` or ``phase="minimum"``. Both standalone reporting
+    and constraint conversion use amplitude-error units. Composition is not
+    supported. See :ref:`ref-wu1998`, equations (1.5)-(1.6).
+    """
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        """
+        Reject use outside the dedicated magnitude bisection backend.
+
+        Parameters
+        ----------
+        problem : pyomo.environ.ConcreteModel
+            Optimization model.
+        coefficients : pyomo.environ.Var
+            Optimization variables.
+        **kwargs : object
+            Additional designer context.
+        """
+        raise ValueError(
+            "MagnitudeMinimaxObjective requires standalone magnitude bisection"
+        )
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Convert weighted peak magnitude error to lower and upper masks.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative bound in weighted amplitude-error units.
+        """
+        from fird.constraint import MagnitudeBoundsConstraint  # noqa: PLC0415
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        return MagnitudeBoundsConstraint(
+            self.frequencies.copy(),
+            lower=np.maximum(0, self.desired_values - bound / self.weights),
+            upper=self.desired_values + bound / self.weights,
+        )
+
+
+class PowerLeastSquaresObjective(
+    _MagnitudeSpecification, Objective
+):  # numpydoc ignore=PR02
+    r"""
+    Minimize sampled weighted squared power-response error.
+
+    Parameters
+    ----------
+    frequencies : 1D array
+        Finite frequencies normalized to Nyquist, in [-1, 1].
+    desired_values : array-like or callable
+        Finite nonnegative target powers broadcasting to the grid. A callable
+        receives the frequency array. Supply power, not amplitude.
+    weights : array-like, default: 1
+        Finite strictly positive energy weights broadcasting to the grid.
+
+    Notes
+    -----
+    Minimizes :math:`\sum_i W_i(|H(f_i)/g|^2-P_i)^2`; weights enter once.
+    This is distinct from magnitude least squares. Requires a magnitude phase
+    mode and a standalone objective. See :ref:`ref-wu1998`, equation (1.6).
+    """
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        """
+        Build the quadratic power-error expression in autocorrelation variables.
+
+        Parameters
+        ----------
+        problem : pyomo.environ.ConcreteModel
+            Magnitude model with normalized autocorrelation variables.
+        coefficients : pyomo.environ.Var
+            Autocorrelation variables.
+        **kwargs : object
+            Additional designer context.
+        """
+        return pyo.quicksum(
+            float(weight) * (power - float(target)) ** 2
+            for power, target, weight in zip(
+                _power_rows(problem, self.frequencies),
+                self.desired_values,
+                self.weights,
+                strict=True,
+            )
+        )
+
+
+class PiecewiseLinearMagnitudeMinimaxObjective(MagnitudeMinimaxObjective):
+    """
+    Specify magnitude minimax targets by linearly interpolated band endpoints.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
+    desired_values : array-like
+        Nonnegative magnitudes at each endpoint, or a scalar for all endpoints.
+    weights : array-like, optional
+        Strictly positive constant weight per band; defaults to one.
+    points : int or sequence of int, optional
+        Samples per band including endpoints; defaults to 100. At least two
+        per band. Both copies of shared endpoints are retained.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: npt.ArrayLike,
+        weights: npt.ArrayLike | None = None,
+        points: Sequence[int] | int | None = None,
+    ) -> None:
+        super().__init__(
+            *_piecewise_magnitude_samples(bounds, desired_values, weights, points)
+        )
+
+
+class PiecewiseLinearPowerLeastSquaresObjective(PowerLeastSquaresObjective):
+    """
+    Specify power least-squares targets by linear interpolation within bands.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
+    desired_values : array-like
+        Nonnegative powers at each endpoint, or a scalar for all endpoints.
+        Interpolation is in power, not amplitude.
+    weights : array-like, optional
+        Strictly positive energy weight per band; defaults to one.
+    points : int or sequence of int, optional
+        Samples per band including endpoints; defaults to 100. At least two
+        per band. Both copies of shared endpoints are retained.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: npt.ArrayLike,
+        weights: npt.ArrayLike | None = None,
+        points: Sequence[int] | int | None = None,
+    ) -> None:
+        super().__init__(
+            *_piecewise_magnitude_samples(bounds, desired_values, weights, points)
+        )
+
+
 class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
     _FIRResponseSpecification, Objective
 ):
@@ -385,7 +563,7 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
         desired_values: npt.ArrayLike | Callable,
         weights: npt.ArrayLike = 1,
         *,
-        method: str = "quadratic",
+        method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
     ) -> None:
         super().__init__(frequencies, desired_values, weights)
@@ -2056,7 +2234,7 @@ class SPTTermObjective(Objective):
     _supports_adaptive_gain = True
     _supports_complex_response = True
 
-    def __init__(self, *, component: str = "both") -> None:
+    def __init__(self, *, component: Literal["both", "real", "imag"] = "both") -> None:
         self.component = _spt_component(component)
 
     def expression(

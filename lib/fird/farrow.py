@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
 from numbers import Integral
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -19,6 +19,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
+from fird._convexity import _is_convex
 from fird._response import (
     _complex_errors,
     _diagonal_quadratic,
@@ -147,7 +148,7 @@ class _ResponseSpecification:
         return _complex_errors(basis, components, np.asarray(desired), self.weights)
 
 
-def _method(method: str, projection_count: int) -> None:
+def _method(method: Literal["quadratic", "linear"], projection_count: int) -> None:
     _response_method(method, projection_count)
 
 
@@ -155,7 +156,7 @@ def _error_bounds(
     designer: "FarrowDesigner",
     errors: list[tuple],
     bounds: Sequence,
-    method: str,
+    method: Literal["quadratic", "linear"],
     projection_count: int,
     *,
     squared_bound: bool = False,
@@ -210,7 +211,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         desired_values: npt.ArrayLike | Callable | None = None,
         weights: npt.ArrayLike = 1,
         *,
-        method: str = "quadratic",
+        method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
     ) -> None:
         super().__init__(frequencies, delays, desired_values, weights)
@@ -307,7 +308,7 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
         desired_values: npt.ArrayLike | Callable | None = None,
         weights: npt.ArrayLike = 1,
         *,
-        method: str = "quadratic",
+        method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
     ) -> None:
         super().__init__(frequencies, delays, desired_values, weights)
@@ -336,7 +337,10 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
         )
 
 
-class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
+# The AST validation hook cannot resolve inherited constructor parameters.
+class FarrowLeastSquaresObjective(
+    _ResponseSpecification, FarrowObjective
+):  # numpydoc ignore=PR02
     r"""
     Minimize sampled weighted squared error.
 
@@ -725,7 +729,9 @@ class FarrowDCConstraint(FarrowConstraint):
 
 
 def _complexity_terms(
-    designer: "FarrowDesigner", norm: str, subfilters: Sequence[int] | None
+    designer: "FarrowDesigner",
+    norm: Literal["l1", "nonzero"],
+    subfilters: Sequence[int] | None,
 ) -> list:
     selected = _branches(designer, subfilters)
     model = designer.problem
@@ -790,7 +796,10 @@ class FarrowCoefficientObjective(FarrowObjective):
     """
 
     def __init__(
-        self, norm: str = "l1", *, subfilters: Sequence[int] | None = None
+        self,
+        norm: Literal["l1", "nonzero"] = "l1",
+        *,
+        subfilters: Sequence[int] | None = None,
     ) -> None:
         if norm not in ("l1", "nonzero"):
             raise ValueError("norm must be 'l1' or 'nonzero'")
@@ -877,7 +886,10 @@ class FarrowFilterOrderObjective(FarrowObjective):
     """
 
     def __init__(
-        self, aggregation: str = "total", *, subfilters: Sequence[int] | None = None
+        self,
+        aggregation: Literal["total", "maximum"] = "total",
+        *,
+        subfilters: Sequence[int] | None = None,
     ) -> None:
         if aggregation not in ("total", "maximum"):
             raise ValueError("aggregation must be 'total' or 'maximum'")
@@ -937,7 +949,7 @@ class FarrowFilterOrderConstraint(FarrowConstraint):
     def __init__(
         self,
         bound: int,
-        aggregation: str = "total",
+        aggregation: Literal["total", "maximum"] = "total",
         *,
         subfilters: Sequence[int] | None = None,
     ) -> None:
@@ -977,7 +989,11 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
     """
 
     def __init__(
-        self, bound: float, norm: str = "l1", *, subfilters: Sequence[int] | None = None
+        self,
+        bound: float,
+        norm: Literal["l1", "nonzero"] = "l1",
+        *,
+        subfilters: Sequence[int] | None = None,
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
@@ -1068,8 +1084,10 @@ class FarrowDesigner:
         bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
-        coefficient_domain: str = "real",
-        symmetry: str | Sequence[str | None] | None = None,
+        coefficient_domain: Literal["real", "complex"] = "real",
+        symmetry: Literal["alternating", "conjugate"]
+        | Sequence[Literal["even", "odd", "conjugate"] | None]
+        | None = None,
         base_delay: float | None = None,
         gain: float = 1,
     ) -> None:
@@ -1259,6 +1277,21 @@ class FarrowDesigner:
             axis=-1,
         )
 
+    def is_convex(self) -> bool:
+        """
+        Return whether the current continuous model is recognized as convex.
+
+        Returns
+        -------
+        bool
+            True for recognized convex linear/quadratic objectives and
+            constraints, including active user additions. Unfixed discrete
+            variables and unrecognized nonlinear expressions return False.
+            Fixed variables are substituted; quadratic curvature uses numerical
+            eigenvalue tolerances. This does not test feasibility.
+        """
+        return _is_convex(self.problem)
+
     def solve(
         self,
         solver: str | OptSolver | None = None,
@@ -1407,7 +1440,9 @@ class FarrowDesigner:
 
 
 def _farrow_spt_entries(
-    designer: FarrowDesigner, subfilters: Sequence[int] | None, component: str = "both"
+    designer: FarrowDesigner,
+    subfilters: Sequence[int] | None,
+    component: Literal["both", "real", "imag"] = "both",
 ) -> list[SPTEntry]:
     complex_taps = designer.coefficient_domain == "complex"
     if component == "imag" and not complex_taps:
@@ -1607,7 +1642,10 @@ class FarrowSPTTermObjective(FarrowObjective):
     _supports_complex_coefficients = True
 
     def __init__(
-        self, *, subfilters: Sequence[int] | None = None, component: str = "both"
+        self,
+        *,
+        subfilters: Sequence[int] | None = None,
+        component: Literal["both", "real", "imag"] = "both",
     ) -> None:
         self.subfilters = None if subfilters is None else tuple(subfilters)
         self.component = _spt_component(component)
@@ -1658,7 +1696,7 @@ class FarrowSPTTermConstraint(FarrowConstraint):
         *,
         per_coefficient_terms: int | Sequence[int | Sequence[int]] | None = None,
         subfilters: Sequence[int] | None = None,
-        component: str = "both",
+        component: Literal["both", "real", "imag"] = "both",
     ) -> None:
         self.component = _spt_component(component)
         if max_terms is None and per_coefficient_terms is None:

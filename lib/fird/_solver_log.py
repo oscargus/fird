@@ -17,7 +17,17 @@ LogDestination: TypeAlias = bool | TextIO | logging.Logger
 
 
 class _Progress:
-    """Local messages sharing the solver output destination."""
+    """
+    Local messages sharing the solver output destination.
+
+    Parameters
+    ----------
+    destination : bool, text stream, or logging.Logger
+        False suppresses messages, True writes to stdout, and a stream or
+        logger receives the progress messages directly.
+    verbose : bool
+        Whether to include debug messages alongside informational progress.
+    """
 
     def __init__(self, destination: LogDestination, verbose: bool) -> None:
         if not isinstance(verbose, bool):
@@ -47,7 +57,16 @@ class _Progress:
 
 
 def _record_bound_change(variable: VarData, before: tuple) -> None:
-    """Remember construction reductions until solve has an output destination."""
+    """
+    Remember construction reductions until solve has an output destination.
+
+    Parameters
+    ----------
+    variable : pyomo.core.base.var.VarData
+        Variable whose current bounds and fixed status are inspected.
+    before : tuple
+        Lower bound, upper bound, and fixed status before the reduction.
+    """
     after = (*variable.bounds, variable.fixed)
     if after == before:
         return
@@ -177,7 +196,19 @@ def _solver_name(solver: object) -> str:
 def _solver_logging(
     solver: object, log: LogDestination, verbose: bool = False
 ) -> Iterator[_Progress]:
-    """Route progress while restoring caller-owned solver options and streams."""
+    """
+    Route progress while restoring caller-owned solver options and streams.
+
+    Parameters
+    ----------
+    solver : object
+        Solver whose native logging options are temporarily configured.
+    log : bool, text stream, or logging.Logger
+        False suppresses progress, True writes to stdout, and a stream or
+        logger receives redirected solver output and local messages.
+    verbose : bool, default: False
+        Whether to include local debug messages.
+    """
     logger_stream = None
     if log is True or log is False:
         stream = None
