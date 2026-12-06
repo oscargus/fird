@@ -402,7 +402,14 @@ class FarrowLeastSquaresObjective(_ResponseSpecification, FarrowObjective):
         )
 
     def to_constraint(self, bound: float) -> "FarrowLeastSquaresConstraint":
-        """Bound the same sampled weighted squared-error sum by a finite nonnegative value."""
+        """
+        Bound the same sampled weighted squared-error sum.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative upper bound on the weighted squared-error sum.
+        """
         return FarrowLeastSquaresConstraint(
             self.frequencies, self.delays, bound, self.desired_values, self.weights
         )
@@ -516,7 +523,14 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         )
 
     def to_constraint(self, bound: float) -> "FarrowStopbandEnergyConstraint":
-        """Bound the same frequency-delay energy integral by a finite nonnegative value."""
+        """
+        Bound the same frequency-delay energy integral.
+
+        Parameters
+        ----------
+        bound : float
+            Finite nonnegative upper bound on the weighted energy integral.
+        """
         return FarrowStopbandEnergyConstraint(
             self.bounds.ravel(), bound, tuple(self.delay_bounds), self.weights
         )

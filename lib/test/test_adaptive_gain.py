@@ -10,7 +10,7 @@ from fird.constraint import (
     L1CoefficientsConstraint,
     LinearConstraint,
     NyquistConstraint,
-    QuadraticConstraint,
+    PiecewiseQuadraticConstraint,
     SPTTermConstraint,
 )
 from fird.designer import FIRDesigner
@@ -22,7 +22,7 @@ from fird.objective import (
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
     Objective,
-    QuadraticObjective,
+    PiecewiseQuadraticObjective,
     SharingObjective,
     SPTTermObjective,
 )
@@ -193,7 +193,7 @@ def test_bounds_and_csd_statistics_cover_adaptive_range(unity_gain: bool) -> Non
 def test_quadratic_limit_matches_normalized_quadrature(
     gain_scale: float, even_symmetry: bool
 ) -> None:
-    constraint = QuadraticConstraint([0.1, 0.8], [0.2, 0.9], 0.7, [1, 3])
+    constraint = PiecewiseQuadraticConstraint([0.1, 0.8], [0.2, 0.9], 0.7, [1, 3])
     designer = FIRDesigner(
         3,
         L1CoefficientsObjective(),
@@ -228,7 +228,7 @@ def test_quadratic_constraint_solves_with_relative_error() -> None:
     designer = FIRDesigner(
         0,
         L1CoefficientsObjective(),
-        QuadraticConstraint([0, 1], [1], 0.01),
+        PiecewiseQuadraticConstraint([0, 1], [1], 0.01),
         fractional_bits=2,
         gain=3,
         unity_gain=False,
@@ -252,9 +252,11 @@ def test_adaptation_requires_fixed_point(fractional_bits: object) -> None:
     "objective",
     [
         LinearObjective([0], [1], [1]),
-        QuadraticObjective([0, 1], [1]),
+        PiecewiseQuadraticObjective([0, 1], [1]),
         SPTTermObjective() + LinearObjective([0], [1], [1]),
-        MinimaxObjective([SPTTermObjective(), QuadraticObjective([0, 1], [1])]),
+        MinimaxObjective(
+            [SPTTermObjective(), PiecewiseQuadraticObjective([0, 1], [1])]
+        ),
     ],
 )
 def test_adaptation_rejects_error_objectives(objective: Objective) -> None:

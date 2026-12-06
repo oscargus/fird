@@ -13,9 +13,9 @@ parentheses allow nested expressions, and ``sum([a, b, c])`` is supported:
 
 .. code-block:: python
 
-   from fird.objective import QuadraticObjective, L1CoefficientsObjective
+   from fird.objective import PiecewiseQuadraticObjective, L1CoefficientsObjective
 
-   error = QuadraticObjective([0, 0.3, 0.5, 1], [1, 0])
+   error = PiecewiseQuadraticObjective([0, 0.3, 0.5, 1], [1, 0])
    objective = 2 * error + 0.01 * L1CoefficientsObjective()
 
 Pass the resulting objective to :class:`~fird.designer.FIRDesigner` as usual.
@@ -69,7 +69,7 @@ minimizing ``pyo.Objective``. Custom objectives implement ``expression`` using
 the documented parameters to participate in weighted sums, minimax objectives,
 and standalone designs.
 
-:class:`QuadraticObjective(bounds, desired_values, weights=None) <fird.objective.QuadraticObjective>` minimizes the exact
+:class:`PiecewiseQuadraticObjective(bounds, desired_values, weights=None) <fird.objective.PiecewiseQuadraticObjective>` minimizes the exact
 integral of :math:`W\left(f\right)E\left(f\right)^2` over the supplied bands. It takes no sampling-point
 argument. Desired values and weights accept either one constant value per band
 or two endpoint values per band for linear interpolation. Frequencies are
@@ -81,10 +81,10 @@ formulation and its constrained variants.
 
 Use ``objective.to_constraint(bound)`` to limit this same squared-error
 integral while minimizing another cost. The resulting
-:class:`~fird.constraint.QuadraticConstraint` preserves bands, targets, and
+:class:`~fird.constraint.PiecewiseQuadraticConstraint` preserves bands, targets, and
 weights and supports ``to_objective()`` for the reverse conversion.
 
-For example, :class:`QuadraticObjective([0.5, 1], [0]) <fird.objective.QuadraticObjective>` minimizes the stopband error
+For example, :class:`PiecewiseQuadraticObjective([0.5, 1], [0]) <fird.objective.PiecewiseQuadraticObjective>` minimizes the stopband error
 integral from 0.5 to 1. Combine it with a :class:`~fird.constraint.LinearConstraint` on the passband;
 see :ref:`sphx_glr_examples_minimizestopbandenergy.py`.
 
@@ -93,6 +93,50 @@ sparsity indicators select SCIP through ``scip_direct``. Both HiGHS and SCIP
 are installed with fird. Explicit solver choices override automatic selection.
 General cascaded responses are currently unsupported; a cascade with constant
 magnitude is supported.
+
+For callable targets, use :class:`~fird.objective.FunctionQuadraticObjective`.
+Supply a single function shared by all bands or one function per band. Each
+function returns a desired amplitude or ``(desired, weight)``. Set
+``sample_number`` to one integer applied to all bands or one integer per band
+(default 100). Each count must be at least two and includes both band endpoints.
+The spacing in each band is ``(upper - lower) / (sample_number - 1)``. Targets and
+weights are linearly interpolated between samples and the resulting squared
+error is integrated analytically. Gaps contribute no error, and touching
+bands retain independent endpoint specifications.
+
+.. code-block:: python
+
+   from fird.objective import FunctionQuadraticObjective
+
+   error = FunctionQuadraticObjective(
+       [0, 0.3, 0.5, 1],
+       [lambda f: (1 - f**2, 1), lambda f: (0, 4)],
+       sample_number=[301, 501],
+   )
+   error_limit = error.to_constraint(0.001)
+
+:class:`~fird.objective.RaisedCosineQuadraticObjective` and
+:class:`~fird.objective.RootRaisedCosineQuadraticObjective` provide unit-weight
+pulse-shaping targets on [0, 1]. Both accept ``rolloff`` in [0, 1], a positive
+integer ``sps`` (default 2).
+Both integrate the exact amplitude target analytically and take no sampling
+parameters. For example, ``RootRaisedCosineQuadraticObjective(0.25, sps=4)``.
+Zero rolloff gives an exact rectangular target. The integration stops at
+Nyquist even if the transition extends above it.
+
+On the transition interval, let :math:`l=(1-\alpha)/s` and
+:math:`x=\pi s(f-l)/(2\alpha)`, where :math:`\alpha` is ``rolloff`` and
+:math:`s` is ``sps``. The raised-cosine target is
+:math:`(1+\cos x)/2`; its nonnegative square root is
+:math:`\cos(x/2)` because :math:`0\leq x\leq\pi`. Products with the FIR
+sine/cosine basis and the squared target have closed-form trigonometric
+integrals. These produce a quadratic polynomial in the coefficient variables,
+including the exact constant error term. Converting to a constraint preserves
+the analytic target.
+
+The integrated-error APIs are named ``PiecewiseQuadraticObjective`` and
+``PiecewiseQuadraticConstraint``. The former ``QuadraticObjective`` and
+``QuadraticConstraint`` names have been removed.
 
 :class:`~fird.objective.FilterOrderObjective` minimizes FIR order using binary
 nonzero-coefficient indicators. The ``filter_order`` supplied to
@@ -239,6 +283,6 @@ API
 
 .. automodule:: fird.objective
    :members:
-   :exclude-members: ABC, abstractmethod, magnitude_response
+   :exclude-members: ABC, abstractmethod, magnitude_response, pairwise, deepcopy
    :undoc-members:
    :show-inheritance:

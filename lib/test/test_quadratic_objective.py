@@ -10,13 +10,13 @@ from fird.constraint import (
     MaxNonzeroCoefficientsConstraint,
 )
 from fird.designer import FIRDesigner
-from fird.objective import QuadraticObjective
+from fird.objective import PiecewiseQuadraticObjective
 
 
 def test_quadratic_constant_optimum() -> None:
     # Integral of W*(h-D)^2 on bands of widths 0.2 and 0.3. Weights enter once:
     # h = (0.2*1*1 + 0.3*4*0)/(0.2*1 + 0.3*4) = 1/7.
-    objective = QuadraticObjective([0, 0.2, 0.7, 1], [1, 0], [1, 4])
+    objective = PiecewiseQuadraticObjective([0, 0.2, 0.7, 1], [1, 0], [1, 4])
     designer = FIRDesigner(0, objective)
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [1 / 7], atol=1e-7)
@@ -27,7 +27,7 @@ def test_quadratic_constant_optimum() -> None:
 
 def test_quadratic_linear_target_and_weight() -> None:
     # Integral_0^1 (1+2*f)*(h-f)^2 df: h=7/12, minimum=11/72.
-    designer = FIRDesigner(0, QuadraticObjective([0, 1], [0, 1], [1, 3]))
+    designer = FIRDesigner(0, PiecewiseQuadraticObjective([0, 1], [0, 1], [1, 3]))
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [7 / 12], atol=1e-7)
     assert designer.objective_value == pytest.approx(11 / 72, abs=1e-12)
@@ -50,7 +50,7 @@ def test_quadratic_matches_independent_quadrature(
     bounds = [0.03, 0.31, 0.6, 0.93]
     desired = [0.4, 0.9, -0.3, 0.2] if linear_values else [0.4, -0.3]
     weights = [0.5, 1.2, 0, 2] if linear_weights else [0.5, 2]
-    objective = QuadraticObjective(bounds, desired, weights)
+    objective = PiecewiseQuadraticObjective(bounds, desired, weights)
     gain = 3
     designer = FIRDesigner(
         filter_order,
@@ -93,7 +93,7 @@ def test_quadratic_matches_independent_quadrature(
 
 @pytest.mark.parametrize("width", [1e-10, 1e-5, 0.2])
 def test_quadratic_narrow_band(width: float) -> None:
-    objective = QuadraticObjective([0.3, 0.3 + width], [0.5, 0.8], [1, 2])
+    objective = PiecewiseQuadraticObjective([0.3, 0.3 + width], [0.5, 0.8], [1, 2])
     designer = FIRDesigner(2, objective)
     designer._coefficients[0].set_value(0.25)
     designer._coefficients[1].set_value(-0.125)
@@ -110,7 +110,7 @@ def test_quadratic_narrow_band(width: float) -> None:
 
 def test_quadratic_constant_cascade_gain() -> None:
     designer = FIRDesigner(
-        0, QuadraticObjective([0, 1], [1]), gain=3, cascade_filter=[0, -2, 0]
+        0, PiecewiseQuadraticObjective([0, 1], [1]), gain=3, cascade_filter=[0, -2, 0]
     )
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [1.5], atol=1e-6)
@@ -120,7 +120,7 @@ def test_quadratic_constant_cascade_gain() -> None:
 def test_quadratic_with_linear_constraints() -> None:
     frequencies = np.linspace(0, 0.3, 301)
     constraint = LinearConstraint(frequencies, np.ones(301), np.full(301, 0.01))
-    designer = FIRDesigner(24, QuadraticObjective([0.5, 1], [0]), constraint)
+    designer = FIRDesigner(24, PiecewiseQuadraticObjective([0.5, 1], [0]), constraint)
     assert pyo.check_optimal_termination(designer.solve())
     taps = designer.get_impulse_response()
     dense = np.linspace(0, 0.3, 3001)
@@ -132,7 +132,7 @@ def test_quadratic_with_linear_constraints() -> None:
 def test_quadratic_preserves_integer_and_binary_domains() -> None:
     designer = FIRDesigner(
         4,
-        QuadraticObjective([0.5, 1], [0]),
+        PiecewiseQuadraticObjective([0.5, 1], [0]),
         [MaxNonzeroCoefficientsConstraint(2)],
         fractional_bits=3,
         bounds=Bound(lower=-1, upper=1),
@@ -165,17 +165,19 @@ def test_quadratic_invalid_specifications(
     bounds: list, desired: list, weights: list | None
 ) -> None:
     with pytest.raises(ValueError, match=r"bounds|bands|desired_values|weights"):
-        QuadraticObjective(bounds, desired, weights)
+        PiecewiseQuadraticObjective(bounds, desired, weights)
 
 
 def test_quadratic_rejects_nonconstant_cascade() -> None:
     with pytest.raises(NotImplementedError, match="constant cascade magnitude"):
-        FIRDesigner(4, QuadraticObjective([0, 1], [1]), cascade_filter=[0.5, 0.5])
+        FIRDesigner(
+            4, PiecewiseQuadraticObjective([0, 1], [1]), cascade_filter=[0.5, 0.5]
+        )
 
 
 def test_quadratic_plot() -> None:
     axes = Mock()
-    QuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).plot(
+    PiecewiseQuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).plot(
         axes, frequency_scale=100, plot_range=True, label="desired"
     )
     np.testing.assert_allclose(axes.plot.call_args_list[0].args[0], [0, 30])

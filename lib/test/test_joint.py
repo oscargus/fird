@@ -29,7 +29,7 @@ from fird.objective import (
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
     Objective,
-    QuadraticObjective,
+    PiecewiseQuadraticObjective,
     SharingObjective,
     SPTTermObjective,
 )
@@ -70,8 +70,8 @@ def test_joint_quadratic_cost_matches_integrated_error(bits: int | None) -> None
     a, b = FIRView(bank), FIRView(bank.scaled(2), gain=2)
     designer = JointFIRDesigner(
         {"a": a, "b": b},
-        a.objective(QuadraticObjective([0, 1], [1]))
-        + b.objective(QuadraticObjective([0, 1], [2])),
+        a.objective(PiecewiseQuadraticObjective([0, 1], [1]))
+        + b.objective(PiecewiseQuadraticObjective([0, 1], [2])),
     )
     _solve(designer)
     assert designer.get_coefficients(bank)[0] == pytest.approx(1.5, abs=1e-5)
@@ -95,11 +95,11 @@ def test_quadratic_minimax_and_budget_select_scip(
         {"a": a, "b": b},
         MinimaxObjective(
             [
-                a.objective(QuadraticObjective([0, 1], [1])),
-                b.objective(QuadraticObjective([0, 1], [2])),
+                a.objective(PiecewiseQuadraticObjective([0, 1], [1])),
+                b.objective(PiecewiseQuadraticObjective([0, 1], [2])),
             ]
         ),
-        a.constraint(QuadraticObjective([0, 1], [1]).to_constraint(0.5)),
+        a.constraint(PiecewiseQuadraticObjective([0, 1], [1]).to_constraint(0.5)),
     )
     _solve(designer)
     assert calls == ["scip_direct"]
@@ -363,7 +363,7 @@ def test_invalid_views_bindings_and_maps() -> None:
     with pytest.raises(ValueError, match="gain"):
         FIRView(bank, gain=0)
     with pytest.raises(TypeError, match="bank objectives"):
-        bank.objective(QuadraticObjective([0, 1], [0]))
+        bank.objective(PiecewiseQuadraticObjective([0, 1], [0]))
     with pytest.raises(TypeError, match="bank objectives"):
         bank.objective(ComplexityObjective())
     with pytest.raises(TypeError, match="bank constraints"):
@@ -450,7 +450,7 @@ def test_antisymmetric_quadratic_cost_matches_direct_response_integral() -> None
     )
     view = FIRView(bank)
     designer = JointFIRDesigner(
-        {"h": view}, view.objective(QuadraticObjective([0, 1], [0]))
+        {"h": view}, view.objective(PiecewiseQuadraticObjective([0, 1], [0]))
     )
     _solve(designer)
     # Parseval: the full-band energy equals the sum of squared real taps.

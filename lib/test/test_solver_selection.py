@@ -8,7 +8,7 @@ from pyomo.opt import check_available_solvers
 from fird.bound import Bound
 from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FIRDesigner
-from fird.objective import LinearObjective, QuadraticObjective
+from fird.objective import LinearObjective, PiecewiseQuadraticObjective
 
 
 @pytest.mark.parametrize("explicit_none", [False, True])
@@ -32,7 +32,9 @@ def test_automatic_solver_selection(
     expected: str,
 ) -> None:
     objective = (
-        QuadraticObjective([0, 1], [1]) if quadratic else LinearObjective([0], [1], [1])
+        PiecewiseQuadraticObjective([0, 1], [1])
+        if quadratic
+        else LinearObjective([0], [1], [1])
     )
     designer = FIRDesigner(
         2,
@@ -54,7 +56,9 @@ def test_automatic_solver_selection(
 def test_explicit_miqp_solver_is_preserved(
     monkeypatch: pytest.MonkeyPatch, solver_name: str
 ) -> None:
-    designer = FIRDesigner(0, QuadraticObjective([0, 1], [0.3]), fractional_bits=2)
+    designer = FIRDesigner(
+        0, PiecewiseQuadraticObjective([0, 1], [0.3]), fractional_bits=2
+    )
     solver = Mock()
     factory = Mock(return_value=solver)
     monkeypatch.setattr(pyo, "SolverFactory", factory)
@@ -63,7 +67,9 @@ def test_explicit_miqp_solver_is_preserved(
 
 
 def test_configured_miqp_solver_is_preserved(monkeypatch: pytest.MonkeyPatch) -> None:
-    designer = FIRDesigner(0, QuadraticObjective([0, 1], [0.3]), fractional_bits=2)
+    designer = FIRDesigner(
+        0, PiecewiseQuadraticObjective([0, 1], [0.3]), fractional_bits=2
+    )
     solver = Mock()
     factory = Mock()
     monkeypatch.setattr(pyo, "SolverFactory", factory)
@@ -74,7 +80,9 @@ def test_configured_miqp_solver_is_preserved(monkeypatch: pytest.MonkeyPatch) ->
 def test_fixed_integer_variables_do_not_require_miqp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    designer = FIRDesigner(0, QuadraticObjective([0, 1], [0.3]), fractional_bits=2)
+    designer = FIRDesigner(
+        0, PiecewiseQuadraticObjective([0, 1], [0.3]), fractional_bits=2
+    )
     designer._coefficients[0].fix(1)
     factory = Mock()
     monkeypatch.setattr(pyo, "SolverFactory", factory)
@@ -95,7 +103,7 @@ def test_miqp_solver_integration(kind: str) -> None:
     if kind == "integer":
         designer = FIRDesigner(
             0,
-            QuadraticObjective([0, 1], [0.3]),
+            PiecewiseQuadraticObjective([0, 1], [0.3]),
             fractional_bits=2,
             bounds=Bound(lower=-1, upper=1),
         )
@@ -106,7 +114,7 @@ def test_miqp_solver_integration(kind: str) -> None:
     else:
         designer = FIRDesigner(
             2,
-            QuadraticObjective([0, 1], [1]),
+            PiecewiseQuadraticObjective([0, 1], [1]),
             [MaxNonzeroCoefficientsConstraint(1)],
             bounds=Bound(lower=-2, upper=2),
         )

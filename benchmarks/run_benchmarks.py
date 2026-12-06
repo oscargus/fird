@@ -22,7 +22,7 @@ from fird.farrow import (
     FarrowDCConstraint,
     FarrowMinimaxObjective,
 )
-from fird.objective import PiecewiseLinearObjective, QuadraticObjective
+from fird.objective import PiecewiseLinearObjective, PiecewiseQuadraticObjective
 
 # Supported problem classes for the interfaces exercised here. In particular,
 # HiGHS QP support does not extend to MIQP or quadratic constraints.
@@ -61,7 +61,7 @@ def _quadratic_fir(*, fixed: bool = False) -> FIRDesigner:
     # Finite bounds also make integer branching well behaved.
     return FIRDesigner(
         15,
-        QuadraticObjective([0, 0.2, 0.3, 1], [1, 0]),
+        PiecewiseQuadraticObjective([0, 0.2, 0.3, 1], [1, 0]),
         bounds=Bound(lower=-1, upper=1),
         fractional_bits=8 if fixed else None,
     )

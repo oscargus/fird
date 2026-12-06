@@ -15,7 +15,7 @@ from fird.objective import (
     CompoundObjective,
     LinearObjective,
     MinimaxObjective,
-    QuadraticObjective,
+    PiecewiseQuadraticObjective,
 )
 
 
@@ -103,7 +103,7 @@ def test_invalid_initial_coefficients_rejected(bits: int | None, start: list) ->
     bank = FIRCoefficients(0, fractional_bits=bits, bounds=Bound(lower=0, upper=3))
     view = FIRView(bank)
     designer = JointFIRDesigner(
-        {"a": view}, view.objective(QuadraticObjective([0, 1], [1]))
+        {"a": view}, view.objective(PiecewiseQuadraticObjective([0, 1], [1]))
     )
     with pytest.raises(ValueError, match="initial coefficient"):
         designer.solve(initial_coefficients={bank: start})
@@ -170,7 +170,7 @@ def test_cascade_least_squares_matches_equivalent_impulse_energy() -> None:
     b = FIRCoefficients(1, even_symmetry=False, bounds=Bound(lower=0.25, upper=0.25))
     total = FIRView(a) * FIRView(b)
     designer = JointFIRDesigner(
-        {"total": total}, total.objective(QuadraticObjective([0, 1], [0]))
+        {"total": total}, total.objective(PiecewiseQuadraticObjective([0, 1], [0]))
     )
     result = designer.solve(initial_coefficients={})
     assert pyo.check_optimal_termination(result)
@@ -218,8 +218,8 @@ def test_quadratic_minimax_start_initializes_error_envelope() -> None:
         {"a": leaf},
         MinimaxObjective(
             [
-                leaf.objective(QuadraticObjective([0, 1], [1])),
-                leaf.objective(QuadraticObjective([0, 1], [2])),
+                leaf.objective(PiecewiseQuadraticObjective([0, 1], [1])),
+                leaf.objective(PiecewiseQuadraticObjective([0, 1], [2])),
             ]
         ),
     )

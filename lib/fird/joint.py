@@ -26,7 +26,7 @@ from fird.constraint import (
     L1CoefficientsConstraint,
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
-    QuadraticConstraint,
+    PiecewiseQuadraticConstraint,
     SharingConstraint,
     SPTTermConstraint,
 )
@@ -39,7 +39,7 @@ from fird.objective import (
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
     Objective,
-    QuadraticObjective,
+    PiecewiseQuadraticObjective,
     SharingObjective,
     SPTTermObjective,
 )
@@ -606,7 +606,12 @@ def _check_expression_spec(spec: Objective | Constraint) -> None:
             _check_expression_spec(child)
     elif not isinstance(
         spec,
-        (LinearObjective, QuadraticObjective, LinearConstraint, QuadraticConstraint),
+        (
+            LinearObjective,
+            PiecewiseQuadraticObjective,
+            LinearConstraint,
+            PiecewiseQuadraticConstraint,
+        ),
     ):
         raise TypeError(
             "interconnections accept response specifications; "

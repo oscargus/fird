@@ -35,7 +35,7 @@ Supported features
   functions, or piecewise linear specifications.
 - Least-squares FIR design with analytically integrated :math:`W\left(f\right)E\left(f\right)^2`
   objectives, including linearly interpolated targets and weights; see
-  :class:`~fird.objective.QuadraticObjective`.
+  :class:`~fird.objective.PiecewiseQuadraticObjective`.
 - Quadratic FIR error-integral bounds and Farrow sampled squared-error or
   analytic stopband-energy bounds, with objective/constraint conversion.
 - Compound FIR objectives using addition and finite nonnegative integer or

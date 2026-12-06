@@ -46,16 +46,27 @@ test-3.14:
   image: python:3.14
   extends: ".run-test"
 
-pages:
+.build-docs:
   image: python:3.14
-  stage: deploy
+  variables:
+    DOCS_WARNING_OPTIONS: ""
   script:
     - apt-get install --yes glpk-utils coinor-cbc coinor-clp # python3-highspy highs
     - pip install ".[docs]"
     - python benchmarks/run_benchmarks.py
     - cp benchmark_solvers.png docs/
     - cp benchmark_solvers.json docs/
-    - sphinx-build -b html --fail-on-warning --keep-going docs public
+    - sphinx-build -b html $DOCS_WARNING_OPTIONS docs public
+
+test-docs:
+  extends: ".build-docs"
+  stage: test
+  variables:
+    DOCS_WARNING_OPTIONS: "--fail-on-warning --keep-going"
+
+pages:
+  extends: ".build-docs"
+  stage: deploy
   artifacts:
     paths:
       - public

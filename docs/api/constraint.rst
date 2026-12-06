@@ -11,10 +11,10 @@ Related sparsity applications and algorithms are discussed in
 :ref:`sparse half-band-like designs <ref-halfband2007>` and
 :ref:`LP-based sparsity heuristics <ref-sparse2010>`.
 
-:class:`~fird.constraint.QuadraticConstraint` limits the analytically integrated
+:class:`~fird.constraint.PiecewiseQuadraticConstraint` limits the analytically integrated
 weighted squared response error defined by
-:class:`~fird.objective.QuadraticObjective`. For example,
-``QuadraticConstraint([0, 0.3], [1], bound=0.001)`` bounds the passband
+:class:`~fird.objective.PiecewiseQuadraticObjective`. For example,
+``PiecewiseQuadraticConstraint([0, 0.3], [1], bound=0.001)`` bounds the passband
 squared-error integral. Band endpoints, desired values, and weights follow
 the objective's conventions, including endpoint interpolation. Weights enter
 once; the bound is on the integral, not on pointwise amplitude error or RMS.
@@ -25,15 +25,40 @@ equivalent objective with ``constraint.to_objective()``. For example:
 .. code-block:: python
 
    from fird.designer import FIRDesigner
-   from fird.objective import L1CoefficientsObjective, QuadraticObjective
+   from fird.objective import L1CoefficientsObjective, PiecewiseQuadraticObjective
 
-   error_limit = QuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).to_constraint(0.001)
+   error_limit = PiecewiseQuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).to_constraint(0.001)
    designer = FIRDesigner(20, L1CoefficientsObjective(), error_limit)
 
 Bounds must be finite and nonnegative. Nonconstant quadratic constraints
 select SCIP automatically, giving QCQP models for continuous coefficients
 and MIQCP models when integer or binary variables are present. Gain, period,
 symmetry, and the objective's constant-magnitude cascade restriction apply.
+
+:class:`~fird.constraint.PiecewiseFunctionConstraint` specifies pointwise
+amplitude limits using one callable per band (or one shared callable).
+Each callable returns ``(desired, deviation)``; a scalar desired value uses
+deviation one. Set ``sample_number`` to an integer applied to every band or
+a sequence with one count per band (default 100). Counts must be at least two.
+The spacing is ``(upper - lower) / (sample_number - 1)`` in each band.
+Limits hold at the sampled frequencies, including both endpoints. For example:
+
+.. code-block:: python
+
+   from fird.constraint import PiecewiseFunctionConstraint
+
+   limits = PiecewiseFunctionConstraint(
+       [0, 0.3, 0.5, 1],
+       [lambda f: (1 - f**2, 0.01), lambda f: (0, 0.001)],
+       sample_number=[301, 501],
+   )
+
+For an integrated squared-error bound against callable targets instead, use
+:class:`~fird.constraint.FunctionQuadraticConstraint` with ``bounds``,
+``function``, and ``bound``. Sampling and interpolation follow
+:class:`~fird.objective.FunctionQuadraticObjective`. Functions return
+``(desired, weight)`` or a scalar target with weight one. Conversions through
+``to_constraint`` and ``to_objective`` preserve the interpolated specification.
 
 See :ref:`quadratic optimization <ref-quadratic2004>` for the continuous QCQP
 framework and :ref:`constrained least-squares FIR design <ref-cls1996>` for

@@ -12,14 +12,14 @@ from fird.objective import (
     LinearObjective,
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
-    QuadraticObjective,
+    PiecewiseQuadraticObjective,
     SPTTermObjective,
 )
 
 
 def test_nested_weighted_quadratic_optimum() -> None:
-    a = QuadraticObjective([0, 1], [1])
-    b = QuadraticObjective([0, 1], [0])
+    a = PiecewiseQuadraticObjective([0, 1], [1])
+    b = PiecewiseQuadraticObjective([0, 1], [0])
     designer = FIRDesigner(0, 0.5 * (2 * a + b * 6))
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [0.25], atol=1e-7)
@@ -41,7 +41,7 @@ def test_multiple_minimax_objectives_have_independent_errors() -> None:
 def test_quadratic_l1_tradeoff(fractional_bits: int | None) -> None:
     designer = FIRDesigner(
         0,
-        QuadraticObjective([0, 1], [1]) + 0.5 * L1CoefficientsObjective(),
+        PiecewiseQuadraticObjective([0, 1], [1]) + 0.5 * L1CoefficientsObjective(),
         fractional_bits=fractional_bits,
     )
     assert pyo.check_optimal_termination(designer.solve())
@@ -72,7 +72,7 @@ def test_all_hardware_objectives_share_auxiliary_variables(minimax: bool) -> Non
 
 
 def test_zero_weight_omits_auxiliary_variables_and_requirements() -> None:
-    objective = QuadraticObjective([0, 1], [0.3]) + 0 * (
+    objective = PiecewiseQuadraticObjective([0, 1], [0.3]) + 0 * (
         L1CoefficientsObjective() + ComplexityObjective() + SPTTermObjective()
     )
     designer = FIRDesigner(0, objective)
@@ -131,7 +131,7 @@ def test_public_expression_leaves_objective_creation_to_caller() -> None:
     model = pyo.ConcreteModel()
     model.constraints = pyo.ConstraintList()
     model.coefficients = pyo.Var([0], initialize=0.25)
-    expression = QuadraticObjective([0, 1], [1]).expression(
+    expression = PiecewiseQuadraticObjective([0, 1], [1]).expression(
         model, model.coefficients, odd_order=False
     )
     assert pyo.value(expression) == pytest.approx(0.75**2)
@@ -169,8 +169,8 @@ def test_quadratic_minimax(fractional_bits: int | None) -> None:
         0,
         MinimaxObjective(
             [
-                QuadraticObjective([0, 1], [1]),
-                QuadraticObjective([0, 1], [0]),
+                PiecewiseQuadraticObjective([0, 1], [1]),
+                PiecewiseQuadraticObjective([0, 1], [0]),
             ]
         ),
         fractional_bits=fractional_bits,

@@ -2,7 +2,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird.constraint import QuadraticConstraint
+from fird.constraint import PiecewiseQuadraticConstraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
     FarrowCoefficientObjective,
@@ -12,7 +12,7 @@ from fird.farrow import (
     FarrowStopbandEnergyConstraint,
     FarrowStopbandEnergyObjective,
 )
-from fird.objective import L1CoefficientsObjective, QuadraticObjective
+from fird.objective import L1CoefficientsObjective, PiecewiseQuadraticObjective
 
 
 @pytest.mark.parametrize("fractional_bits", [None, 2])
@@ -24,7 +24,7 @@ def test_fir_integrated_error_limits_l1_optimum(
     designer = FIRDesigner(
         0,
         L1CoefficientsObjective(),
-        QuadraticConstraint([0, 1], [1], 1 / 16),
+        PiecewiseQuadraticConstraint([0, 1], [1], 1 / 16),
         fractional_bits=fractional_bits,
         gain=gain,
     )
@@ -41,7 +41,9 @@ def test_fir_integrated_error_limits_l1_optimum(
 def test_fir_constraint_preserves_objective_specification(
     even_symmetry: bool, fractional_bits: int | None
 ) -> None:
-    objective = QuadraticObjective([0.1, 0.3, 0.6, 0.9], [0, 1, 0.2, 0.1], [1, 3])
+    objective = PiecewiseQuadraticObjective(
+        [0.1, 0.3, 0.6, 0.9], [0, 1, 0.2, 0.1], [1, 3]
+    )
     constraint = objective.to_constraint(10)
     options = {
         "gain": 3,
@@ -60,7 +62,7 @@ def test_fir_constraint_preserves_objective_specification(
     assert pyo.value(row.body) == pytest.approx(expected)
     assert pyo.value(row.upper) == 10
     roundtrip = constraint.to_objective()
-    assert isinstance(roundtrip, QuadraticObjective)
+    assert isinstance(roundtrip, PiecewiseQuadraticObjective)
     assert pyo.value(
         roundtrip.expression(designer._problem, designer._coefficients, **options)
     ) == pytest.approx(expected)
@@ -150,7 +152,7 @@ def test_farrow_analytic_energy_bound(fractional_bits: int | None) -> None:
 @pytest.mark.parametrize("kind", ["fir", "sampled", "energy"])
 def test_quadratic_constraints_reject_invalid_bounds(bound: float, kind: str) -> None:
     constructors = {
-        "fir": lambda: QuadraticConstraint([0, 1], [0], bound),
+        "fir": lambda: PiecewiseQuadraticConstraint([0, 1], [0], bound),
         "sampled": lambda: FarrowLeastSquaresConstraint([0], [0], bound),
         "energy": lambda: FarrowStopbandEnergyConstraint([0, 1], bound),
     }
@@ -161,8 +163,8 @@ def test_quadratic_constraints_reject_invalid_bounds(bound: float, kind: str) ->
 def test_zero_weight_fir_constraint_is_not_a_trivial_boolean() -> None:
     designer = FIRDesigner(
         0,
-        QuadraticObjective([0, 1], [1]),
-        QuadraticConstraint([0, 1], [1], 0, [0]),
+        PiecewiseQuadraticObjective([0, 1], [1]),
+        PiecewiseQuadraticConstraint([0, 1], [1], 0, [0]),
     )
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.get_impulse_response()[0] == pytest.approx(1, abs=1e-6)

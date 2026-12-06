@@ -1,6 +1,8 @@
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from copy import deepcopy as _deepcopy
+from itertools import pairwise
 from types import NotImplementedType
 from typing import TYPE_CHECKING
 
@@ -12,6 +14,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
+from fird._specification import ResponseFunction, _sample_bands
 from fird._spt import _spt_terms
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
     from fird.constraint import (
         Constraint,
         LinearConstraint,
-        QuadraticConstraint,
+        PiecewiseQuadraticConstraint,
         SharingConstraint,
     )
 
@@ -466,7 +469,7 @@ def _exponential_moments(
     return moments * (halfwidth * np.exp(1j * rates * midpoint))
 
 
-class QuadraticObjective(Objective):
+class PiecewiseQuadraticObjective(Objective):
     r"""
     Minimize analytically integrated weighted squared response error.
 
@@ -561,6 +564,27 @@ class QuadraticObjective(Objective):
             return np.repeat(array[:, None], 2, axis=1)
         return array.reshape(bands, 2).copy()
 
+    def _target_integrals(
+        self,
+        rates: npt.NDArray[np.float64],
+        lower: float,
+        upper: float,
+        desired: npt.NDArray[np.float64],
+        weights: npt.NDArray[np.float64],
+        *,
+        moments: npt.NDArray[np.complex128],
+    ) -> tuple[npt.NDArray[np.complex128], float]:
+        """Integrate W*D*exp(j*rate*f) and W*D**2 over one band."""
+        d0, d1 = np.mean(desired), (desired[1] - desired[0]) / 2
+        w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
+        cross = (
+            w0 * d0 * moments[0]
+            + (w0 * d1 + w1 * d0) * moments[1]
+            + w1 * d1 * moments[2]
+        )
+        energy = (upper - lower) * (w0 * d0**2 + (w0 * d1**2 + 2 * w1 * d0 * d1) / 3)
+        return cross, float(energy)
+
     def expression(
         self,
         problem: pyo.ConcreteModel,
@@ -587,7 +611,7 @@ class QuadraticObjective(Objective):
                 raise ValueError("cascade_filter must be a finite, nonempty 1D array")
             if np.count_nonzero(cascade) > 1:
                 raise NotImplementedError(
-                    "Analytic QuadraticObjective requires a constant cascade magnitude"
+                    "Analytic PiecewiseQuadraticObjective requires a constant cascade magnitude"
                 )
             cascade_gain = float(np.sum(np.abs(cascade)))
         if not np.isfinite(gain) or gain <= 0:
@@ -612,7 +636,6 @@ class QuadraticObjective(Objective):
             if not np.any(weights):
                 continue
             moments = _exponential_moments(rates, lower, upper)
-            d0, d1 = np.mean(desired), (desired[1] - desired[0]) / 2
             w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
             weighted_cosine = (w0 * moments[0] + w1 * moments[1]).real
             gram = (
@@ -620,17 +643,18 @@ class QuadraticObjective(Objective):
                 + (1 if even_symmetry else -1) * weighted_cosine[sums]
             ) / 2
             quadratic += amplitude[:, None] * amplitude[None, :] * gram
-            desired_moments = (
-                w0 * d0 * moments[0, harmonics]
-                + (w0 * d1 + w1 * d0) * moments[1, harmonics]
-                + w1 * d1 * moments[2, harmonics]
+            desired_moments, desired_energy = self._target_integrals(
+                rates[harmonics],
+                lower,
+                upper,
+                desired,
+                weights,
+                moments=moments[:, harmonics],
             )
             linear += amplitude * (
                 desired_moments.real if even_symmetry else desired_moments.imag
             )
-            constant += (upper - lower) * (
-                w0 * d0**2 + (w0 * d1**2 + 2 * w1 * d0 * d1) / 3
-            )
+            constant += desired_energy
         variables = list(coefficients.values())
         return (
             pyo.quicksum(
@@ -650,7 +674,7 @@ class QuadraticObjective(Objective):
             + float(constant) * _desired_scale**2
         )
 
-    def to_constraint(self, bound: float) -> "QuadraticConstraint":
+    def to_constraint(self, bound: float) -> "PiecewiseQuadraticConstraint":
         """
         Limit the same weighted integrated squared error.
 
@@ -662,17 +686,20 @@ class QuadraticObjective(Objective):
 
         Returns
         -------
-        fird.constraint.QuadraticConstraint
+        fird.constraint.PiecewiseQuadraticConstraint
             Constraint with the same bands, desired values, and weights.
         """
-        from fird.constraint import QuadraticConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+        from fird.constraint import PiecewiseQuadraticConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return QuadraticConstraint(
+        constraint = PiecewiseQuadraticConstraint(
             self._bound_pairs.ravel(),
             self._desired_values_pairs.ravel(),
             bound,
             self._weights.ravel(),
         )
+        # Preserve specialized target integrals, including analytic cosines.
+        constraint._objective = _deepcopy(self)
+        return constraint
 
     def plot(
         self,
@@ -718,6 +745,256 @@ class QuadraticObjective(Objective):
                 )
             if plot_range and np.any(weights):
                 ax.axvspan(*scaled_bounds, color="k", alpha=0.1)
+
+
+class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
+    """
+    Integrate squared error against a sampled callable target.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+    function : callable or sequence of callable
+        A shared function or one function per band. Called with a scalar
+        frequency; returns a desired amplitude or ``(desired, weight)``.
+        Weights default to one and must be finite and nonnegative.
+    sample_number : int or sequence of int, default: 100
+        Number of samples including endpoints. An integer applies to every
+        band; a sequence supplies one count per band. Each count must be at
+        least two. Spacing is ``(upper - lower) / (sample_number - 1)``.
+
+    Notes
+    -----
+    Samples are taken at construction. Targets and weights are linearly
+    interpolated between samples, then the weighted squared error is
+    integrated analytically using :class:`PiecewiseQuadraticObjective`. Thus only
+    the target and weight functions are approximated. Gaps are excluded;
+    touching bands retain their independent endpoint values. Refine the
+    sampling to resolve curved targets or weights. Constant-magnitude
+    cascades, gain, period, and symmetry follow ``PiecewiseQuadraticObjective``.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        function: ResponseFunction | Sequence[ResponseFunction],
+        sample_number: Sequence[int] | int = 100,
+    ) -> None:
+        bands = _sample_bands(bounds, function, sample_number)
+        intervals = np.concatenate(
+            [np.column_stack((f[:-1], f[1:])).ravel() for f, _ in bands]
+        )
+        desired = np.concatenate(
+            [np.column_stack((v[:-1, 0], v[1:, 0])).ravel() for _, v in bands]
+        )
+        weights = np.concatenate(
+            [np.column_stack((v[:-1, 1], v[1:, 1])).ravel() for _, v in bands]
+        )
+        super().__init__(intervals, desired, weights)
+
+
+def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
+    """Validate pulse parameters and return the normalized amplitude target."""
+    if not np.isfinite(rolloff) or not 0 <= rolloff <= 1:
+        raise ValueError("rolloff must be finite and in [0, 1]")
+    if isinstance(sps, bool) or not isinstance(sps, (int, np.integer)) or sps < 1:
+        raise ValueError("sps must be a positive integer")
+
+    def target(frequency: float) -> float:
+        if frequency <= (1 - rolloff) / sps:
+            return 1.0
+        if frequency >= (1 + rolloff) / sps:
+            return 0.0
+        value = (
+            1 + np.cos(np.pi * (sps * frequency - (1 - rolloff)) / (2 * rolloff))
+        ) / 2
+        return float(np.sqrt(max(0.0, value)) if root else value)
+
+    return target
+
+
+class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
+    r"""
+    Analytically integrate squared error against a raised-cosine amplitude.
+
+    Parameters
+    ----------
+    rolloff : float
+        Excess bandwidth in [0, 1]. Zero gives a rectangular target.
+    sps : int, default: 2
+        Positive samples per symbol. Transition endpoints are
+        ``(1 - rolloff) / sps`` and ``(1 + rolloff) / sps``.
+
+    Notes
+    -----
+    Uses unit weights on [0, 1]. In the transition interval, with
+    :math:`l=(1-\alpha)/s` and :math:`k=\pi s/(2\alpha)`, the target is
+    :math:`D(f)=(1+\cos(k(f-l)))/2`. Products with the FIR sine/cosine
+    basis and the squared target are integrated analytically. No frequency
+    sampling or target interpolation is used to form the objective.
+    Zero rolloff gives an exact rectangular target. Transition portions above
+    Nyquist are excluded. Gain, period, symmetry, coefficient scaling, and
+    constant-magnitude cascades follow :class:`PiecewiseQuadraticObjective`.
+    """
+
+    def __init__(
+        self,
+        rolloff: float,
+        sps: int = 2,
+    ) -> None:
+        self._initialize_cosine(rolloff, sps, root=False)
+
+    def _initialize_cosine(
+        self,
+        rolloff: float,
+        sps: int,
+        *,
+        root: bool,
+    ) -> None:
+        self._function = _cosine_target(rolloff, sps, root=root)
+        self._rolloff = rolloff
+        self._sps = sps
+        self._root = root
+        edges = sorted(
+            {0.0, 1.0, min(1.0, (1 - rolloff) / sps), min(1.0, (1 + rolloff) / sps)}
+        )
+        bounds = [edge for pair in pairwise(edges) for edge in pair]
+        desired = []
+        for lower, upper in pairwise(edges):
+            # Keep independent endpoint values at a rectangular jump,
+            # including transitions narrower than floating-point resolution.
+            if upper <= (1 - rolloff) / sps:
+                desired.extend([1, 1])
+            elif lower >= (1 + rolloff) / sps:
+                desired.extend([0, 0])
+            else:
+                desired.extend([self._function(lower), self._function(upper)])
+        super().__init__(bounds, desired)
+
+    def _target_integrals(
+        self,
+        rates: npt.NDArray[np.float64],
+        lower: float,
+        upper: float,
+        desired: npt.NDArray[np.float64],
+        weights: npt.NDArray[np.float64],
+        *,
+        moments: npt.NDArray[np.complex128],
+    ) -> tuple[npt.NDArray[np.complex128], float]:
+        if (
+            self._rolloff == 0
+            or upper <= (1 - self._rolloff) / self._sps
+            or lower >= (1 + self._rolloff) / self._sps
+        ):
+            return super()._target_integrals(
+                rates, lower, upper, desired, weights, moments=moments
+            )
+        # sqrt((1+cos(x))/2) = cos(x/2) for 0 <= x <= pi.
+        offset, amplitude = (0.0, 1.0) if self._root else (0.5, 0.5)
+        rate = np.pi * self._sps / ((4 if self._root else 2) * self._rolloff)
+        width = upper - lower
+        # Integrate in local coordinates so tiny rolloffs do not introduce
+        # very large, nearly cancelling absolute phases at the transition edge.
+        cosine_moments = (
+            np.exp(1j * rates * lower)
+            * (
+                _exponential_moments(rates + rate, 0, width)[0]
+                + _exponential_moments(rates - rate, 0, width)[0]
+            )
+            / 2
+        )
+        cosine, double_cosine = _exponential_moments(
+            np.array([rate, 2 * rate]), 0, width
+        )[0].real
+        energy = (
+            offset**2 * width
+            + 2 * offset * amplitude * cosine
+            + amplitude**2 * (width + double_cosine) / 2
+        )
+        return offset * moments[0] + amplitude * cosine_moments, float(energy)
+
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        zero_phase: bool = False,
+        desired_line: str | None = "g",
+        plot_db: bool = False,
+        plot_range: bool = False,
+        **kwargs,  # noqa: ANN003
+    ) -> None:
+        r"""
+        Plot the curved target; plotting samples do not enter the objective.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes in which to plot.
+        frequency_scale : float, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        zero_phase : bool, default: False
+            Retain signed desired amplitudes instead of taking absolute values.
+        desired_line : str or None, default: 'g'
+            Matplotlib line format for the target; None omits the line.
+        plot_db : bool, default: False
+            Plot desired amplitudes as :math:`20\log_{10}\left|D\left(f\right)\right|`.
+        plot_range : bool, default: False
+            Shade bands with nonzero objective weights.
+        **kwargs : dict
+            Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+        """
+        for (lower, upper), desired in zip(
+            self._bound_pairs, self._desired_values_pairs, strict=True
+        ):
+            if desired_line is not None:
+                frequencies = np.linspace(lower, upper, 200)
+                values = (
+                    np.full_like(frequencies, desired[0])
+                    if desired[0] == desired[1]
+                    else np.array([self._function(f) for f in frequencies])
+                )
+                ax.plot(
+                    frequencies * frequency_scale,
+                    _plot_mag(values, zero_phase, plot_db),
+                    desired_line,
+                    **kwargs,
+                )
+            if plot_range:
+                ax.axvspan(
+                    lower * frequency_scale,
+                    upper * frequency_scale,
+                    color="k",
+                    alpha=0.1,
+                )
+
+
+class RootRaisedCosineQuadraticObjective(RaisedCosineQuadraticObjective):
+    r"""
+    Analytically integrate squared error against a root-raised-cosine amplitude.
+
+    Parameters follow :class:`RaisedCosineQuadraticObjective`.
+    The desired amplitude is the nonnegative square root of the raised
+    cosine, with unit weights on [0, 1]. On the transition interval it is
+    :math:`D(f)=\cos(\pi s(f-l)/(4\alpha))`, where
+    :math:`l=(1-\alpha)/s`. No sampling or interpolation is required.
+
+    Parameters
+    ----------
+    rolloff : float
+        Excess bandwidth in [0, 1]. Zero gives a rectangular target.
+    sps : int, default: 2
+        Positive samples per symbol. Transition endpoints are
+        ``(1 - rolloff) / sps`` and ``(1 + rolloff) / sps``.
+    """
+
+    def __init__(
+        self,
+        rolloff: float,
+        sps: int = 2,
+    ) -> None:
+        self._initialize_cosine(rolloff, sps, root=True)
 
 
 class PiecewiseLinearObjective(LinearObjective):

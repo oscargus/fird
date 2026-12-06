@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from copy import deepcopy
+from copy import deepcopy as _deepcopy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -9,6 +9,7 @@ import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
+from fird._specification import ResponseFunction, _sample_bands
 from fird._spt import _spt_limits, _term_limit
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from fird.objective import (
         LinearObjective,
         Objective,
-        QuadraticObjective,
+        PiecewiseQuadraticObjective,
         SharingObjective,
     )
 
@@ -97,12 +98,12 @@ class Constraint(ABC):
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
 
 
-class QuadraticConstraint(Constraint):
+class PiecewiseQuadraticConstraint(Constraint):
     r"""
     Bound analytically integrated weighted squared FIR response error.
 
     Impose :math:`J\leq\mathrm{bound}`, where :math:`J` is the integral
-    defined by :class:`~fird.objective.QuadraticObjective`. Weights enter once;
+    defined by :class:`~fird.objective.PiecewiseQuadraticObjective`. Weights enter once;
     gaps between bands are excluded. This is an integral, not a pointwise
     amplitude bound or an average.
 
@@ -136,12 +137,12 @@ class QuadraticConstraint(Constraint):
         bound: float,
         weights: Sequence[float] | None = None,
     ) -> None:
-        from fird.objective import QuadraticObjective  # noqa: PLC0415 -- shared formulation avoids an import cycle
+        from fird.objective import PiecewiseQuadraticObjective  # noqa: PLC0415 -- shared formulation avoids an import cycle
 
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
-        self._objective = QuadraticObjective(bounds, desired_values, weights)
+        self._objective = PiecewiseQuadraticObjective(bounds, desired_values, weights)
 
     def add_to_problem(
         self,
@@ -158,9 +159,47 @@ class QuadraticConstraint(Constraint):
         else:
             problem.constraints.add(expression <= self.bound * gain_scale**2)
 
-    def to_objective(self) -> "QuadraticObjective":
+    def to_objective(self) -> "PiecewiseQuadraticObjective":
         """Return an independent objective with the same quadratic specification."""
-        return deepcopy(self._objective)
+        return _deepcopy(self._objective)
+
+
+class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
+    """
+    Bound integrated squared error against callable band targets.
+
+    ``bound`` is finite and nonnegative. All other parameters, interpolation,
+    and sampling controls follow :class:`~fird.objective.FunctionQuadraticObjective`.
+    This bounds an integral, whereas :class:`PiecewiseFunctionConstraint`
+    imposes pointwise amplitude limits at its sampled frequencies.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+    function : callable or sequence of callable
+        One shared callable or one per band, returning ``(desired, weight)``
+        or a scalar target with weight one.
+    bound : float
+        Finite nonnegative upper bound on the weighted squared-error integral.
+    sample_number : int or sequence of int, default: 100
+        Samples per band including endpoints, with at least two per band.
+        An integer applies to every band; a sequence supplies one per band.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        function: ResponseFunction | Sequence[ResponseFunction],
+        bound: float,
+        sample_number: Sequence[int] | int = 100,
+    ) -> None:
+        from fird.objective import FunctionQuadraticObjective  # noqa: PLC0415 -- avoids an import cycle
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = FunctionQuadraticObjective(bounds, function, sample_number)
 
 
 class LinearConstraint(Constraint):
@@ -456,6 +495,59 @@ class PiecewiseLinearConstraint(LinearConstraint):
                     _plot_mag(d - deviation, zero_phase, plot_db),
                     deviation_line,
                 )
+
+
+class PiecewiseFunctionConstraint(LinearConstraint):
+    """
+    Impose sampled amplitude limits from bandwise callable specifications.
+
+    Parameters
+    ----------
+    bounds : sequence of float
+        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+    functions : callable or sequence of callable
+        One shared callable or one per band. Each takes a scalar frequency
+        and returns ``(desired, deviation)`` or a desired value with deviation
+        one. Deviations must be finite and nonnegative; zero imposes equality.
+    sample_number : int or sequence of int, default: 100
+        Number of samples including endpoints. An integer applies to every
+        band; a sequence supplies one count per band. Each count must be at
+        least two. The spacing in a band is its width divided by the count
+        minus one.
+
+    Notes
+    -----
+    Functions are sampled at construction. Limits hold only on that grid;
+    increase ``sample_number`` to check a denser grid. Gaps are excluded and
+    touching bands keep both endpoint specifications. Plotting and conversion
+    to an objective use the stored samples.
+    """
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        functions: ResponseFunction | Sequence[ResponseFunction],
+        sample_number: Sequence[int] | int = 100,
+    ) -> None:
+        bands = _sample_bands(bounds, functions, sample_number)
+        frequencies = np.concatenate([f for f, _ in bands])
+        values = np.concatenate([v for _, v in bands])
+        super().__init__(frequencies, values[:, 0], values[:, 1])
+        self._sampled_bands = bands
+
+    def plot(self, ax: "Axes", **kwargs: object) -> None:
+        """
+        Plot sampled limits separately in each band, leaving gaps blank.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes in which to plot.
+        **kwargs : dict
+            Additional keyword arguments passed to :meth:`LinearConstraint.plot`.
+        """
+        for frequencies, values in self._sampled_bands:
+            LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(ax, **kwargs)
 
 
 class FunctionLinearConstraint(LinearConstraint):

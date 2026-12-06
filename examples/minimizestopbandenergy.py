@@ -5,7 +5,7 @@ Minimize the stopband squared-error integral
 
 Design a lowpass filter with a passband ripple bound of 0.01 and minimum
 integrated stopband energy. The passband uses a :class:`~fird.constraint.LinearConstraint`, while the
-:class:`~fird.objective.QuadraticObjective` integrates the stopband error analytically without a grid.
+:class:`~fird.objective.PiecewiseQuadraticObjective` integrates the stopband error analytically without a grid.
 
 The passband has a uniform peak-error bound, as in an equiripple design.
 Minimizing stopband energy does not require every passband extremum to have
@@ -19,7 +19,7 @@ from mplsignal import freqz_fir
 
 from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
-from fird.objective import QuadraticObjective
+from fird.objective import PiecewiseQuadraticObjective
 
 # %%
 # Specify a unity passband up to 0.3 times Nyquist and a stopband from 0.5 to 1.
@@ -36,7 +36,7 @@ passband = LinearConstraint(
     np.ones_like(passband_frequencies),
     np.full_like(passband_frequencies, ripple),
 )
-stopband = QuadraticObjective([stopband_edge, 1], [0])
+stopband = PiecewiseQuadraticObjective([stopband_edge, 1], [0])
 designer = FIRDesigner(24, stopband, passband)
 pyo.assert_optimal_termination(designer.solve())
 impulse_response = designer.get_impulse_response()
