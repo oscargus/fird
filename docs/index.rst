@@ -41,7 +41,7 @@ Supported features
   to a unity-gain response.
 - Coefficient bounds, fixed coefficient values, L1 coefficient norms, and
   nonzero coefficient-count objectives and constraints.
-- :doc:`Coefficient bounders <api/bounder>` that minimize and maximize each FIR
+- :doc:`Coefficient bound solvers <api/bound>` that minimize and maximize each FIR
   or Farrow coefficient under the supplied constraints and export reusable
   bound constraints.
 - Nyquist coefficient constraints for interpolation filters.

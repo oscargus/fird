@@ -5,7 +5,8 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import check_available_solvers
 
-from fird.constraint import CoefficientBoundConstraint, MaxNonzeroCoefficientsConstraint
+from fird.bound import Bound
+from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FIRDesigner
 from fird.objective import LinearObjective, QuadraticObjective
 
@@ -95,8 +96,8 @@ def test_miqp_solver_integration(kind: str) -> None:
         designer = FIRDesigner(
             0,
             QuadraticObjective([0, 1], [0.3]),
-            CoefficientBoundConstraint(lower=-1, upper=1),
             fractional_bits=2,
+            bounds=Bound(lower=-1, upper=1),
         )
         assert pyo.check_optimal_termination(designer.solve(solver))
         np.testing.assert_allclose(designer.get_impulse_response(), [0.25], atol=1e-6)
@@ -106,10 +107,8 @@ def test_miqp_solver_integration(kind: str) -> None:
         designer = FIRDesigner(
             2,
             QuadraticObjective([0, 1], [1]),
-            [
-                CoefficientBoundConstraint(lower=-2, upper=2),
-                MaxNonzeroCoefficientsConstraint(1),
-            ],
+            [MaxNonzeroCoefficientsConstraint(1)],
+            bounds=Bound(lower=-2, upper=2),
         )
         assert pyo.check_optimal_termination(designer.solve(solver))
         np.testing.assert_allclose(

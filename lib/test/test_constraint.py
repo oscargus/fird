@@ -4,8 +4,8 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird.bound import Bound
 from fird.constraint import (
-    CoefficientBoundConstraint,
     FunctionLinearConstraint,
     LinearConstraint,
     NyquistConstraint,
@@ -107,13 +107,13 @@ def test_conversion_rejects_nonpositive_or_nonfinite_deviations(
 
 @pytest.mark.parametrize("fractional_bits", [None, 0, 2])
 def test_coefficient_bounds_can_be_reused(fractional_bits: int | None) -> None:
-    bound = CoefficientBoundConstraint(upper=np.float64(1), lower=-1)
+    bound = Bound(upper=np.float64(1), lower=-1)
     for order in (2, 4):
         designer = FIRDesigner(
             order,
             LinearObjective([0, 0.5, 1], [1, 0.5, 0], [1, 1, 1]),
-            bound,
             fractional_bits=fractional_bits,
+            bounds=bound,
         )
         assert pyo.check_optimal_termination(designer.solve())
         taps = designer.get_impulse_response()

@@ -12,9 +12,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
+from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
-    FarrowCoefficientBoundConstraint,
     FarrowCoefficientObjective,
     FarrowDCConstraint,
     FarrowMinimaxObjective,
@@ -33,11 +33,13 @@ specification = FarrowMinimaxObjective(frequencies, delays)
 # Bounds apply to actual coefficients and give finite indicator bounds for the
 # subsequent tap-count minimization. Set fractional_bits=10 on both designers
 # to optimize fixed-point subfilter coefficients instead of real coefficients.
-constraints = [FarrowCoefficientBoundConstraint(-2, 2), FarrowDCConstraint()]
+bounds = FarrowBound(lower=-2, upper=2)
+constraints = [FarrowDCConstraint()]
 accurate = FarrowDesigner(
     lengths,
     specification,
     constraints,
+    bounds=bounds,
     tap_offsets=offsets,
     symmetry="alternating",
 )
@@ -54,6 +56,7 @@ sparse = FarrowDesigner(
     lengths,
     FarrowCoefficientObjective("nonzero"),
     [*constraints, specification.to_constraint(error_bound)],
+    bounds=bounds,
     tap_offsets=offsets,
     symmetry="alternating",
 )

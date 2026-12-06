@@ -8,15 +8,182 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
-from fird.constraint import CoefficientBoundConstraint, Constraint
+from fird.constraint import Constraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
-    FarrowCoefficientBoundConstraint,
     FarrowConstraint,
     FarrowDesigner,
     FarrowObjective,
 )
 from fird.objective import Objective
+
+
+class Bound:
+    """
+    Bounds on independent FIR coefficients, ordered from the center outwards.
+
+    Keyword-only ``lower`` and ``upper`` are scalars or one-dimensional arrays with one
+    entry per independent coefficient. None, NaN and infinite entries leave
+    that endpoint unbounded. Values use actual coefficient units, including
+    gain. Fixed-point endpoints are rounded inwards to the coefficient grid.
+    Instances can be reused with compatible designs.
+    """
+
+    __slots__ = ("_lower", "_upper")
+
+    def __init__(
+        self,
+        *,
+        lower: npt.ArrayLike | None = None,
+        upper: npt.ArrayLike | None = None,
+    ) -> None:
+        self._upper = None if upper is None else np.array(upper, dtype=float, copy=True)
+        self._lower = None if lower is None else np.array(lower, dtype=float, copy=True)
+
+    def apply_to(
+        self, coefficients: pyo.Var, fractional_bits: int | None = None
+    ) -> None:
+        """Intersect coefficient variable bounds with these intervals."""
+        shape = (len(coefficients),)
+        lower = np.broadcast_to(
+            np.asarray(-np.inf if self._lower is None else self._lower), shape
+        )
+        upper = np.broadcast_to(
+            np.asarray(np.inf if self._upper is None else self._upper), shape
+        )
+        if fractional_bits is not None:
+            scale = 2**fractional_bits
+            lower = np.ceil(lower * scale)
+            upper = np.floor(upper * scale)
+        for coefficient, low, high in zip(
+            coefficients.values(), lower, upper, strict=True
+        ):
+            if coefficient.fixed and (
+                (np.isfinite(low) and pyo.value(coefficient) < low)
+                or (np.isfinite(high) and pyo.value(coefficient) > high)
+            ):
+                raise ValueError(f"Bounds exclude fixed coefficient {coefficient.name}")
+            if np.isfinite(low):
+                coefficient.setlb(
+                    low if coefficient.lb is None else max(low, coefficient.lb)
+                )
+            if np.isfinite(high):
+                coefficient.setub(
+                    high if coefficient.ub is None else min(high, coefficient.ub)
+                )
+
+
+class FarrowBound:
+    """
+    Bound actual coefficients, optionally only for selected subfilters.
+
+    Keyword-only ``lower`` and ``upper`` are scalars or sequences with one entry per
+    selected branch. Each branch entry is a scalar or a local-tap array, so
+    unequal-length branches are supported. Entries follow ``subfilters`` order,
+    or polynomial order when it is omitted. Bounds also support the nonzero-tap
+    objective/constraint without an arbitrary big-M constant.
+
+    Parameters
+    ----------
+    lower, upper : float or sequence of array-like, optional
+        Coefficient endpoints, with lower no greater than upper. None, NaN,
+        and infinite entries leave that endpoint unbounded.
+        Supply a scalar for all selected taps, or one scalar/local-tap array
+        per selected branch, in selection order.
+    subfilters : sequence of int, optional
+        Selected polynomial branch indices. Defaults to all branches in order.
+    """
+
+    def __init__(
+        self,
+        *,
+        lower: float | Sequence[npt.ArrayLike] | None = None,
+        upper: float | Sequence[npt.ArrayLike] | None = None,
+        subfilters: Sequence[int] | None = None,
+    ) -> None:
+        self.lower = self._limits(-np.inf if lower is None else lower)
+        self.upper = self._limits(np.inf if upper is None else upper)
+        if (
+            isinstance(self.lower, float)
+            and isinstance(self.upper, float)
+            and np.isfinite(self.lower)
+            and np.isfinite(self.upper)
+            and self.lower > self.upper
+        ):
+            raise ValueError("coefficient bounds must have lower <= upper")
+        self.subfilters = None if subfilters is None else tuple(subfilters)
+
+    @staticmethod
+    def _limits(
+        value: float | Sequence[npt.ArrayLike],
+    ) -> float | tuple[np.ndarray, ...]:
+        if np.isscalar(value) or (isinstance(value, np.ndarray) and value.ndim == 0):
+            return float(value)
+        values = tuple(np.asarray(branch, dtype=float).copy() for branch in value)
+        if not values or any(branch.ndim > 1 for branch in values):
+            raise ValueError("coefficient bounds must contain branch scalars or arrays")
+        return values
+
+    @staticmethod
+    def _branch_limits(
+        values: float | tuple[np.ndarray, ...], index: int, count: int, length: int
+    ) -> np.ndarray:
+        if isinstance(values, float):
+            return np.full(length, values)
+        if len(values) != count:
+            raise ValueError(
+                "coefficient bounds must have one entry per selected subfilter"
+            )
+        try:
+            return np.broadcast_to(values[index], (length,))
+        except ValueError as exc:
+            raise ValueError("branch bounds must match the subfilter length") from exc
+
+    def apply_to(
+        self, coefficients: pyo.Var, fractional_bits: Sequence[int | None]
+    ) -> None:
+        """Intersect native coefficient bounds, rounding to each branch's grid."""
+        branches = [[] for _ in fractional_bits]
+        for (p, _), var in coefficients.items():
+            branches[p].append(var)
+        selected = (
+            list(range(len(branches)))
+            if self.subfilters is None
+            else list(self.subfilters)
+        )
+        if not selected or len(set(selected)) != len(selected):
+            raise ValueError("subfilters must be nonempty and contain no duplicates")
+        for p in selected:
+            if isinstance(p, bool) or not isinstance(p, Integral) or p < 0:
+                raise ValueError("subfilter index must be an integer >= 0")
+            if p >= len(branches):
+                raise ValueError("subfilter index is out of range")
+        for index, p in enumerate(selected):
+            scale = 2 ** (fractional_bits[p] or 0)
+            lower = (
+                self._branch_limits(self.lower, index, len(selected), len(branches[p]))
+                * scale
+            )
+            upper = (
+                self._branch_limits(self.upper, index, len(selected), len(branches[p]))
+                * scale
+            )
+            lower = np.where(np.isfinite(lower), lower, -np.inf)
+            upper = np.where(np.isfinite(upper), upper, np.inf)
+            if np.any(lower > upper):
+                raise ValueError("coefficient bounds must have lower <= upper")
+            if fractional_bits[p] is not None:
+                lower, upper = np.ceil(lower), np.floor(upper)
+            for n in range(len(branches[p])):
+                var = branches[p][n]
+                lb = lower[n] if var.lb is None else max(lower[n], var.lb)
+                ub = upper[n] if var.ub is None else min(upper[n], var.ub)
+                if lb > ub:
+                    raise ValueError("coefficient bounds have no feasible grid value")
+                if var.fixed and not lb <= pyo.value(var) <= ub:
+                    raise ValueError(f"Bounds exclude fixed coefficient {var.name}")
+                var.setlb(float(lb) if np.isfinite(lb) else None)
+                var.setub(float(ub) if np.isfinite(ub) else None)
 
 
 class _FeasibilityObjective(Objective):
@@ -34,7 +201,7 @@ class _FarrowFeasibilityObjective(FarrowObjective):
         designer.problem.objective = pyo.Objective(expr=0)
 
 
-class _CoefficientBounder:
+class _CoefficientBoundSolver:
     def __init__(
         self, problem: pyo.ConcreteModel, coefficients: list, scales: Sequence[int]
     ) -> None:
@@ -155,15 +322,15 @@ class _CoefficientBounder:
         return float(padding)
 
 
-class Bounder(_CoefficientBounder):
+class BoundSolver(_CoefficientBoundSolver):
     """
     Bound each independent FIR coefficient subject to a set of constraints.
 
     Parameters follow FIRDesigner without an objective: ``filter_order`` and
-    ``constraints``, plus its keyword-only fractional_bits, even_symmetry,
+    ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
     cascade_filter, period, gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
-    from the center outwards, as in CoefficientBoundConstraint.
+    from the center outwards, as in Bound.
 
     This performs two optimization solves per independent coefficient. It does
     not optimize filter order or relax fixed-point/sparsity requirements.
@@ -174,6 +341,8 @@ class Bounder(_CoefficientBounder):
         Nonnegative order of the FIR filter.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
+    bounds : Bound, optional
+        Initial native coefficient bounds, as in FIRDesigner.
     fractional_bits : int, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
     even_symmetry : bool, default: True
@@ -193,6 +362,7 @@ class Bounder(_CoefficientBounder):
         filter_order: int,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
+        bounds: "Bound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
@@ -216,6 +386,7 @@ class Bounder(_CoefficientBounder):
             filter_order,
             _FeasibilityObjective(),
             constraints,
+            bounds=bounds,
             fractional_bits=fractional_bits,
             even_symmetry=even_symmetry,
             cascade_filter=cascade_filter,
@@ -234,16 +405,13 @@ class Bounder(_CoefficientBounder):
         """Return copies of (lower, upper) arrays in independent coefficient order."""
         return self._bounds()
 
-    def to_constraint(self, *, padding: float = 1e-7) -> CoefficientBoundConstraint:
+    def to_bound(self, *, padding: float = 1e-7) -> Bound:
         """
-        Return solved bounds as a reusable CoefficientBoundConstraint.
+        Export solved intervals for ``FIRDesigner(bounds=...)`` in physical units.
 
-        ``padding`` expands both endpoints in actual coefficient units to
-        accommodate numerical tolerances. Default is 1e-7; set zero to use raw
-        endpoints. Adjust it for your solver tolerances and coefficient scale.
-        Use the constraint with the same coefficient order and design settings.
-        The original constraints are still needed: a bounding box does not
-        encode the correlations between coefficients.
+        Padding expands endpoints to accommodate solver tolerances. Retain the
+        original constraints, which encode correlations between coefficients.
+        Reuse with the same coefficient order and design settings.
 
         Parameters
         ----------
@@ -252,15 +420,15 @@ class Bounder(_CoefficientBounder):
         """
         lower, upper = self._bounds()
         padding = self._padding(padding)
-        return CoefficientBoundConstraint(lower=lower - padding, upper=upper + padding)
+        return Bound(lower=lower - padding, upper=upper + padding)
 
 
-class FarrowBounder(_CoefficientBounder):
+class FarrowBoundSolver(_CoefficientBoundSolver):
     """
     Bound every local Farrow coefficient, preserving unequal branch lengths.
 
     Parameters follow FarrowDesigner without an objective: ``lengths`` and
-    ``constraints``, plus tap_offsets, fractional_bits, symmetry, base_delay,
+    ``constraints``, plus bounds, tap_offsets, fractional_bits, symmetry, base_delay,
     and gain. All branch coefficients are bounded, including symmetric copies.
     There are two solves per local tap. The default solver is SCIP for quadratic
     response bounds and HiGHS for linear specifications, including MILP.
@@ -271,6 +439,8 @@ class FarrowBounder(_CoefficientBounder):
         Number of local taps per polynomial branch.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
+    bounds : FarrowBound, optional
+        Initial native coefficient bounds, as in FarrowDesigner.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch; defaults to zero.
     fractional_bits : int or sequence of int or None, optional
@@ -288,6 +458,7 @@ class FarrowBounder(_CoefficientBounder):
         lengths: Sequence[int],
         constraints: FarrowConstraint | Sequence[FarrowConstraint] | None = None,
         *,
+        bounds: "FarrowBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
         symmetry: str | Sequence[str | None] | None = None,
@@ -298,6 +469,7 @@ class FarrowBounder(_CoefficientBounder):
             lengths,
             _FarrowFeasibilityObjective(),
             constraints,
+            bounds=bounds,
             tap_offsets=tap_offsets,
             fractional_bits=fractional_bits,
             symmetry=symmetry,
@@ -317,14 +489,12 @@ class FarrowBounder(_CoefficientBounder):
         splits = np.cumsum(self.lengths)[:-1]
         return tuple(np.split(lower, splits)), tuple(np.split(upper, splits))
 
-    def to_constraint(
-        self, *, padding: float = 1e-7
-    ) -> FarrowCoefficientBoundConstraint:
+    def to_bound(self, *, padding: float = 1e-7) -> FarrowBound:
         """
-        Return per-tap bounds as one FarrowCoefficientBoundConstraint.
+        Return per-tap bounds for ``FarrowDesigner(bounds=...)``.
 
         Padding expands endpoints in actual coefficient units; see
-        Bounder.to_constraint. Reuse with the same branch layout, precision,
+        BoundSolver.to_bound. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
 
         Parameters
@@ -334,7 +504,7 @@ class FarrowBounder(_CoefficientBounder):
         """
         lower, upper = self.get_bounds()
         padding = self._padding(padding)
-        return FarrowCoefficientBoundConstraint(
+        return FarrowBound(
             lower=tuple(branch - padding for branch in lower),
             upper=tuple(branch + padding for branch in upper),
         )

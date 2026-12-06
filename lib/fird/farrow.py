@@ -8,12 +8,16 @@ The polynomial basis is ``mu**p``; subfilter p multiplies that power of mu.
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 from numbers import Integral
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
+
+if TYPE_CHECKING:
+    from fird.bound import FarrowBound
 
 
 def _integer(value: int, name: str, minimum: int = 0) -> int:
@@ -472,114 +476,6 @@ def _branches(
     return result
 
 
-class FarrowCoefficientBoundConstraint(FarrowConstraint):
-    """
-    Bound actual coefficients, optionally only for selected subfilters.
-
-    ``lower`` and ``upper`` are finite scalars or sequences with one entry per
-    selected branch. Each branch entry is a scalar or a local-tap array, so
-    unequal-length branches are supported. Entries follow ``subfilters`` order,
-    or polynomial order when it is omitted. Bounds also support the nonzero-tap
-    objective/constraint without an arbitrary big-M constant.
-
-    Parameters
-    ----------
-    lower, upper : float or sequence of array-like
-        Finite coefficient endpoints, with lower no greater than upper.
-        Supply a scalar for all selected taps, or one scalar/local-tap array
-        per selected branch, in selection order.
-    subfilters : sequence of int, optional
-        Selected polynomial branch indices. Defaults to all branches in order.
-    """
-
-    def __init__(
-        self,
-        lower: float | Sequence[npt.ArrayLike],
-        upper: float | Sequence[npt.ArrayLike],
-        *,
-        subfilters: Sequence[int] | None = None,
-    ) -> None:
-        self.lower = self._limits(lower)
-        self.upper = self._limits(upper)
-        if (
-            isinstance(self.lower, float)
-            and isinstance(self.upper, float)
-            and self.lower > self.upper
-        ):
-            raise ValueError("coefficient bounds must be finite with lower <= upper")
-        self.subfilters = subfilters
-
-    @staticmethod
-    def _limits(
-        value: float | Sequence[npt.ArrayLike],
-    ) -> float | tuple[np.ndarray, ...]:
-        if np.isscalar(value) or (isinstance(value, np.ndarray) and value.ndim == 0):
-            value = float(value)
-            if not np.isfinite(value):
-                raise ValueError("coefficient bounds must be finite")
-            return value
-        values = tuple(np.asarray(branch, dtype=float).copy() for branch in value)
-        if not values or any(
-            branch.ndim > 1 or not np.all(np.isfinite(branch)) for branch in values
-        ):
-            raise ValueError(
-                "coefficient bounds must contain finite branch scalars or arrays"
-            )
-        return values
-
-    @staticmethod
-    def _branch_limits(
-        values: float | tuple[np.ndarray, ...], index: int, count: int, length: int
-    ) -> np.ndarray:
-        if isinstance(values, float):
-            return np.full(length, values)
-        if len(values) != count:
-            raise ValueError(
-                "coefficient bounds must have one entry per selected subfilter"
-            )
-        try:
-            return np.broadcast_to(values[index], (length,))
-        except ValueError as exc:
-            raise ValueError("branch bounds must match the subfilter length") from exc
-
-    def add_to_problem(self, designer: "FarrowDesigner") -> None:
-        """
-        Intersect bounds on physical coefficients, accounting for quantization.
-
-        Parameters
-        ----------
-        designer : :class:`~fird.farrow.FarrowDesigner`
-            Designer whose Pyomo model supplies the coefficients and constraints.
-        """
-        selected = _branches(designer, self.subfilters)
-        for index, p in enumerate(selected):
-            scale = designer._scales[p]
-            lower = (
-                self._branch_limits(
-                    self.lower, index, len(selected), designer.lengths[p]
-                )
-                * scale
-            )
-            upper = (
-                self._branch_limits(
-                    self.upper, index, len(selected), designer.lengths[p]
-                )
-                * scale
-            )
-            if np.any(lower > upper):
-                raise ValueError("coefficient bounds must have lower <= upper")
-            if designer.fractional_bits[p] is not None:
-                lower, upper = np.ceil(lower), np.floor(upper)
-            for n in range(designer.lengths[p]):
-                var = designer.problem.coefficients[p, n]
-                lb = lower[n] if var.lb is None else max(lower[n], var.lb)
-                ub = upper[n] if var.ub is None else min(upper[n], var.ub)
-                if lb > ub:
-                    raise ValueError("coefficient bounds have no feasible grid value")
-                var.setlb(float(lb))
-                var.setub(float(ub))
-
-
 class FarrowFixedCoefficientConstraint(FarrowConstraint):
     """
     Fix a coefficient identified by ``(subfilter, local tap index)``.
@@ -692,6 +588,10 @@ def _complexity_terms(
                     "nonzero complexity requires finite coefficient bounds on selected subfilters"
                 )
             indicator = model.nonzero_coefficients[p, n]
+            if var.lb > 0 or var.ub < 0:
+                indicator.fix(1)
+            elif var.lb == var.ub == 0:
+                indicator.fix(0)
             model.constraints.add(var >= var.lb * indicator)
             model.constraints.add(var <= var.ub * indicator)
     return [
@@ -807,6 +707,8 @@ class FarrowDesigner:
         Peak error, sampled least squares, integrated energy, or complexity.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
+    bounds : ~fird.bound.FarrowBound, optional
+        Native bounds on actual coefficient values, including gain.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).
         To center lengths [9, 7, 5] on sample 4, use offsets [0, 1, 2].
@@ -840,6 +742,7 @@ class FarrowDesigner:
         objective: FarrowObjective,
         constraints: FarrowConstraint | Sequence[FarrowConstraint] | None = None,
         *,
+        bounds: "FarrowBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
         symmetry: str | Sequence[str | None] | None = None,
@@ -923,13 +826,11 @@ class FarrowDesigner:
         )
         if any(not isinstance(c, FarrowConstraint) for c in constraints):
             raise TypeError("constraints must contain FarrowConstraint instances")
-        # Bounds must be established before creating nonzero indicators.
+        # Establish native bounds before constraints or objectives need indicators.
+        if bounds is not None:
+            bounds.apply_to(model.coefficients, self.fractional_bits)
         for constraint in constraints:
-            if isinstance(constraint, FarrowCoefficientBoundConstraint):
-                constraint.add_to_problem(self)
-        for constraint in constraints:
-            if not isinstance(constraint, FarrowCoefficientBoundConstraint):
-                constraint.add_to_problem(self)
+            constraint.add_to_problem(self)
         objective.add_to_problem(self)
 
     @property

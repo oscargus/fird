@@ -15,10 +15,10 @@ import numpy as np
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, check_available_solvers
 
-from fird.constraint import CoefficientBoundConstraint, MaxNonzeroCoefficientsConstraint
+from fird.bound import Bound, FarrowBound
+from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FarrowDesigner, FIRDesigner
 from fird.farrow import (
-    FarrowCoefficientBoundConstraint,
     FarrowDCConstraint,
     FarrowMinimaxObjective,
 )
@@ -62,7 +62,7 @@ def _quadratic_fir(*, fixed: bool = False) -> FIRDesigner:
     return FIRDesigner(
         15,
         QuadraticObjective([0, 0.2, 0.3, 1], [1, 0]),
-        CoefficientBoundConstraint(lower=-1, upper=1),
+        bounds=Bound(lower=-1, upper=1),
         fractional_bits=8 if fixed else None,
     )
 
@@ -71,10 +71,11 @@ def _farrow(*, fixed: bool = False) -> FarrowDesigner:
     return FarrowDesigner(
         [5, 3, 3],
         FarrowMinimaxObjective(np.linspace(0, 0.6, 13), np.linspace(-0.5, 0.5, 5)),
-        [FarrowCoefficientBoundConstraint(-2, 2), FarrowDCConstraint()],
+        [FarrowDCConstraint()],
         tap_offsets=[0, 1, 1],
         symmetry="alternating",
         fractional_bits=6 if fixed else None,
+        bounds=FarrowBound(lower=-2, upper=2),
     )
 
 
