@@ -12,7 +12,7 @@ from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective
 
 if TYPE_CHECKING:
-    from fird.bounder import Bound
+    from fird.bound import Bound
 
 
 class FIRDesigner:
@@ -27,7 +27,7 @@ class FIRDesigner:
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
-    bounds : ~fird.bounder.Bound, optional
+    bounds : ~fird.bound.Bound, optional
         Native bounds on independent coefficients in physical units. Finite
         endpoints also tighten sparsity links and identify mandatory nonzeros.
     fractional_bits : int, optional

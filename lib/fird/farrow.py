@@ -17,7 +17,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
 if TYPE_CHECKING:
-    from fird.bounder import FarrowBound
+    from fird.bound import FarrowBound
 
 
 def _integer(value: int, name: str, minimum: int = 0) -> int:
@@ -707,7 +707,7 @@ class FarrowDesigner:
         Peak error, sampled least squares, integrated energy, or complexity.
     constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
-    bounds : ~fird.bounder.FarrowBound, optional
+    bounds : ~fird.bound.FarrowBound, optional
         Native bounds on actual coefficient values, including gain.
     tap_offsets : sequence of int, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).

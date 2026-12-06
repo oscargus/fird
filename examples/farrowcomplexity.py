@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
-from fird.bounder import FarrowBound
+from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
     FarrowCoefficientObjective,

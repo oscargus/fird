@@ -29,7 +29,7 @@ Basic use
 
    import numpy as np
    import pyomo.environ as pyo
-   from fird.bounder import FarrowBound
+   from fird.bound import FarrowBound
    from fird.designer import FarrowDesigner
    from fird.farrow import (
        FarrowMinimaxObjective,
@@ -112,13 +112,13 @@ optimized on their grids, rather than quantized after optimization.
 ``gain`` scales actual coefficients while normalizing response specifications
 by that gain. Bounds and coefficient norms apply to the actual coefficients.
 
-``FarrowBound`` from ``fird.bounder``, passed as ``bounds=...``, bounds selected branches using scalars or
+``FarrowBound`` from ``fird.bound``, passed as ``bounds=...``, bounds selected branches using scalars or
 one scalar/local-tap array per selected branch, and
 ``FarrowFixedCoefficientConstraint`` fixes an individual local tap.
 ``FarrowDCConstraint`` requires unity DC gain for every delay through exact
 polynomial coefficient identities; its optional gain changes that target.
 
-Use :doc:`FarrowBounder <bounder>` to compute individual feasible coefficient
+Use :doc:`FarrowBoundSolver <bound>` to compute individual feasible coefficient
 ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 
 ``FarrowCoefficientObjective("l1")`` minimizes the sum of absolute coefficients.

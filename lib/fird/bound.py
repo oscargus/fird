@@ -201,7 +201,7 @@ class _FarrowFeasibilityObjective(FarrowObjective):
         designer.problem.objective = pyo.Objective(expr=0)
 
 
-class _CoefficientBounder:
+class _CoefficientBoundSolver:
     def __init__(
         self, problem: pyo.ConcreteModel, coefficients: list, scales: Sequence[int]
     ) -> None:
@@ -322,7 +322,7 @@ class _CoefficientBounder:
         return float(padding)
 
 
-class Bounder(_CoefficientBounder):
+class BoundSolver(_CoefficientBoundSolver):
     """
     Bound each independent FIR coefficient subject to a set of constraints.
 
@@ -423,7 +423,7 @@ class Bounder(_CoefficientBounder):
         return Bound(lower=lower - padding, upper=upper + padding)
 
 
-class FarrowBounder(_CoefficientBounder):
+class FarrowBoundSolver(_CoefficientBoundSolver):
     """
     Bound every local Farrow coefficient, preserving unequal branch lengths.
 
@@ -494,7 +494,7 @@ class FarrowBounder(_CoefficientBounder):
         Return per-tap bounds for ``FarrowDesigner(bounds=...)``.
 
         Padding expands endpoints in actual coefficient units; see
-        Bounder.to_bound. Reuse with the same branch layout, precision,
+        BoundSolver.to_bound. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
 
         Parameters

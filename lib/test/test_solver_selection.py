@@ -5,7 +5,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import check_available_solvers
 
-from fird.bounder import Bound
+from fird.bound import Bound
 from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FIRDesigner
 from fird.objective import LinearObjective, QuadraticObjective

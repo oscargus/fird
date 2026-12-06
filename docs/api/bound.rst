@@ -1,7 +1,7 @@
 Coefficient bounds
 ==================
 
-``Bounder`` and ``FarrowBounder`` find the feasible range of every coefficient
+``BoundSolver`` and ``FarrowBoundSolver`` find the feasible range of every coefficient
 by minimizing and maximizing it separately, keeping all constraints and
 variable domains unchanged. They take the same constructor arguments as
 ``FIRDesigner`` and ``FarrowDesigner``, respectively, except for ``objective``.
@@ -19,16 +19,16 @@ once, including symmetry-related copies.
 
 FIR example::
 
-    from fird.bounder import Bounder
+    from fird.bound import BoundSolver
     from fird.constraint import PiecewiseLinearConstraint
 
     specification = PiecewiseLinearConstraint(
         [0, 0.25, 0.55, 1], [1, 1, 0, 0], [0.08, 0.08], points=101
     )
-    bounder = Bounder(10, specification)
-    results = bounder.solve()
-    lower, upper = bounder.get_bounds()
-    coefficient_bounds = bounder.to_bound()
+    bound_solver = BoundSolver(10, specification)
+    results = bound_solver.solve()
+    lower, upper = bound_solver.get_bounds()
+    coefficient_bounds = bound_solver.to_bound()
 
 The arrays contain the independent coefficients in center-out order, matching
 ``Bound``. Pass the exported object to ``FIRDesigner(..., bounds=coefficient_bounds)``.
@@ -38,13 +38,13 @@ included with a zero interval. See
 
 Farrow example::
 
-    from fird.bounder import FarrowBound, FarrowBounder
+    from fird.bound import FarrowBound, FarrowBoundSolver
     from fird.farrow import (
         FarrowDCConstraint,
         FarrowResponseConstraint,
     )
 
-    bounder = FarrowBounder(
+    bound_solver = FarrowBoundSolver(
         [5, 3, 3],
         [
             FarrowDCConstraint(),
@@ -53,9 +53,9 @@ Farrow example::
         bounds=FarrowBound(lower=-2, upper=2),
         tap_offsets=[0, 1, 1], symmetry="alternating",
     )
-    results = bounder.solve()
-    lower, upper = bounder.get_bounds()
-    coefficient_bounds = bounder.to_bound()
+    results = bound_solver.solve()
+    lower, upper = bound_solver.get_bounds()
+    coefficient_bounds = bound_solver.to_bound()
 
 Each Farrow result is a tuple of arrays, in polynomial branch order and then
 local tap order. Unequal branch lengths are preserved; leading/trailing offset
@@ -69,7 +69,7 @@ bounds on every selected tap. Indicators are fixed to one for intervals
 excluding zero and to zero for zero intervals. Farrow counts local taps,
 including symmetric copies.
 
-Both bounders return physical, unnormalized coefficient values, including for
+Both bound solvers return physical, unnormalized coefficient values, including for
 fixed-point designs. Gain and precision must match when reusing the exported
 bounds. Keep the original constraints as well: independently attained
 endpoints do not describe the correlations between coefficients, so arbitrary
@@ -90,7 +90,7 @@ only on the incumbent. ``to_bound(padding=1e-7)`` additionally expands
 each endpoint by an absolute amount in physical coefficient units. Adjust
 padding to your solver tolerances and scale, or set it to zero for raw bounds.
 
-.. automodule:: fird.bounder
+.. automodule:: fird.bound
    :members:
    :exclude-members: OptSolver
    :inherited-members:

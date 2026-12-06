@@ -4,7 +4,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird.bounder import FarrowBound
+from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
     FarrowCoefficientNormConstraint,

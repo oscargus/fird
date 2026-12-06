@@ -15,7 +15,7 @@ import numpy as np
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, check_available_solvers
 
-from fird.bounder import Bound, FarrowBound
+from fird.bound import Bound, FarrowBound
 from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FarrowDesigner, FIRDesigner
 from fird.farrow import (

@@ -10,7 +10,7 @@ a filter without negative coefficients is designed.
 import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 
-from fird.bounder import Bound
+from fird.bound import Bound
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
 

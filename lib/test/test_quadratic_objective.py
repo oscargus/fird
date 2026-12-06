@@ -4,7 +4,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird.bounder import Bound
+from fird.bound import Bound
 from fird.constraint import (
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,

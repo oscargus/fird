@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
-from fird.bounder import Bounder
+from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import L1CoefficientsObjective
@@ -25,9 +25,9 @@ filter_order = 10
 specification = PiecewiseLinearConstraint(
     [0, 0.25, 0.55, 1], [1, 1, 0, 0], [0.08, 0.08], points=101
 )
-bounder = Bounder(filter_order, specification)
-bounder.solve()
-lower, upper = bounder.get_bounds()
+bound_solver = BoundSolver(filter_order, specification)
+bound_solver.solve()
+lower, upper = bound_solver.get_bounds()
 print("Lower coefficient bounds:", lower)
 print("Upper coefficient bounds:", upper)
 
@@ -38,7 +38,7 @@ designer = FIRDesigner(
     filter_order,
     L1CoefficientsObjective(),
     specification,
-    bounds=bounder.to_bound(),
+    bounds=bound_solver.to_bound(),
 )
 pyo.assert_optimal_termination(designer.solve())
 coefficients = designer.get_impulse_response()[filter_order // 2 :]
