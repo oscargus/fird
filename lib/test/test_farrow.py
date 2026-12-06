@@ -4,9 +4,9 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird.bounder import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
-    FarrowCoefficientBoundConstraint,
     FarrowCoefficientNormConstraint,
     FarrowCoefficientObjective,
     FarrowDCConstraint,
@@ -74,9 +74,9 @@ def test_mixed_precision_and_gain(fractional_bits: object, scip: str) -> None:
     designer = FarrowDesigner(
         [1, 1],
         FarrowLeastSquaresObjective([0], [0, 1], [0.3, 0.7]),
-        FarrowCoefficientBoundConstraint(-2, 2),
         fractional_bits=fractional_bits,
         gain=2,
+        bounds=FarrowBound(lower=-2, upper=2),
     )
     assert pyo.check_optimal_termination(designer.solve())
     expected_c0 = 0.6 if fractional_bits is None else 0.5
@@ -132,9 +132,10 @@ def test_response_bounds_and_complex_target(method: str, scip: str) -> None:
     designer = FarrowDesigner(
         [5, 3, 3],
         objective,
-        [FarrowDCConstraint(), FarrowCoefficientBoundConstraint(-2, 2)],
+        [FarrowDCConstraint()],
         tap_offsets=[0, 1, 1],
         symmetry="alternating",
+        bounds=FarrowBound(lower=-2, upper=2),
     )
     assert pyo.check_optimal_termination(designer.solve())
     target = np.exp(
@@ -227,10 +228,9 @@ def test_symmetry_fixed_coefficients_and_branch_bounds(scip: str) -> None:
         FarrowLeastSquaresObjective([0, 0.3, 0.6], [-0.5, 0, 0.5]),
         [
             FarrowFixedCoefficientConstraint(0, 1, 0.75),
-            FarrowCoefficientBoundConstraint(-0.2, 0.8, subfilters=[0]),
-            FarrowCoefficientBoundConstraint(-0.3, 0.3, subfilters=[1]),
         ],
         symmetry="alternating",
+        bounds=FarrowBound(lower=[-0.2, -0.3], upper=[0.8, 0.3]),
         fractional_bits=3,
     )
     assert pyo.check_optimal_termination(designer.solve())
@@ -252,12 +252,14 @@ def test_complexity_objective_with_hard_error_bound(norm: str, scip: str) -> Non
                 [0, 0.25, 0.5, 1],
                 [0],
                 0.05,
-                base_target := np.exp(-1j * np.pi * np.array([0, 0.25, 0.5, 1]))[
-                    :, None
-                ],
-            ),
-            FarrowCoefficientBoundConstraint(-2, 2),
+                (
+                    base_target := np.exp(-1j * np.pi * np.array([0, 0.25, 0.5, 1]))[
+                        :, None
+                    ]
+                ),
+            )
         ],
+        bounds=FarrowBound(lower=-2, upper=2),
     )
     assert pyo.check_optimal_termination(designer.solve())
     response = designer.frequency_response([0, 0.25, 0.5, 1], [0])
@@ -275,10 +277,8 @@ def test_complexity_bound_and_conversion(norm: str, scip: str) -> None:
     designer = FarrowDesigner(
         [2, 2],
         FarrowMinimaxObjective([0, 0.5], [-0.5, 0.5]),
-        [
-            complexity.to_constraint(0),
-            FarrowCoefficientBoundConstraint(-2, 2, subfilters=[1]),
-        ],
+        [complexity.to_constraint(0)],
+        bounds=FarrowBound(subfilters=[1], lower=-2, upper=2),
     )
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_subfilters()[1], [0, 0], atol=1e-5)
@@ -412,10 +412,7 @@ def test_invalid_constraints_and_grid_values() -> None:
         )
     with pytest.raises(ValueError, match="feasible grid"):
         FarrowDesigner(
-            [1],
-            objective,
-            FarrowCoefficientBoundConstraint(0.1, 0.2),
-            fractional_bits=2,
+            [1], objective, fractional_bits=2, bounds=FarrowBound(lower=0.1, upper=0.2)
         )
     with pytest.raises(ValueError, match="finite coefficient bounds"):
         FarrowDesigner([1], FarrowCoefficientObjective("nonzero"))
@@ -490,11 +487,11 @@ def test_coefficient_bounds_intersect_on_grid() -> None:
     designer = FarrowDesigner(
         [2, 1],
         FarrowLeastSquaresObjective([0], [0]),
-        [
-            FarrowCoefficientBoundConstraint(-1.1, 1.1),
-            FarrowCoefficientBoundConstraint(-0.3, 0.6, subfilters=[1]),
-        ],
+        bounds=FarrowBound(lower=-1.1, upper=1.1),
         fractional_bits=[2, 1],
+    )
+    FarrowBound(lower=-0.3, upper=0.6, subfilters=[1]).apply_to(
+        designer.problem.coefficients, designer.fractional_bits
     )
     assert designer.problem.coefficients[0, 0].bounds == (-4, 4)
     assert designer.problem.coefficients[1, 0].bounds == (0, 1)

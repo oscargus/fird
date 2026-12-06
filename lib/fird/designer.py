@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import apytypes as apy
 import numpy as np
@@ -9,6 +10,9 @@ from pyomo.opt import OptSolver, SolverResults
 from fird.constraint import Constraint
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective
+
+if TYPE_CHECKING:
+    from fird.bounder import Bound
 
 
 class FIRDesigner:
@@ -23,6 +27,9 @@ class FIRDesigner:
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
+    bounds : ~fird.bounder.Bound, optional
+        Native bounds on independent coefficients in physical units. Finite
+        endpoints also tighten sparsity links and identify mandatory nonzeros.
     fractional_bits : int, optional
         Number of fractional bits for fixed-point coefficients.
         If not provided, continuous (floating-point) coefficients are used.
@@ -40,10 +47,10 @@ class FIRDesigner:
         bounds, L1 limits, and bigM apply to the actual, unnormalized coefficients.
         For an interpolating Nyquist filter, set gain to the Nyquist factor.
     bigM : float, default: 100
-        The big-M value to use for Linf constraints.
-        An estimate of the maximum absolute coefficient value expected.
-        Smaller values gives tighter constraints and faster solving times,
-        but may lead to worse approximations if set too small.
+        Fallback magnitude limit for sparsity links on unbounded coefficient
+        sides. Finite coefficient endpoints replace this value on their side.
+        Smaller values tighten the formulation, but may exclude feasible
+        coefficients when no explicit bound is supplied.
     """
 
     __slots__ = (
@@ -67,6 +74,7 @@ class FIRDesigner:
         objective: Objective,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
+        bounds: "Bound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool = True,
         cascade_filter: npt.ArrayLike | None = None,
@@ -105,6 +113,8 @@ class FIRDesigner:
         self._coefficients = self._problem.FilterTap
         if not even_symmetry and not self._odd_order:
             self._coefficients[0].fix(0)
+        if bounds is not None:
+            bounds.apply_to(self._coefficients, fractional_bits)
         self._even_symmetry = even_symmetry
         self._cascade_filter = cascade_filter
         self._period = period
@@ -178,21 +188,21 @@ class FIRDesigner:
                 )
         if need_Linf:
             frac_scale = 2**fractional_bits if fractional_bits is not None else 1
-            for i in range(filter_order // 2 + 1):
-                if need_L1:
-                    self._problem.constraints.add(
-                        self._L1_coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
-                    )
-                else:
-                    self._problem.constraints.add(
-                        self._coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
-                    )
-                    self._problem.constraints.add(
-                        -self._coefficients[i]
-                        <= self._bigM * frac_scale * self._Linf_coefficients[i]
-                    )
+            for i, coefficient in self._coefficients.items():
+                indicator = self._Linf_coefficients[i]
+                low, high = coefficient.bounds
+                if coefficient.fixed:
+                    low = high = pyo.value(coefficient)
+                if (low is not None and low > 0) or (high is not None and high < 0):
+                    indicator.fix(1)
+                elif low == high == 0:
+                    indicator.fix(0)
+                # Explicit finite bounds replace the fallback M independently
+                # on each side, including when their magnitudes exceed bigM.
+                low = -self._bigM * frac_scale if low is None else low
+                high = self._bigM * frac_scale if high is None else high
+                self._problem.constraints.add(coefficient >= low * indicator)
+                self._problem.constraints.add(coefficient <= high * indicator)
 
     def solve(self, solver: str | OptSolver | None = None) -> SolverResults:
         """

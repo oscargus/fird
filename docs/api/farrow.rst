@@ -29,11 +29,11 @@ Basic use
 
    import numpy as np
    import pyomo.environ as pyo
+   from fird.bounder import FarrowBound
    from fird.designer import FarrowDesigner
    from fird.farrow import (
        FarrowMinimaxObjective,
        FarrowDCConstraint,
-       FarrowCoefficientBoundConstraint,
    )
 
    objective = FarrowMinimaxObjective(
@@ -41,7 +41,7 @@ Basic use
    )
    designer = FarrowDesigner(
        [5, 3, 3], objective,
-       [FarrowDCConstraint(), FarrowCoefficientBoundConstraint(-2, 2)],
+       FarrowDCConstraint(), bounds=FarrowBound(lower=-2, upper=2),
        tap_offsets=[0, 1, 1], symmetry="alternating",
    )
    pyo.assert_optimal_termination(designer.solve())
@@ -112,14 +112,14 @@ optimized on their grids, rather than quantized after optimization.
 ``gain`` scales actual coefficients while normalizing response specifications
 by that gain. Bounds and coefficient norms apply to the actual coefficients.
 
-``FarrowCoefficientBoundConstraint`` bounds selected branches using scalars or
+``FarrowBound`` from ``fird.bounder``, passed as ``bounds=...``, bounds selected branches using scalars or
 one scalar/local-tap array per selected branch, and
 ``FarrowFixedCoefficientConstraint`` fixes an individual local tap.
 ``FarrowDCConstraint`` requires unity DC gain for every delay through exact
 polynomial coefficient identities; its optional gain changes that target.
 
 Use :doc:`FarrowBounder <bounder>` to compute individual feasible coefficient
-ranges and export them as a reusable per-tap bound constraint.
+ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 
 ``FarrowCoefficientObjective("l1")`` minimizes the sum of absolute coefficients.
 ``FarrowCoefficientObjective("nonzero")`` minimizes nonzero tap count using

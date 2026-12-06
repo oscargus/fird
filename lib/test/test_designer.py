@@ -2,8 +2,8 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird.bounder import Bound
 from fird.constraint import (
-    CoefficientBoundConstraint,
     L1CoefficientsConstraint,
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
@@ -129,9 +129,7 @@ def test_configured_solver_and_resolve() -> None:
     assert pyo.check_optimal_termination(designer.solve(solver))
 
     # A configured persistent solver must also see constraints added after a solve.
-    CoefficientBoundConstraint(upper=0.25).add_to_problem(
-        designer._problem, designer._coefficients
-    )
+    Bound(upper=0.25).apply_to(designer._coefficients)
     assert pyo.check_optimal_termination(designer.solve(solver))
     assert designer.objective_value == pytest.approx(0.25)
 
@@ -152,12 +150,12 @@ def test_coefficient_constraints_and_objectives(
         [
             NyquistConstraint(2),
             LinearConstraint([0], [1], [0]),
-            CoefficientBoundConstraint(lower=-1, upper=1),
             L1CoefficientsConstraint(1.5),
             MaxNonzeroCoefficientsConstraint(2),
         ],
         gain=2,
         fractional_bits=fractional_bits,
+        bounds=Bound(lower=-1, upper=1),
     )
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [0.5, 1, 0.5])

@@ -37,7 +37,8 @@ print("Upper coefficient bounds:", upper)
 designer = FIRDesigner(
     filter_order,
     L1CoefficientsObjective(),
-    [specification, bounder.to_constraint()],
+    specification,
+    bounds=bounder.to_bound(),
 )
 pyo.assert_optimal_termination(designer.solve())
 coefficients = designer.get_impulse_response()[filter_order // 2 :]

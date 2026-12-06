@@ -4,8 +4,8 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird.bounder import Bound
 from fird.constraint import (
-    CoefficientBoundConstraint,
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
 )
@@ -133,11 +133,9 @@ def test_quadratic_preserves_integer_and_binary_domains() -> None:
     designer = FIRDesigner(
         4,
         QuadraticObjective([0.5, 1], [0]),
-        [
-            CoefficientBoundConstraint(lower=-1, upper=1),
-            MaxNonzeroCoefficientsConstraint(2),
-        ],
+        [MaxNonzeroCoefficientsConstraint(2)],
         fractional_bits=3,
+        bounds=Bound(lower=-1, upper=1),
     )
     assert all(var.is_integer() for var in designer._coefficients.values())
     assert all(var.is_binary() for var in designer._Linf_coefficients.values())

@@ -469,82 +469,16 @@ class FunctionLinearConstraint(LinearConstraint):
                 )
 
 
-class CoefficientBoundConstraint(Constraint):
-    """
-    Constraint that bounds coefficient values.
-
-    Bounds are scalar or have one value per independent coefficient, ordered
-    from the center outwards. Use ``float(inf)`` or
-    ``float(nan)`` in an array for values that should not be bounded.
-
-    Parameters
-    ----------
-    upper : 1D-array, int, or float, optional
-        Upper bound for coefficient values.
-    lower : 1D-array, int, or float, optional
-        Lower bound for coefficient values.
-    """
-
-    __slots__ = ("_lower", "_upper")
-
-    def __init__(
-        self,
-        upper: npt.ArrayLike | int | float | None = None,
-        lower: npt.ArrayLike | int | float | None = None,
-    ) -> None:
-        self._upper = upper
-        self._lower = lower
-
-    def add_to_problem(
-        self,
-        problem: pyo.ConcreteModel,
-        coefficients: pyo.Var,
-        *,
-        odd_order: bool = True,
-        fractional_bits: int | None = None,
-        even_symmetry: bool = True,
-        cascade_filter: npt.ArrayLike | None = None,
-        period: int = 1,
-        gain: float = 1,
-        Linf_coefficients: pyo.Var | None = None,
-        L1_coefficients: pyo.Var | None = None,
-    ) -> None:
-        # doc-string inherited
-        # Broadcast into local arrays so the same constraint can be reused with
-        # different filter orders without changing its scalar bounds.
-        shape = (len(coefficients),)
-        lower = np.broadcast_to(
-            np.asarray(-np.inf if self._lower is None else self._lower, dtype=float),
-            shape,
-        )
-        upper = np.broadcast_to(
-            np.asarray(np.inf if self._upper is None else self._upper, dtype=float),
-            shape,
-        )
-        if fractional_bits is not None:
-            scale = 2**fractional_bits
-            lower = np.ceil(lower * scale)
-            upper = np.floor(upper * scale)
-        for (i, coefficient), low, high in zip(
-            coefficients.items(), lower, upper, strict=True
-        ):
-            if np.isfinite(low):
-                problem.constraints.add(coefficient >= low)
-                if Linf_coefficients is not None:
-                    indicator = Linf_coefficients[i]
-                    problem.constraints.add(
-                        indicator == 1 if low > 0 else coefficient >= low * indicator
-                    )
-            if np.isfinite(high):
-                problem.constraints.add(coefficient <= high)
-                if Linf_coefficients is not None:
-                    indicator = Linf_coefficients[i]
-                    problem.constraints.add(
-                        indicator == 1 if high < 0 else coefficient <= high * indicator
-                    )
-
-
 class MaxNonzeroCoefficientsConstraint(Constraint):
+    """
+    Limit the number of nonzero independent coefficients.
+
+    FIRDesigner fixes sparsity indicators from coefficient variable bounds:
+    intervals excluding zero always count, and zero intervals never count.
+    Remaining indicators use the finite endpoints for their linking bounds.
+    Symmetry-related coefficient copies are counted once.
+    """
+
     __slots__ = ("_max_nonzero",)
     _need_Linf = True
 
@@ -631,7 +565,7 @@ class L1CoefficientsConstraint(Constraint):
         return L1CoefficientsObjective()
 
 
-class NyquistConstraint(CoefficientBoundConstraint):
+class NyquistConstraint(Constraint):
     """
     Nyquist (Mth-band) filter constraint.
 
