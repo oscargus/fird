@@ -224,10 +224,11 @@ use different axes for the frequency view and the complex-plane view:
    from fird.constraint import ResponseErrorConstraint
 
    limit = ResponseErrorConstraint([-0.5, 0.5], [1j, -1j], 0.1, weights=[1, 2])
-   limit.plot(ax_frequency, component="imag", frequency_scale=1)
+   limit.plot(ax_frequency, component="magnitude_bounds", frequency_scale=1)
    limit.plot_region(ax_complex, index=1)
 
-The second plot is a disk boundary centered at :math:`-j` with radius
+The first plot shows the lower and upper magnitudes of each error disk;
+it does not show the phase restriction. The second plot is a disk boundary centered at :math:`-j` with radius
 :math:`0.05`. With the linear method it is the inscribed polygon actually
 used by the solver. Least-squares constraints instead plot their objective's
 target: the bound on total squared error is not a pointwise tolerance.

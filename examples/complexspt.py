@@ -1,16 +1,13 @@
 r"""
-=======================================
-Complex FIR design with few SPT digits
-=======================================
+==========================================
+One-sided complex bandpass with SPT digits
+==========================================
 
-Minimize the total nonzero signed-power-of-two digits in the real and imaginary
-coefficient components. First compute component intervals under the response
-constraints, then reuse them in the SPT design on the same fixed-point grid.
-The component formulation extends :ref:`SPT minimization <ref-spt2001>`;
-see :ref:`complex-spt` for counting conventions.
-
-Response bounds apply at design points. A separate dense grid checks the error
-between those points without certifying a continuous-frequency bound.
+As in :ref:`sphx_glr_examples_complexfir.py`, pass a band of positive
+frequencies with a delayed unit response and reject its negative-frequency
+image. Here the objective is to minimize the total number of nonzero
+signed-power-of-two (SPT) digits in the real and imaginary tap components.
+See :ref:`ref-spt2001` and :ref:`complex-spt` for the counting conventions.
 """
 
 import matplotlib.pyplot as plt
@@ -23,69 +20,93 @@ from fird.designer import FIRDesigner
 from fird.objective import SPTTermObjective
 
 # %%
-# The target contains independent complex taps, so both signs of frequency
-# are specified. The physical coefficient gain is retained in the returned taps.
-reference = np.array([0.5 + 0.25j, -0.25 + 0.5j])
-frequencies = np.linspace(-1, 1, 9)
-gain = 2
-fractional_bits = 4
-error_limit = 0.03
-target = (
-    np.polynomial.polynomial.polyval(np.exp(-1j * np.pi * frequencies), reference)
-    / gain
+# Use wider transitions than the continuous-coefficient example so a short
+# fixed-point filter suffices. Bound the complex error about the delayed
+# target in the passband and about zero in the stopbands. Inscribed polygons
+# keep both the coefficient-bound solves and the SPT design linear in the
+# integer variables.
+filter_order = 4
+delay = filter_order / 2
+passband = np.linspace(0.28, 0.52, 9)
+stopband = np.r_[np.linspace(-1, -0.12, 23), np.linspace(0.92, 1, 3)]
+pass_limit = 0.15
+stop_limit = 0.16
+pass_spec = ResponseErrorConstraint(
+    passband, np.exp(-1j * np.pi * passband * delay), pass_limit, method="linear"
 )
-specification = ResponseErrorConstraint(frequencies, target, error_limit)
-settings = {
-    "coefficient_domain": "complex",
-    "fractional_bits": fractional_bits,
-    "gain": gain,
-}
+stop_spec = ResponseErrorConstraint(stopband, 0, stop_limit, method="linear")
+settings = {"coefficient_domain": "complex", "symmetry": "none", "fractional_bits": 4}
 
-bounder = BoundSolver(1, specification, **settings)
-bounder.solve()  # Raises if any endpoint is not solved to optimality.
+bounder = BoundSolver(filter_order, [pass_spec, stop_spec], **settings)
+bounder.solve()  # Raises unless every endpoint is solved to optimality.
 component_bounds = bounder.to_bound()
 
 # %%
-# The default counts both components. A per-coefficient budget is applied to
-# each component separately; the objective counts their sum across all taps.
+# Show each component's lower and upper bounds in causal tap order, without
+# mirroring: all taps are independent.
+fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7, 5), layout="constrained")
+indices = np.arange(filter_order + 1)
+for ax, bounds, label in (
+    (axes[0], component_bounds.real, "Real"),
+    (axes[1], component_bounds.imag, "Imaginary"),
+):
+    bounds.plot(ax, whole=False, label="Feasible interval", linewidth=3)
+    ax.set(ylabel=f"{label} coefficient", xticks=indices)
+    ax.grid(alpha=0.3)
+axes[0].legend()
+axes[1].set_xlabel("Tap index")
+plt.show()
+
+# %%
+# The exported intervals restrict the digit search; they do not replace the
+# response constraints. Allow up to two digits per real or imaginary component.
 designer = FIRDesigner(
-    1,
+    filter_order,
     SPTTermObjective(),
-    [specification, SPTTermConstraint(per_coefficient_terms=2)],
+    [pass_spec, stop_spec, SPTTermConstraint(per_coefficient_terms=2)],
     bounds=component_bounds,
     **settings,
 )
 pyo.assert_optimal_termination(designer.solve())
-coefficients = designer.get_impulse_response()
-print(f"Physical coefficients: {coefficients}")
-print(f"Total SPT component digits: {designer.objective_value:g}")
+print(f"Minimum total SPT digits: {designer.objective_value:g}")
 
-dense = np.linspace(-1, 1, 2001)
-desired = (
-    np.polynomial.polynomial.polyval(np.exp(-1j * np.pi * dense), reference) / gain
+# %%
+# Check a separate dense grid. The magnitude envelope shows the band edges,
+# but magnitude alone does not test the passband phase. Report the full
+# complex passband error as well. Neither check certifies the intervals
+# between samples.
+dense = np.linspace(-1, 1, 8001)
+response = designer.frequency_response(dense)
+in_pass = (dense >= passband[0]) & (dense <= passband[-1])
+in_stop = (dense <= -0.12) | (dense >= 0.92)
+pass_target = np.exp(-1j * np.pi * dense[in_pass] * delay)
+print(
+    f"Dense-grid passband peak error: {max(abs(response[in_pass] - pass_target)):.6g}"
 )
-error = abs(designer.frequency_response(dense) - desired)
-print(f"Dense-grid peak complex error: {error.max():.6g}")
+print(f"Dense-grid stopband peak magnitude: {max(abs(response[in_stop])):.6g}")
 
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
-axes[0].plot(dense, error, label="Complex-response error")
-axes[0].plot(
-    frequencies,
-    specification.error_bounds / specification.weights,
-    "k.",
-    label="Design-point limit",
+axes[0].plot(dense, abs(response), label="Magnitude")
+pass_spec.plot(
+    axes[0], component="magnitude_bounds", frequency_scale=1, label="Passband limits"
 )
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Error magnitude")
-# Inspect the actual complex response and its admissible disk at DC.
-dc_index = np.flatnonzero(frequencies == 0).item()
-dc_response = designer.frequency_response(frequencies[dc_index : dc_index + 1])[0]
-region_ax = axes[0].inset_axes([0.63, 0.30, 0.31, 0.46])
-specification.plot_region(region_ax, dc_index, color="k", linewidth=1)
-region_ax.plot(dc_response.real, dc_response.imag, "o", markersize=4)
-region_ax.set(xlabel="Real", ylabel="Imaginary", title="Response at DC")
+stop_spec.plot(
+    axes[0],
+    component="magnitude_bounds",
+    frequency_scale=1,
+    color="k",
+    label="Stopband limits",
+)
+axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude")
+axes[0].legend(loc="upper left")
+center = len(passband) // 2
+region = axes[0].inset_axes([0.10, 0.27, 0.25, 0.32])
+pass_spec.plot_region(region, center, color="k")
+sample = designer.frequency_response(passband)[center]
+region.plot(sample.real, sample.imag, "C0o")
+region.set_title(f"Complex response at {passband[center]:g}", fontsize=9)
 designer.plot_impulse_response(axes[1])
+axes[1].legend()
 for ax in axes:
     ax.grid(alpha=0.3)
-axes[0].legend(loc="center left")
-axes[1].legend()
 plt.show()

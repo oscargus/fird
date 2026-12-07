@@ -99,6 +99,18 @@ def test_error_region(method: Literal["linear", "quadratic"]) -> None:
         np.testing.assert_allclose(abs(x - 2), np.sqrt(2))
 
 
+def test_complex_error_magnitude_bounds() -> None:
+    ax = Figure().subplots()
+    spec = ResponseErrorConstraint(
+        [-1, 0, 1], [0, 1j, 3 + 4j], [1, 2, 3], weights=[2, 1, 3]
+    )
+    spec.plot(ax, component="magnitude_bounds", frequency_scale=1)
+    lower, upper = ax.lines
+    np.testing.assert_allclose(lower.get_xdata(), [-1, 0, 1])
+    np.testing.assert_allclose(lower.get_ydata(), [0, 0, 4])
+    np.testing.assert_allclose(upper.get_ydata(), [0.5, 3, 6])
+
+
 def test_dispersion_and_integrated_constraints() -> None:
     ax = Figure().subplots()
     constraint = ChromaticDispersionConstraint(2, [-0.5, 1], bound=1)

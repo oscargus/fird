@@ -276,6 +276,49 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         if np.any(self.error_bounds < 0):
             raise ValueError("error_bounds must be nonnegative")
 
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        component: Literal[
+            "real", "imag", "magnitude", "phase", "magnitude_bounds"
+        ] = "magnitude",
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot a target component or the magnitude limits implied by the error bound.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        component : :obj:`Literal["real", "imag", "magnitude", "phase", "magnitude_bounds"] <typing.Literal>`
+            Plot the real part, imaginary part, magnitude (default), or phase
+            in radians of the target. "magnitude_bounds" instead plots the
+            minimum and maximum magnitudes of each sampled error disk. These
+            also bound the inscribed polygon when the linear method is used.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        if component != "magnitude_bounds":
+            super().plot(
+                ax, frequency_scale=frequency_scale, component=component, **kwargs
+            )
+            return
+        magnitude = np.abs(self._target_values())
+        radius = self.error_bounds / self.weights
+        frequencies = self.frequencies * frequency_scale
+        (lower,) = ax.plot(
+            frequencies, np.maximum(0, magnitude - radius), ".", **kwargs
+        )
+        upper_style = {**kwargs, "label": "_nolegend_"}
+        if "c" not in upper_style:
+            upper_style.setdefault("color", lower.get_color())
+        ax.plot(frequencies, magnitude + radius, ".", **upper_style)
+
     def plot_region(self, ax: "Axes", index: int, **kwargs: object) -> None:
         r"""
         Draw the feasible normalized response at one sample in the complex plane.
