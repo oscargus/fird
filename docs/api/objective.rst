@@ -7,6 +7,82 @@ combinations. This preserves specification weights and reported objective units.
 The solve-time ``constraint_scale`` similarly scales active constraint equations.
 See :ref:`solver-scaling`.
 
+Sampled signed-amplitude objectives
+-----------------------------------
+
+:class:`~fird.objective.LinearObjective` minimizes weighted peak error on an
+explicit frequency grid:
+
+.. math::
+
+   J=\max_i W_i\left|H_R\left(f_i\right)-D_i\right|.
+
+Here :math:`H_R` is the gain-normalized signed zero-phase amplitude, and
+frequencies are normalized to Nyquist. For antisymmetric filters, the amplitude
+convention also removes the factor :math:`-j`. Weights multiply amplitude error;
+larger weights give the corresponding frequencies greater importance.
+The objective and reported value use weighted amplitude units. Check a
+separate dense grid for peaks between design samples.
+
+:class:`~fird.objective.PiecewiseLinearObjective` specifies band endpoint pairs
+in ``bounds`` and one ``desired_values`` entry per endpoint. Targets interpolate
+linearly within each band. Repeat endpoint values for a constant band target.
+``weights`` supplies one constant weight per band, defaulting to one. For example:
+
+.. code-block:: python
+
+   from fird.objective import PiecewiseLinearObjective
+
+   error = PiecewiseLinearObjective(
+       [0, 0.3, 0.5, 1],
+       [1, 1, 0, 0],
+       [1, 10],
+       points=[201, 301],
+   )
+   limits = error.to_constraint(0.01)
+
+This gives stopband error ten times the passband weight. The converted
+constraint permits passband deviation :math:`0.01` and stopband deviation
+:math:`0.001` at the stored samples. Conversion divides the bound by each
+weight and requires finite, strictly positive weights.
+
+``points`` specifies samples per band, including both endpoints; it defaults
+to 100. Supply one integer for every band or a sequence of counts. Gaps
+contribute no error, and touching bands keep both endpoint specifications.
+These are sample counts, not continuous-frequency guarantees. See
+:ref:`linear programming FIR design <ref-rabiner1972>` for background.
+
+:class:`~fird.objective.FunctionLinearObjective` uses the same sampling controls
+with one callable shared across all bands. The callable receives a scalar
+frequency and returns ``(desired, weight)``; a scalar return value uses weight
+one. For example,
+``FunctionLinearObjective([0, 0.3], lambda f: (1 - f**2, 2), points=301)``
+approximates a curved signed-amplitude target. Optimization and constraint
+conversion use stored samples, while plotting evaluates the target again.
+The ``weight`` returned here multiplies amplitude error. In
+:class:`~fird.objective.FunctionQuadraticObjective`, weights instead enter
+the squared-error integral once.
+
+Sampled pulse-shaping targets
+-----------------------------
+
+:class:`~fird.objective.RaisedCosineLinearObjective` and
+:class:`~fird.objective.RootRaisedCosineLinearObjective` minimize sampled peak
+signed-amplitude error against raised-cosine and nonnegative square-root
+raised-cosine targets. Both accept ``rolloff`` in :math:`\left[0,1\right]`,
+positive integer ``sps`` (samples per symbol, default 2), and ``points``
+(default 1000). Sampling covers the full Nyquist interval with unit weights.
+The transition endpoints :math:`\frac{1-\alpha}{s}` and
+:math:`\frac{1+\alpha}{s}` need not coincide with samples. Zero rolloff gives
+a rectangular target. Any transition portion above Nyquist is excluded.
+
+For example, ``RootRaisedCosineLinearObjective(0.25, sps=4, points=2001)``
+constructs a sampled minimax criterion. By comparison,
+:class:`~fird.objective.RaisedCosineQuadraticObjective` and
+:class:`~fird.objective.RootRaisedCosineQuadraticObjective` integrate squared
+amplitude error analytically and take no sample-count argument. See
+:ref:`sphx_glr_examples_raisedcosine.py` for pulse-shaping designs.
+
 Magnitude-only objectives
 -------------------------
 

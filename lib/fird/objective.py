@@ -42,6 +42,21 @@ if TYPE_CHECKING:
 
 
 class Objective(ABC):
+    """
+    Abstract base class for FIR filter design objectives.
+
+    Subclasses implement :meth:`expression` to return a scalar cost and add
+    any required auxiliary model components. The designer creates the Pyomo
+    objective and selects an appropriate solver.
+
+    Objectives support addition and multiplication by finite nonnegative
+    weights through :class:`CompoundObjective`. Use :class:`MinimaxObjective`
+    to minimize the maximum of several costs instead. Component costs retain
+    their own units; weights do not normalize them automatically.
+    Conversion with :meth:`to_constraint` is available only for objectives
+    with a corresponding constraint formulation.
+    """
+
     _supports_complex_response: bool = False
     _need_L1: bool = False
     _need_Linf: bool = False
@@ -818,7 +833,7 @@ class LinearObjective(Objective):
         \mathrm{subject\ to} & W\left(f\right)\left|H_R\left(f\right) - D\left(f\right)\right|  \leq \delta
         \end{array}
 
-    where :math:`H_R\left(f\right)` is the gain-normalized zero-phase magnitude response.
+    where :math:`H_R\left(f\right)` is the gain-normalized signed zero-phase amplitude.
     For antisymmetric filters, the real amplitude is defined by removing both
     the linear phase and the factor :math:`-j` from the frequency response.
 
@@ -1606,6 +1621,54 @@ class RootRaisedCosineQuadraticObjective(RaisedCosineQuadraticObjective):
 
 
 class PiecewiseLinearObjective(LinearObjective):
+    r"""
+    Minimize sampled weighted peak error against piecewise-linear targets.
+
+    Parameters
+    ----------
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Band endpoint pairs normalized to Nyquist, for example
+        ``[0, 0.3, 0.5, 1]``. Gaps between bands contribute no error.
+    desired_values : :class:`~collections.abc.Sequence` of :class:`float`
+        One gain-normalized signed zero-phase amplitude target per endpoint,
+        with the same length as ``bounds``. Targets interpolate linearly
+        within each band. Repeat endpoint targets for a constant band target.
+    weights : :class:`~collections.abc.Sequence` of :class:`float`, optional
+        One nonnegative amplitude-error weight per band; defaults to one.
+        Larger weights penalize the corresponding band's error more strongly.
+        Zero gives that band's samples no error penalty.
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Equally spaced samples per band, including endpoints; defaults to
+        100. An integer applies to every band; a sequence supplies one count
+        per band. Use at least two samples per band.
+
+    See Also
+    --------
+    LinearObjective : Explicit frequency grids and signed-amplitude convention.
+    FunctionLinearObjective : Sample a callable target and weight.
+    PiecewiseQuadraticObjective : Integrate weighted squared error analytically.
+    fird.constraint.PiecewiseLinearConstraint : Impose fixed band tolerances.
+
+    Notes
+    -----
+    Minimizes :math:`\max_i W_i\left|H_R\left(f_i\right)-D_i\right|`.
+    Weights multiply amplitude error. The cost is in weighted amplitude units,
+    and no bounds are guaranteed between samples. Touching bands retain both
+    endpoint specifications. Plotting draws each band's target separately.
+
+    Inherited conversion with :meth:`LinearObjective.to_constraint` turns a
+    weighted peak-error bound into sampled deviations by dividing the bound
+    by each weight. Conversion requires finite, strictly positive weights.
+
+    Examples
+    --------
+    Weight stopband amplitude error ten times as strongly as passband error:
+
+    >>> error = PiecewiseLinearObjective(
+    ...     [0, 0.3, 0.5, 1], [1, 1, 0, 0], [1, 10], points=[201, 301]
+    ... )
+    """
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -1699,6 +1762,44 @@ class PiecewiseLinearObjective(LinearObjective):
 
 
 class FunctionLinearObjective(LinearObjective):
+    """
+    Minimize sampled weighted peak error using a callable band specification.
+
+    Parameters
+    ----------
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Band endpoint pairs normalized to Nyquist. Gaps contribute no error.
+    function : :class:`~collections.abc.Callable`
+        Shared callable receiving a scalar normalized frequency and returning
+        a tuple ``(desired, weight)``. A scalar return value specifies the
+        target with weight one. Targets are gain-normalized signed zero-phase
+        amplitudes; nonnegative weights multiply amplitude error. A zero
+        weight gives the corresponding sample no error penalty.
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Equally spaced samples per band, including endpoints; defaults to
+        100. An integer applies to every band; a sequence supplies one count
+        per band. Use at least two samples per band.
+
+    See Also
+    --------
+    LinearObjective : Error criterion and conversion to amplitude constraints.
+    PiecewiseLinearObjective : Specify targets at band endpoints.
+    FunctionQuadraticObjective : Integrate an interpolated callable specification.
+
+    Notes
+    -----
+    The callable is sampled at construction. Optimization and conversion to
+    a constraint use these stored samples, whereas plotting evaluates the
+    target again on the same grids. Use a deterministic callable for
+    consistent plots. Limits apply only at sampled frequencies, and touching
+    bands keep both endpoint specifications. Constraint conversion requires
+    finite, strictly positive weights.
+
+    Examples
+    --------
+    >>> error = FunctionLinearObjective([0, 0.3], lambda f: (1 - f**2, 2), points=301)
+    """
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -1792,6 +1893,48 @@ class FunctionLinearObjective(LinearObjective):
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):
+    r"""
+    Minimize sampled peak amplitude error against a raised-cosine target.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`. Zero gives a rectangular
+        target, with value one at the band edge.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol. The transition endpoints are
+        :math:`\frac{1-\alpha}{s}` and :math:`\frac{1+\alpha}{s}`, where
+        :math:`\alpha` is ``rolloff`` and :math:`s` is ``sps``.
+    points : :class:`int`, default: 1000
+        Equally spaced frequency samples over the full Nyquist interval,
+        including both endpoints. Use at least two samples.
+
+    See Also
+    --------
+    RootRaisedCosineLinearObjective : Use the nonnegative square-root target.
+    RaisedCosineQuadraticObjective : Integrate squared error without sampling.
+
+    Notes
+    -----
+    Uses unit amplitude-error weights on :math:`\left[0,1\right]`.
+    For positive rolloff, the target is one below the transition and zero
+    above it. Within the transition, with :math:`l=\frac{1-\alpha}{s}`,
+
+    .. math::
+
+       D\left(f\right)=\frac{1+\cos\left(\frac{\pi s}{2\alpha}
+       \left(f-l\right)\right)}{2}.
+
+    The signed-amplitude minimax criterion follows :class:`LinearObjective`.
+    Sampling stops at Nyquist even if the transition extends above it.
+    Transition endpoints need not lie on the uniform grid. Increase ``points``
+    and check a separate dense grid for peaks between samples.
+
+    Examples
+    --------
+    >>> error = RaisedCosineLinearObjective(0.25, sps=4, points=2001)
+    """
+
     def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
         self._rolloff = rolloff
         self._sps = sps
@@ -1817,6 +1960,42 @@ class RaisedCosineLinearObjective(FunctionLinearObjective):
 
 
 class RootRaisedCosineLinearObjective(FunctionLinearObjective):
+    r"""
+    Minimize sampled peak error against a root-raised-cosine amplitude.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`. Zero gives a rectangular
+        target, with value one at the band edge.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol. Transition endpoints are
+        :math:`\frac{1-\alpha}{s}` and :math:`\frac{1+\alpha}{s}`, where
+        :math:`\alpha` is ``rolloff`` and :math:`s` is ``sps``.
+    points : :class:`int`, default: 1000
+        Equally spaced samples over the full Nyquist interval, including both
+        endpoints. Use at least two samples.
+
+    See Also
+    --------
+    RaisedCosineLinearObjective : Define the raised-cosine amplitude target.
+    RootRaisedCosineQuadraticObjective : Integrate squared error analytically.
+
+    Notes
+    -----
+    The desired amplitude is :math:`\sqrt{D_{\mathrm{RC}}\left(f\right)}`,
+    the nonnegative square root of the target in
+    :class:`RaisedCosineLinearObjective`. Weights are one throughout
+    :math:`\left[0,1\right]`. This minimizes signed-amplitude error at sampled
+    frequencies, with the conventions of :class:`LinearObjective`.
+    It does not minimize squared error in power. Transition endpoints need
+    not lie on the grid, and there is no guarantee between sampled points.
+
+    Examples
+    --------
+    >>> error = RootRaisedCosineLinearObjective(0.25, sps=4, points=2001)
+    """
+
     def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
         self._rolloff = rolloff
         self._sps = sps

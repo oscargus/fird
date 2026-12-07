@@ -564,7 +564,7 @@ class LinearConstraint(Constraint):
 
         \left|H_R\left(f\right) - D\left(f\right)\right|  \leq \delta\left(f\right)
 
-    where :math:`H_R\left(f\right)` is the gain-normalized zero-phase magnitude response.
+    where :math:`H_R\left(f\right)` is the gain-normalized signed zero-phase amplitude.
     For antisymmetric filters, the real amplitude is defined by removing both
     the linear phase and the factor :math:`-j` from the frequency response.
     This can be rewritten as
@@ -749,6 +749,55 @@ class LinearConstraint(Constraint):
 
 
 class PiecewiseLinearConstraint(LinearConstraint):
+    r"""
+    Bound sampled signed amplitude around piecewise-linear band targets.
+
+    Parameters
+    ----------
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Band endpoint pairs normalized to Nyquist, for example
+        ``[0, 0.3, 0.5, 1]``. Gaps between bands are unspecified.
+    desired_values : :class:`~collections.abc.Sequence` of :class:`float`
+        One signed zero-phase amplitude target per endpoint, with the same
+        length as ``bounds``. Targets are linearly interpolated in each band.
+        Repeat a target at both endpoints for a constant band target.
+    deviations : :class:`~collections.abc.Sequence` of :class:`float`
+        One nonnegative absolute amplitude tolerance per band, constant
+        throughout that band. Zero imposes equality at the sampled points.
+        Targets and deviations use the designer's gain-normalized units.
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Equally spaced samples per band, including both endpoints; defaults
+        to 100. An integer applies to every band; a sequence supplies one
+        count per band. Use at least two samples per band.
+
+    See Also
+    --------
+    PiecewiseFunctionConstraint : Sample callable targets and deviations.
+    PiecewiseLinearMagnitudeBoundsConstraint : Bound magnitude without a phase target.
+    PiecewiseQuadraticConstraint : Bound integrated squared response error.
+
+    Notes
+    -----
+    Imposes :math:`\left|H_R\left(f_i\right)-D\left(f_i\right)\right|\leq\delta_i`, using the signed
+    amplitude convention of :class:`LinearConstraint`. These are sampled
+    linear inequalities; they do not guarantee limits between grid points.
+    Touching bands retain both endpoint specifications. Plotting draws the
+    target and tolerance envelopes separately for each band.
+
+    Inherited conversion with :meth:`LinearConstraint.to_objective` uses
+    inverse-deviation weights and requires strictly positive deviations.
+    Keep zero-deviation equalities as separate constraints.
+
+    Examples
+    --------
+    Specify a passband tolerance of :math:`0.01` and a stopband tolerance of
+    :math:`0.001`, leaving the transition unconstrained:
+
+    >>> limits = PiecewiseLinearConstraint(
+    ...     [0, 0.3, 0.5, 1], [1, 1, 0, 0], [0.01, 0.001], points=[201, 301]
+    ... )
+    """
+
     __slots__ = ("_bound_pairs", "_desired_values_pairs", "_deviations", "_points")
 
     def __init__(
@@ -903,6 +952,49 @@ class PiecewiseFunctionConstraint(LinearConstraint):
 
 
 class FunctionLinearConstraint(LinearConstraint):
+    """
+    Bound sampled signed amplitude using one callable across all bands.
+
+    Parameters
+    ----------
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Band endpoint pairs normalized to Nyquist. Gaps are unspecified.
+    function : :class:`~collections.abc.Callable`
+        Function receiving a scalar normalized frequency and returning a
+        tuple ``(desired, deviation)``. A scalar return value specifies the
+        desired amplitude with deviation one. Desired values are signed
+        zero-phase amplitudes; deviations are nonnegative absolute tolerances.
+        Both use the designer's gain-normalized units. Zero deviation imposes
+        equality at the sampled frequency.
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Equally spaced samples per band, including both endpoints; defaults
+        to 100. An integer applies to every band; a sequence supplies one
+        count per band. Use at least two samples per band.
+
+    See Also
+    --------
+    LinearConstraint : Signed-amplitude convention and objective conversion.
+    PiecewiseFunctionConstraint : Shared or bandwise callable specifications.
+
+    Notes
+    -----
+    Optimization and conversion to an objective use samples stored at
+    construction. Plotting evaluates the callable again on the same grids,
+    so use a deterministic callable for consistent plots. Limits hold only
+    at sampled frequencies, and touching bands keep both endpoint samples.
+    Conversion to an objective requires strictly positive deviations.
+
+    For separate callables per band and the ``sample_number`` sampling
+    parameter, use :class:`PiecewiseFunctionConstraint`. For a bound on an
+    integrated squared-error measure, use :class:`FunctionQuadraticConstraint`.
+
+    Examples
+    --------
+    >>> limits = FunctionLinearConstraint(
+    ...     [0, 0.3], lambda f: (1 - f**2, 0.01), points=301
+    ... )
+    """
+
     __slots__ = ("_bound_pairs", "_function", "_points")
 
     def __init__(

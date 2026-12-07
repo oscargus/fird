@@ -1,6 +1,62 @@
 Constraint
 ==========
 
+Signed-amplitude limits
+-----------------------
+
+:class:`~fird.constraint.LinearConstraint` limits the gain-normalized signed
+zero-phase amplitude at explicitly supplied frequencies:
+
+.. math::
+
+   \left|H_R\left(f_i\right)-D_i\right|\leq\delta_i.
+
+Frequencies are normalized to Nyquist. The amplitude convention removes linear
+phase and, for antisymmetric filters, the factor :math:`-j`. Negative targets
+are supported. These limits apply at the supplied samples; check a separate
+dense grid for peaks between them. A zero deviation imposes an exact sampled
+equality, subject to solver feasibility tolerances.
+
+:class:`~fird.constraint.PiecewiseLinearConstraint` samples bands specified by
+endpoint pairs in ``bounds``. Supply one ``desired_values`` entry per endpoint
+and one constant ``deviations`` entry per band. Targets interpolate linearly
+within a band; repeat endpoint values for a constant target. ``points`` is a
+sample count per band, including endpoints, and defaults to 100. It accepts a
+single integer or a sequence of counts. Gaps remain unspecified. For example:
+
+.. code-block:: python
+
+   from fird.constraint import PiecewiseLinearConstraint
+
+   limits = PiecewiseLinearConstraint(
+       [0, 0.3, 0.5, 1],
+       [1, 1, 0, 0],
+       [0.01, 0.001],
+       points=[201, 301],
+   )
+
+This bounds passband amplitude between :math:`0.99` and :math:`1.01`, and
+stopband amplitude between :math:`-0.001` and :math:`0.001`, at the design
+samples. See :ref:`sphx_glr_examples_interpolatedfir.py` and
+:ref:`sphx_glr_examples_multistageinterpolation.py` for stage and cascade limits.
+
+:class:`~fird.constraint.FunctionLinearConstraint` uses one callable across all
+bands and the same ``points`` sampling control. The callable takes a scalar
+frequency and returns ``(desired, deviation)``; a scalar return value uses
+deviation one. For example,
+``FunctionLinearConstraint([0, 0.3], lambda f: (1 - f**2, 0.01), points=301)``
+samples a curved target. Optimization uses samples stored at construction,
+whereas plotting evaluates the callable again. Use
+:class:`~fird.constraint.PiecewiseFunctionConstraint` for separate callables
+per band; that class names its sample-count argument ``sample_number``.
+
+Linear amplitude constraints convert to minimax objectives with
+``limits.to_objective()`` using inverse-deviation weights, normalized so the
+largest deviation has weight one. Conversion requires finite, strictly
+positive deviations; retain exact equalities as separate constraints.
+See :ref:`linear programming foundations <ref-rabiner1972>` for FIR design
+with simultaneous time- and frequency-domain constraints.
+
 Magnitude-only masks
 --------------------
 

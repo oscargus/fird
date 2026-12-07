@@ -1,11 +1,15 @@
 # Guidance for AI contributors
 
-## Equations and references
+## Equations
 
 Use math mode for every equation in prose: Sphinx `:math:` for inline equations
 and `.. math::` for displayed equations in reStructuredText and example
 commentary; use Markdown math in Markdown files. Use raw Python docstrings
 when they contain LaTeX backslashes.
+Use \left and \right to get correct height of brackets etc.
+Prefer to use \frac over /, especially in stand-alone equations.
+
+## References
 
 Put bibliographic references in [docs/references.rst](docs/references.rst).
 Give each reference a stable Sphinx label and include its authors, title,
@@ -13,6 +17,12 @@ publication, year, and DOI or primary-source link. Link documentation,
 docstrings, and gallery example commentary to the reference using `:ref:`;
 avoid maintaining duplicate bibliography entries in individual API pages.
 Identify the relevant equation numbers when an implementation follows a paper.
+
+## Documentation
+
+- Use links when specifying types in the documentation.
+- Also use links when referring to fird-classes in documentation.
+- For str-arguments, state the options in the doc-string and type as Literal.
 
 ## Documentation and gallery validation
 
