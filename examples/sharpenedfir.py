@@ -3,30 +3,32 @@
 Sharpening a low-pass filter
 ============================
 
-Design a short symmetric low-pass prototype, then reduce its passband ripple
-and stopband leakage by reusing its coefficients three times. This is the
-cubic sharpener of :ref:`ref-kaiser-hamming1977`: it requires no second
-optimization, but triples the filter order and group delay.
+Design a minimax low-pass prototype, then apply the cubic sharpener of
+:ref:`ref-kaiser-hamming1977`. Compare that sequential design with a joint
+redesign that fits the final response while retaining one shared tap bank.
 """
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
+from fird.bound import Bound
 from fird.designer import FIRDesigner
 from fird.joint import JointFIRDesigner
 from fird.objective import CompoundObjective, PiecewiseLinearObjective
 from fird.structures import sharpened_fir
 
 # %%
-# Minimize the largest sampled signed-amplitude error across the two bands,
-# leaving the transition unconstrained. An even prototype order gives the
+# Minimize the largest weighted signed-amplitude error at the design points,
+# weighting stopband errors three times as strongly as passband errors.
+# Leave the transition unconstrained. An even prototype order gives the
 # integer group delay needed to align the sharpening branches.
-pass_edge, stop_edge = 0.3, 0.5
+pass_edge, stop_edge = 0.25, 0.65
 target = PiecewiseLinearObjective(
-    [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], points=101
+    [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], weights=[1, 3], points=31
 )
-prototype = FIRDesigner(12, target)
+order = 6
+prototype = FIRDesigner(order, target)
 pyo.assert_optimal_termination(prototype.solve())
 
 # %%
@@ -35,46 +37,91 @@ pyo.assert_optimal_termination(prototype.solve())
 # :math:`A` to :math:`P(A)=3A^2-2A^3`. Its slope vanishes at both zero and
 # one, so small amplitude errors in either band become second-order errors.
 # Pass the designed taps as a fixed stage; no coefficients remain to fit.
-network = sharpened_fir(prototype.get_impulse_response())
-filters = JointFIRDesigner(network.filters, CompoundObjective([]))
+taps = prototype.get_impulse_response()
+fixed = sharpened_fir(taps)
+sequential = JointFIRDesigner(fixed.filters, CompoundObjective([]))
 
 # %%
-# Compare the two responses on a finer grid than the design grid. The left
-# panel shows stopband attenuation; the right removes each filter's own delay
-# so the residual passband ripple is visible on a linear scale. The printed
-# peaks are sampled measurements, not continuous-frequency guarantees.
+# Build the same structure with a tunable prototype. The diagram shows the
+# repeated filter and the delayed bypass used to form its complement.
+network = sharpened_fir(order)
+network.total  # noqa: B018 -- Display the signal-flow graph in the gallery.
+
+# %%
+# Bind the minimax objective to the total, not the prototype. All three uses
+# of the prototype now change together. Start with the separate design in
+# center-out coefficient order and bound the taps for the nonlinear solver.
+bank = network.banks["prototype"]
+joint = JointFIRDesigner(
+    network.filters,
+    network.total.objective(target),
+    bounds={bank: Bound(lower=-1, upper=1)},
+)
+pyo.assert_optimal_termination(
+    joint.solve(initial_coefficients={bank: taps[order // 2 :]})
+)
+
+# %%
+# Compare the two prototypes and their sharpened responses on a finer grid
+# than the design grid. Shading marks the bands included in the objective;
+# the insets compare passband ripple on the same dB scale.
+# The printed peaks are sampled measurements, not
+# continuous-frequency guarantees.
+# Refitting trades some stopband attenuation for less passband ripple:
+# it minimizes the larger of the two weighted errors, not each independently.
 frequency = np.linspace(0, 1, 5001)
 passband = frequency <= pass_edge
 stopband = frequency >= stop_edge
-fig, (full, zoom) = plt.subplots(1, 2, figsize=(9, 3.5), layout="constrained")
-for name, label in [("prototype", "Prototype"), ("total", "Sharpened")]:
-    response = filters.frequency_response(name, frequency)
+designs = [(sequential, "Before refit", "C0"), (joint, "After refit", "C1")]
+panels = [("prototype", "Prototype"), ("total", "Sharpened")]
+fig, axes = plt.subplots(
+    1, 2, sharex=True, sharey=True, figsize=(9, 3.5), layout="constrained"
+)
+for ax, (name, title) in zip(axes, panels, strict=True):
+    inset = ax.inset_axes([0.11, 0.19, 0.44, 0.34])
     delay = network.filters[name].group_delay
-    amplitude = (response * np.exp(1j * np.pi * frequency * delay)).real
-    ripple = np.max(np.abs(amplitude[passband] - 1))
-    peak = np.max(np.abs(response[stopband]))
-    print(
-        f"{label}: delay {delay:g} samples, passband error {ripple:.5f}, stopband peak {peak:.5f}"
+    for design, label, color in designs:
+        response = design.frequency_response(name, frequency)
+        amplitude = (response * np.exp(1j * np.pi * frequency * delay)).real
+        ripple = np.max(np.abs(amplitude[passband] - 1))
+        peak = np.max(np.abs(response[stopband]))
+        print(
+            f"{title} ({label}): passband error {ripple:.5f}, stopband peak {peak:.5f}"
+        )
+        magnitude_db = 20 * np.log10(np.maximum(abs(response), 1e-8))
+        ax.plot(frequency, magnitude_db, label=label, color=color)
+        inset.plot(frequency[passband], magnitude_db[passband], color=color)
+    target.plot(
+        ax, frequency_scale=1, plot_db=True, desired_line="k--", plot_range=True
     )
-    full.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
-    zoom.plot(frequency[passband], amplitude[passband])
-target.plot(zoom, frequency_scale=1, plot_db=False, desired_line="k--")
-full.set(
-    xlabel="Frequency normalized to Nyquist", ylabel="Magnitude (dB)", ylim=(-80, 3)
-)
-full.legend()
-zoom.set(
-    xlabel="Frequency normalized to Nyquist",
-    ylabel="Signed amplitude",
-    xlim=(0, pass_edge),
-    ylim=(1 - 0.06, 1 + 0.06),
-)
+    target.plot(inset, frequency_scale=1, plot_db=True, desired_line="k--")
+    inset.set(
+        xlim=(0, pass_edge), ylim=(-1, 1), xticks=[0, pass_edge], yticks=[-1, 0, 1]
+    )
+    inset.tick_params(labelsize=8)
+    ax.indicate_inset_zoom(inset, edgecolor="black")
+    ax.set(title=title, xlabel="Frequency normalized to Nyquist", ylim=(-70, 3))
+    ax.legend(loc="lower right")
+axes[0].set_ylabel("Magnitude (dB)")
 plt.show()
 
 # %%
-# The sharpened impulse response is longer but remains symmetric about its
-# new group delay.
-fig, ax = plt.subplots(layout="constrained")
-filters.plot_impulse_response(ax, "total")
-ax.set_title("Sharpened low-pass impulse response")
+# Compare taps on the same amplitude scale. Each pair of stems is offset
+# slightly around its integer sample index so both designs remain visible.
+fig, axes = plt.subplots(1, 2, sharey=True, figsize=(9, 3.5), layout="constrained")
+for ax, (name, title) in zip(axes, panels, strict=True):
+    for (design, label, color), offset in zip(designs, [-0.08, 0.08], strict=True):
+        taps = design.get_impulse_response(name)
+        ax.stem(
+            np.arange(len(taps)) + offset,
+            taps,
+            linefmt=color,
+            markerfmt=f"{color}o",
+            basefmt=" ",
+            label=label,
+        )
+    ax.axhline(0, color="0.5", linewidth=0.8, zorder=0)
+    ax.set(title=title, xlabel="Sample index")
+    ax.legend()
+axes[0].set_ylabel("Impulse response")
 plt.show()
