@@ -14,8 +14,9 @@ import numpy as np
 import pyomo.environ as pyo
 
 from fird.bound import Bound
-from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+from fird.joint import FIRCoefficients, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
+from fird.structures import tapped_cascade
 
 # %%
 # A symmetric subfilter :math:`P(z)` of order :math:`2d` delays its input by
@@ -33,11 +34,8 @@ delay = len(subfilter) // 2
 pass_edge, stop_edge = 0.25, 0.55
 error = PiecewiseLinearObjective([0, pass_edge, stop_edge, 1], [1, 1, 0, 0], points=41)
 weights = [FIRCoefficients(0, bounds=Bound(lower=-10, upper=10)) for _ in range(3)]
-bypass = FIRView(weights[0]).delay(2 * delay)
-first = FIRView(weights[1], cascade_filter=subfilter).delay(delay)
-second = FIRView(weights[2], cascade_filter=np.convolve(subfilter, subfilter))
-fixed_total = bypass + first + second
-fixed = JointFIRDesigner({"total": fixed_total}, fixed_total.objective(error))
+fixed_network = tapped_cascade(stage=subfilter, repeats=2, weights=weights)
+fixed = JointFIRDesigner(fixed_network.filters, fixed_network.total.objective(error))
 pyo.assert_optimal_termination(fixed.solve())
 
 # %%
@@ -46,21 +44,16 @@ pyo.assert_optimal_termination(fixed.solve())
 # the zero-phase subfilter amplitude can be absorbed by the outer polynomial.
 # The outermost symmetric tap pair remains free to change the subfilter shape.
 center, adjacent = subfilter[delay : delay + 2]
-bank = FIRCoefficients(
-    2 * delay,
-    bounds=Bound(lower=[center, adjacent, -0.5], upper=[center, adjacent, 0.5]),
-)
-p = FIRView(bank)
-stage_two = p * p
-joint_total = (
-    bypass + p * FIRView(weights[1]).delay(delay) + stage_two * FIRView(weights[2])
-)
-joint_total  # noqa: B018 -- Show the first stage feeding both downstream paths.
+network = tapped_cascade(stage=2 * delay, repeats=2, weights=weights)
+bank = network.banks["stage"]
+network.total  # noqa: B018 -- Show the first stage feeding both downstream paths.
 
 # %%
 # Initialize the joint design with the weights from the fixed-subfilter design.
 joint = JointFIRDesigner(
-    {"total": joint_total, "subfilter": p}, joint_total.objective(error)
+    network.filters,
+    network.total.objective(error),
+    bounds={bank: Bound(lower=[center, adjacent, -0.5], upper=[center, adjacent, 0.5])},
 )
 start = {weight: fixed.get_coefficients(weight) for weight in weights}
 start[bank] = subfilter[delay:]
@@ -85,7 +78,7 @@ for label, design in [("Supplied subfilter", fixed), ("Joint design", joint)]:
     print(f"{label}: passband error {ripple:.5f}, stopband peak {peak:.5f}")
     print("Outer weights:", [float(design.get_coefficients(w)[0]) for w in weights])
     ax.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
-print("Joint subfilter:", joint.get_impulse_response("subfilter"))
+print("Joint subfilter:", joint.get_impulse_response("stage"))
 error.plot(ax, frequency_scale=1, plot_db=True, desired_line="k--")
 ax.axvspan(pass_edge, stop_edge, color="0.9", zorder=0)
 ax.set(xlabel="Frequency normalized to Nyquist", ylabel="Magnitude (dB)", ylim=(-65, 3))

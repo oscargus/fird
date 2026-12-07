@@ -88,6 +88,11 @@ class FIRExpression:
         length, offset, _, _ = self._layout()
         return (length - 1) / 2 + offset
 
+    @property
+    def normalization_gain(self) -> float:
+        """Return the positive gain used to normalize the composite response."""
+        return self._layout()[3]
+
     def __mul__(self, other: object) -> "FIRExpression":
         """
         Cascade expressions, or apply a finite real physical multiplier.
@@ -288,6 +293,22 @@ class FIRDelay(FIRExpression):
 
     def _layout(self) -> tuple[int, int, bool, float]:
         return 1, self.samples, True, self.gain
+
+
+@dataclass(frozen=True, eq=False)
+class _FixedFIR(FIRExpression):
+    taps: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not all(map(isfinite, self.taps)):
+            raise ValueError("fixed taps must be finite")
+        if self.taps != self.taps[::-1] and self.taps != tuple(
+            -x for x in reversed(self.taps)
+        ):
+            raise ValueError("fixed taps must be symmetric or antisymmetric")
+
+    def _layout(self) -> tuple[int, int, bool, float]:
+        return len(self.taps), 0, self.taps == self.taps[::-1], 1.0
 
 
 def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:

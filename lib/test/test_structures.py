@@ -1,0 +1,64 @@
+"""Regression tests for named FIR interconnections."""
+
+import numpy as np
+import pyomo.environ as pyo
+import pytest
+
+from fird.bound import Bound
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+from fird.objective import CompoundObjective, LinearObjective
+from fird.structures import FIRStructure, frm, interpolated_fir, tapped_cascade
+
+
+def _response(network: FIRStructure) -> np.ndarray:
+    design = JointFIRDesigner(network.filters, CompoundObjective([]))
+    return design.get_impulse_response("total")
+
+
+def test_final_rate_spacings() -> None:
+    network = interpolated_fir([[1, 2, 1], [1, -1], [2, 2]], spacings=[5, 2, 1])
+    first = np.zeros(11)
+    first[::5] = [1, 2, 1]
+    expected = np.convolve(np.convolve(first, [1, 0, -1]), [2, 2])
+    np.testing.assert_array_equal(_response(network), expected)
+
+
+def test_nested_frm_complement_gain_and_alignment() -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=1, upper=1))
+    inner = frm(FIRView(bank, gain=2), [1, 2, 1], [3], factor=1)
+    # Inner direct branch [1, 2, 1] plus delayed complement (2-1)*3.
+    outer = frm(inner.total, [2], [1], factor=2)
+    design = JointFIRDesigner(outer.filters, CompoundObjective([]))
+    pyo.assert_optimal_termination(design.solve(initial_coefficients={bank: [1]}))
+    np.testing.assert_allclose(design.get_impulse_response("total"), [1, 0, 7, 0, 1])
+    assert inner.banks["model"] is bank
+
+
+def test_tapped_fixed_and_shared() -> None:
+    fixed = tapped_cascade(stage=[1, 2, 1], repeats=2)
+    design = JointFIRDesigner(
+        fixed.filters, fixed.total.objective(LinearObjective([0], [1], [1]))
+    )
+    assert design.is_convex()
+    assert all(
+        c.body.polynomial_degree() <= 1
+        for c in design.problem.component_data_objects(pyo.Constraint, active=True)
+    )
+    assert set(fixed.banks) == {"weight_0", "weight_1", "weight_2"}
+    direct = tapped_cascade(stage=[1, 2, 1], repeats=2, weights=[[3], [2], [1]])
+    np.testing.assert_array_equal(_response(direct), [1, 6, 13, 6, 1])
+    shared = tapped_cascade(stage=4, repeats=2)
+    separate = tapped_cascade(stages=[4, 4])
+    assert len(shared.banks) == 4
+    assert separate.banks["stage_0"] is not separate.banks["stage_1"]
+
+
+def test_incompatible_inputs() -> None:
+    with pytest.raises(ValueError, match="integer model"):
+        frm(3, 0, 0, factor=1)
+    with pytest.raises(ValueError, match="whole number"):
+        tapped_cascade(stage=1)
+    with pytest.raises(ValueError, match="real tap vector"):
+        interpolated_fir([[1j]], spacings=[1])
+    with pytest.raises(ValueError, match="one weight"):
+        tapped_cascade(stage=2, weights=[0])

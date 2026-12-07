@@ -34,7 +34,7 @@ from fird.constraint import (
     SPTTermConstraint,
 )
 from fird.designer import FIRDesigner
-from fird.expression import FIRDelay, FIRExpression, _nodes, _Operation
+from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _nodes, _Operation
 from fird.objective import (
     CompoundObjective,
     L1CoefficientsObjective,
@@ -706,6 +706,7 @@ class JointFIRDesigner:
         bindings.extend(constraints)
         views = _nodes(tuple(filters.values()))
         self._nodes = views
+        self._constant_taps: dict[FIRExpression, list] = {}
         if any(
             isinstance(binding.target, FIRExpression) and binding.target not in views
             for binding in bindings
@@ -827,6 +828,8 @@ class JointFIRDesigner:
             constraint.add_to_problem(model, None)
 
     def _core_taps(self, node: FIRExpression) -> list:
+        if node in self._constant_taps:
+            return self._constant_taps[node]
         local = self.problem._joint_contexts[node]
         right = [
             v / 2 ** (local._fractional_bits or 0) for v in local._coefficients.values()
@@ -846,8 +849,8 @@ class JointFIRDesigner:
         return taps
 
     def _expression_taps(self, node: FIRExpression, *, realized: bool = False) -> list:
-        if isinstance(node, FIRDelay):
-            return [node.gain]
+        if isinstance(node, (_FixedFIR, FIRDelay)):
+            return list(node.taps) if isinstance(node, _FixedFIR) else [node.gain]
         read = self._realized_core if realized else self._core_taps
         a = read(node.inputs[0])
         if node.kind == "cascade":
@@ -870,6 +873,8 @@ class JointFIRDesigner:
         return a
 
     def _realized_core(self, node: FIRExpression) -> list:
+        if node in self._constant_taps:
+            return self._constant_taps[node]
         if not isinstance(node, FIRView):
             return self._expression_taps(node, realized=True)
         values = [
@@ -892,7 +897,15 @@ class JointFIRDesigner:
         length, _, symmetry, gain = node._layout()
         taps = self._expression_taps(node)
         independent = taps[length // 2 :]
-        if isinstance(node, _Operation) and node.kind == "cascade":
+        # Keep a known prefix numeric: auxiliary variables here would turn a
+        # later cascade with a tunable weight into a bilinear constraint.
+        if all(isinstance(tap, Real) for tap in taps):
+            self._constant_taps[node] = taps
+        if (
+            isinstance(node, _Operation)
+            and node.kind == "cascade"
+            and node not in self._constant_taps
+        ):
             intervals = [compute_bounds_on_expr(tap) for tap in independent]
             local = FIRDesigner(
                 length - 1,
