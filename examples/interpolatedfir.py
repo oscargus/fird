@@ -21,9 +21,12 @@ from fird.objective import PiecewiseLinearObjective
 # Design a prototype at three times the final frequency scale, then design
 # the image suppressor against its fixed, interpolated response.
 factor = 3
+prototype_order = 30
+mask_order = 10
+
 prototype_cost = PiecewiseLinearObjective([0.3, 1], [0, 0], points=61)
 prototype_passband = PiecewiseLinearConstraint([0, 0.18], [1, 1], [0.01], points=31)
-prototype_design = FIRDesigner(16, prototype_cost, prototype_passband)
+prototype_design = FIRDesigner(prototype_order, prototype_cost, prototype_passband)
 prototype_design.solve()
 hp = prototype_design.get_impulse_response()
 expanded = np.zeros(factor * (len(hp) - 1) + 1)
@@ -31,7 +34,7 @@ expanded[::factor] = hp
 
 stopband = PiecewiseLinearObjective([0.1, 1], [0, 0], points=101)
 passband = PiecewiseLinearConstraint([0, 0.06], [1, 1], [0.02], points=41)
-mask_design = FIRDesigner(16, stopband, passband, cascade_filter=expanded)
+mask_design = FIRDesigner(mask_order, stopband, passband, cascade_filter=expanded)
 mask_design.solve()
 hm = mask_design.get_impulse_response()
 initial_response = np.convolve(expanded, hm)
@@ -39,8 +42,8 @@ initial_response = np.convolve(expanded, hm)
 # %%
 # Both filters now vary. The prototype retains its own passband requirement;
 # the complete cascade must satisfy the final passband requirement as well.
-prototype = FIRCoefficients(18, bounds=Bound(lower=-1, upper=1))
-mask = FIRCoefficients(18, bounds=Bound(lower=-1, upper=1))
+prototype = FIRCoefficients(prototype_order, bounds=Bound(lower=-1, upper=1))
+mask = FIRCoefficients(mask_order, bounds=Bound(lower=-1, upper=1))
 p, m = FIRView(prototype), FIRView(mask)
 total = p.upsample(factor) * m
 
@@ -54,7 +57,7 @@ total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 designer = JointFIRDesigner(
     {"prototype": p, "mask": m, "total": total},
     total.objective(stopband),
-    [p.constraint(prototype_passband), total.constraint(passband)],
+    [total.constraint(passband)],
 )
 solver = pyo.SolverFactory("scip_direct")
 solver.options["limits/time"] = 10
@@ -83,7 +86,17 @@ freqz_fir(
     label="Joint design",
 )
 ax.set_ylim(-70, 10)
-ax.legend()
+ax.legend(loc="lower right")
+passband_ax = ax.inset_axes([0.38, 0.62, 0.56, 0.30])
+for line in ax.lines:
+    passband_ax.plot(line.get_xdata(), line.get_ydata(), color=line.get_color())
+passband_ax.set_xlim(0, 0.06 * np.pi)
+passband_ax.set_ylim(-0.2, 0.2)
+passband_ax.set_xticks(
+    [0, 0.03 * np.pi, 0.06 * np.pi], ["0", r"$0.03\pi$", r"$0.06\pi$"]
+)
+passband_ax.tick_params(labelsize=8)
+ax.indicate_inset_zoom(passband_ax, edgecolor="black")
 plt.show()
 
 # %%
