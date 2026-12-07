@@ -57,6 +57,37 @@ antisymmetric filters is symmetric; their convolution determines its response
 sign. A known ``FIRView(cascade_filter=...)`` must itself have structural
 symmetry or antisymmetry when the view is used in an interconnection.
 
+Graphical display
+-----------------
+
+Expressions provide an SVG representation in Jupyter and other frontends
+supporting IPython SVG rich display. Install ``fird[visualization]`` and the
+Graphviz application, with its ``dot`` executable on ``PATH``. If either is
+unavailable, automatic display falls back to the ordinary text representation.
+
+For example, evaluate the last line in a notebook cell::
+
+    from fird.expression import FIRDelay
+    from fird.joint import FIRCoefficients, FIRView
+
+    prototype = FIRView(FIRCoefficients(4)).upsample(3)
+    mask = FIRView(FIRCoefficients(2))
+    overall = prototype * mask + (FIRDelay(6) - prototype) * mask
+    overall
+
+The diagram shows signal flow from left to right, including signed summing
+inputs, physical multipliers, and delays. Each distinct view receives a filter
+label; repeated occurrences keep that label but have separate signal paths.
+Each filter block includes the complete view, including its tap period and
+known cascade. Interpolating coefficients changes the filter argument to
+:math:`z^M` and scales delays, rather than introducing a signal-rate converter.
+These are structural diagrams, available before solving; they do not display
+optimized coefficient values. Layout is intended for small interconnections.
+
+Use ``overall.to_graphviz()`` to customize the graph or export it, for example
+``overall.to_graphviz().render("interconnection", format="svg")``. Explicit
+rendering reports missing dependencies instead of falling back to text.
+
 Stage and whole-system specifications
 -------------------------------------
 

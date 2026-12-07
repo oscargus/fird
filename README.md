@@ -51,6 +51,15 @@ documentation dependencies to run them:
 python -m pip install ".[docs]"
 ```
 
+Documentation builds and graphical filter representations also require the
+Graphviz application, with its `dot` executable on `PATH`. On Debian or Ubuntu,
+install it with:
+
+```sh
+sudo apt-get update
+sudo apt-get install graphviz
+```
+
 ## Design an FIR filter
 
 Design a 32-tap lowpass filter with unity passband gain, minimizing the largest
@@ -185,6 +194,11 @@ Install an editable checkout and run the tests with
 python -m pip install -e ".[test]"
 python -m pytest lib/test
 ```
+
+The test and documentation extras both include the Graphviz Python package.
+Install the Graphviz application as described above to run the SVG rendering
+tests; these tests skip when `dot` is unavailable. CI installs Graphviz and
+checks `dot -V` before running tests and building documentation.
 
 Run the solver benchmarks after installing the documentation dependencies:
 

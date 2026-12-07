@@ -47,7 +47,7 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # Design second-stage filter subject to an upsampled version of the first-stage filter.
@@ -81,7 +81,7 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # Now redesign the first-stage filter subject to the second-stage filter. As the first-stage filter is periodic when considering the
@@ -110,7 +110,7 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # The new first-stage filter does not lead to an improved total response.
@@ -133,7 +133,7 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # Redesign second-stage filter subject to an upsampled version of the redesigned first-stage filter.
@@ -165,7 +165,7 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # It may now be possible to obtain a slightly better second-stage filter and so on.
@@ -181,6 +181,14 @@ second_bank = FIRCoefficients(17, bounds=Bound(lower=-1, upper=1))
 first = FIRView(first_bank)
 second = FIRView(second_bank)
 overall = first.upsample(2) * second
+
+# %%
+# At the final sample rate, the first stage has the argument :math:`z^2`.
+# This diagram represents coefficient interpolation in the equivalent cascade.
+overall  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
+
+# %%
+# Jointly refine the two stages from the alternating solution.
 joint = JointFIRDesigner(
     {"first": first, "second": second, "overall": overall},
     overall.objective(total_objective),
@@ -214,7 +222,7 @@ freqz_fir(combined, ax=ax, style="magnitude", label="Alternating design")
 freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint re-optimization")
 ax.set_ylim(-140, 5)
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Plot the jointly optimized stages at the final sample rate and their total
@@ -239,4 +247,4 @@ axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()

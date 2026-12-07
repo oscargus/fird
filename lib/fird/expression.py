@@ -3,10 +3,13 @@
 from dataclasses import dataclass
 from math import isclose, isfinite
 from numbers import Integral, Real
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fird.constraint import Constraint
 from fird.objective import Objective
+
+if TYPE_CHECKING:
+    from graphviz import Digraph
 
 
 def _samples(value: int, name: str, minimum: int = 0) -> int:
@@ -30,6 +33,54 @@ class FIRExpression:
 
     def _layout(self) -> tuple[int, int, bool, float]:
         raise NotImplementedError
+
+    def to_graphviz(self) -> "Digraph":
+        """
+        Build a left-to-right signal-flow diagram of this expression.
+
+        Returns
+        -------
+        graphviz.Digraph
+            Editable graph, suitable for display or export with ``render``.
+
+        Notes
+        -----
+        Requires the optional ``graphviz`` Python package. Rendering also
+        requires the Graphviz ``dot`` executable. SVG rich display uses this
+        graph automatically in compatible IPython frontends.
+
+        Repeated leaves have the same filter label but separate signal paths.
+        Coefficient interpolation changes filter arguments and delays; it does
+        not represent signal-rate conversion. Layout is intended for small
+        interconnections and may become crowded for large expressions.
+        """
+        from fird._expression_graph import expression_graph  # noqa: PLC0415
+
+        return expression_graph(self)
+
+    def _repr_svg_(self) -> str | None:
+        """Return SVG for rich display, or None when Graphviz is unavailable."""
+        try:
+            graph = self.to_graphviz()
+        except ModuleNotFoundError as error:
+            if error.name != "graphviz":
+                raise
+            return None
+
+        from graphviz import ExecutableNotFound  # noqa: PLC0415
+
+        try:
+            return graph.pipe(format="svg", encoding="utf-8")
+        except ExecutableNotFound:
+            return None
+
+    def _repr_html_(self) -> str | None:
+        """Return inline SVG for HTML frontends, including Sphinx Gallery."""
+        svg = self._repr_svg_()
+        if svg is None:
+            return None
+        # HTML embeds the SVG element without the XML declaration or doctype.
+        return svg[svg.index("<svg") :]
 
     @property
     def group_delay(self) -> float:

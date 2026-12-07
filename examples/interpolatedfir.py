@@ -39,10 +39,18 @@ initial_response = np.convolve(expanded, hm)
 # %%
 # Both filters now vary. The prototype retains its own passband requirement;
 # the complete cascade must satisfy the final passband requirement as well.
-prototype = FIRCoefficients(16, bounds=Bound(lower=-1, upper=1))
-mask = FIRCoefficients(16, bounds=Bound(lower=-1, upper=1))
+prototype = FIRCoefficients(18, bounds=Bound(lower=-1, upper=1))
+mask = FIRCoefficients(18, bounds=Bound(lower=-1, upper=1))
 p, m = FIRView(prototype), FIRView(mask)
 total = p.upsample(factor) * m
+
+# %%
+# The signal-flow diagram shows the interpolated prototype :math:`H_1(z^3)`
+# followed by the masking filter :math:`H_2(z)`, at the final sample rate.
+total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
+
+# %%
+# Refine both stages under the prototype and whole-system specifications.
 designer = JointFIRDesigner(
     {"prototype": p, "mask": m, "total": total},
     total.objective(stopband),
@@ -74,9 +82,9 @@ freqz_fir(
     style="magnitude",
     label="Joint design",
 )
-ax.set_ylim(-120, 5)
+ax.set_ylim(-70, 10)
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Plot each filter at the final sample rate to show the model's images and
@@ -92,6 +100,6 @@ for title, sequential_taps, joint_taps in [
     freqz_fir(sequential_taps, ax=ax, style="magnitude", label="Sequential design")
     freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint design")
     ax.set_title(title)
-    ax.set_ylim(-120, 5)
+    ax.set_ylim(-70, 10)
     ax.legend()
-    fig.show()
+    plt.show()

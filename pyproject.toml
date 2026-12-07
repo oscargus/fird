@@ -30,7 +30,8 @@ classifiers = [
 Repository = "https://gitlab.liu.se/oscgu95/fird"
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "graphviz"]
+visualization = ["graphviz"]
 docs = [
     "sphinx",
     "furo",

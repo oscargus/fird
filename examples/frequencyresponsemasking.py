@@ -47,6 +47,15 @@ p, ma, mc = FIRView(prototype), FIRView(mask_a), FIRView(mask_c)
 interpolated = p.upsample(3)
 complement = FIRDelay(36) - interpolated
 total = interpolated * ma + complement * mc
+
+# %%
+# The two paths share the input and meet at the output summer. Repeated
+# :math:`H_1(z^3)` blocks use the same prototype coefficients. The lower path
+# subtracts that response from the delayed input before applying its mask.
+total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
+
+# %%
+# Optimize the complete parallel structure from the initial stage designs.
 pass_edge, stop_edge = (2 - 0.44) / 3, (2 - 0.36) / 3
 spec = PiecewiseLinearObjective(
     [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], [1, 2], points=121
@@ -89,9 +98,9 @@ freqz_fir(
     style="magnitude",
     label="Joint FRM design",
 )
-ax.set_ylim(-100, 5)
+ax.set_ylim(-70, 5)
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Plot the interpolated model and both masks at the final sample rate to show
@@ -112,6 +121,6 @@ for ax, (title, initial_taps, joint_taps) in zip(
     freqz_fir(initial_taps, ax=ax, style="magnitude", label="Initial design")
     freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint FRM design")
     ax.set_title(title)
-    ax.set_ylim(-100, 5)
+    ax.set_ylim(-70, 5)
     ax.legend()
-fig.show()
+plt.show()

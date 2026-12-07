@@ -1,0 +1,90 @@
+"""Signal-flow diagrams preserve expression topology without a solver."""
+
+import builtins
+import shutil
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from fird.expression import FIRDelay
+from fird.joint import FIRCoefficients, FIRView
+
+
+def test_missing_graphviz_package_falls_back_to_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = builtins.__import__
+
+    def without_graphviz(name: str, *args: object, **kwargs: object) -> object:
+        if name == "fird._expression_graph":
+            raise ModuleNotFoundError("No module named 'graphviz'", name="graphviz")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_graphviz)
+    assert FIRDelay(2)._repr_svg_() is None
+    assert FIRDelay(2)._repr_html_() is None
+    with pytest.raises(ModuleNotFoundError, match="graphviz"):
+        FIRDelay(2).to_graphviz()
+
+
+def test_repeated_filter_in_cascade_has_separate_signal_paths() -> None:
+    pytest.importorskip("graphviz")
+    view = FIRView(FIRCoefficients(2))
+    graph = (view * view).to_graphviz().source
+    assert graph.count('label="H1(z)"') == 2
+    assert "n0 -> n1" in graph
+    assert "n1 -> n2" in graph
+    assert "n2 -> n3" in graph
+
+
+def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:
+    pytest.importorskip("graphviz")
+    view = FIRView(FIRCoefficients(4))
+    graph = (FIRDelay(2) - view).to_graphviz().source
+    assert "n1 -> n2" in graph
+    assert "n1 -> n3" in graph
+    assert "n2 -> n4\n" in graph
+    assert 'n3 -> n4 [headlabel="\N{MINUS SIGN}"]' in graph
+
+
+def test_interpolation_scales_delays_and_filter_arguments() -> None:
+    pytest.importorskip("graphviz")
+    view = FIRView(FIRCoefficients(2), period=2, cascade_filter=[1, 1])
+    expression = (2 * view.delay(2) * FIRDelay(1, gain=3)).upsample(3)
+    graph = expression.to_graphviz().source
+    assert 'label="H1(z^3)"' in graph
+    assert 'label="z^(\N{MINUS SIGN}6)"' in graph
+    assert 'label="z^(\N{MINUS SIGN}3)\n\N{MULTIPLICATION SIGN} 3"' in graph
+    assert 'label="\N{MULTIPLICATION SIGN} 2"' in graph
+    assert expression.group_delay == 16.5
+
+
+def test_missing_dot_falls_back_but_explicit_render_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graphviz = pytest.importorskip("graphviz")
+    monkeypatch.setenv("PATH", "")
+    assert FIRDelay(2)._repr_svg_() is None
+    assert FIRDelay(2)._repr_html_() is None
+    with pytest.raises(graphviz.ExecutableNotFound):
+        FIRDelay(2).to_graphviz().pipe(format="svg")
+
+
+def test_svg_rich_display_and_frm_rendering(tmp_path: Path) -> None:
+    pytest.importorskip("graphviz")
+    if shutil.which("dot") is None:
+        pytest.skip("Graphviz executable is unavailable")
+    prototype = FIRView(FIRCoefficients(4)).upsample(3)
+    mask = FIRView(FIRCoefficients(2))
+    expression = prototype * mask + (FIRDelay(6) - prototype) * mask
+    svg = expression._repr_svg_()
+    root = ET.fromstring(svg)
+    assert root.tag == "{http://www.w3.org/2000/svg}svg"
+    labels = [node.text for node in root.iter("{http://www.w3.org/2000/svg}text")]
+    assert labels.count("H1(z^3)") == 2
+    assert labels.count("H2(z)") == 2
+    html = expression._repr_html_()
+    assert html.startswith("<svg")
+    assert ET.fromstring(html).tag == root.tag
+    expression.to_graphviz().render(tmp_path / "frm", format="png")

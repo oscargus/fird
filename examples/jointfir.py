@@ -24,6 +24,23 @@ views = {
     f"D{factor}": FIRView(prototype.decimate(factor), gain=1 / factor)
     for factor in (1, 2, 3)
 }
+
+# %%
+# These are three separate filter views of one coefficient bank, rather than
+# a cascade or parallel sum. First display the full prototype, with :math:`D=1`.
+views["D1"]
+
+# %%
+# The :math:`D=2` view keeps every second prototype tap and compacts the result.
+views["D2"]
+
+# %%
+# The :math:`D=3` view similarly keeps every third tap. Each diagram labels its
+# single filter locally; the joint designer below shares the underlying bank.
+views["D3"]
+
+# %%
+# Bind a response objective to each view and optimize their worst error.
 errors = [
     view.objective(
         PiecewiseLinearObjective(
