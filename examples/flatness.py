@@ -26,9 +26,12 @@ from fird.objective import PiecewiseLinearObjective
 # a locally flatter response. No flatness error variable is introduced.
 endpoints = LinearConstraint([0, 1], [1, 0], [0, 0])
 flatness = [FlatnessConstraint(0, order=4), FlatnessConstraint(1, order=4)]
-objective = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
+passband_edge = 0.3
+objective = PiecewiseLinearObjective([0, passband_edge, 0.5, 1], [1, 1, 0, 0])
 frequencies = np.linspace(0, 1, 2001)
+passband = frequencies <= passband_edge
 fig, axes = plt.subplots(2, 1, figsize=(8, 7), layout="constrained")
+passband_ax = axes[0].inset_axes([0.57, 0.24, 0.39, 0.40])
 
 for label, constraints in [
     ("Endpoint values only", [endpoints]),
@@ -46,12 +49,16 @@ for label, constraints in [
     amplitude = np.cos(np.pi * np.outer(frequencies, positions)) @ taps
     print(f"{label}: minimax error = {designer.objective_value:.6g}")
     axes[0].plot(frequencies, amplitude, label=label)
+    passband_ax.plot(frequencies[passband], amplitude[passband])
     axes[1].plot(
         frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
     )
 
 objective.plot(axes[0], frequency_scale=1, zero_phase=True, desired_line="k--")
 axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
+passband_ax.axhline(1, color="k", linestyle="--")
+passband_ax.set(xlim=(0, passband_edge), title="Passband")
+passband_ax.grid(True)
 axes[1].set(ylabel="Magnitude (dB)", ylim=(-120, 5))
 for ax in axes:
     ax.set_xlabel("Frequency normalized to Nyquist")

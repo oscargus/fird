@@ -29,14 +29,14 @@ designer = FIRDesigner(
     objective,
     symmetry="none",
     phase="minimum",
-    fractional_bits=2,
+    fractional_bits=4,
     bounds=Bound(lower=0, upper=1),
     magnitude_formulation="taps",
     minimum_phase_radius=0.95,
 )
 pyo.assert_optimal_termination(designer.solve())
 taps = designer.get_impulse_response()
-np.testing.assert_array_equal(4 * taps, np.rint(4 * taps))
+np.testing.assert_array_equal(16 * taps, np.rint(16 * taps))
 assert np.all(abs(np.roots(taps)) < 1)
 print("Fixed-point taps:", taps)
 print("Power least-squares error:", designer.objective_value)

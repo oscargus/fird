@@ -44,30 +44,52 @@ print(f"Sampled peak complex error: {designer.objective_value:.6g}")
 print(f"Center coefficient: {coefficients[filter_order // 2]:.6g}")
 
 # %%
-# Check a finer grid independently. Remove only the causal delay for the phase
-# plot, so the positive-frequency target is visibly -90 degrees.
-frequencies = np.linspace(0.05, 0.95, 2001)
+# Plot the full Nyquist interval, including the transitions through zero at DC
+# and Nyquist. Check the error only in the two specified bands.
+frequencies = np.linspace(-1, 1, 4001)
 response = designer.frequency_response(frequencies)
-error = np.abs(response - desired_response(frequencies))
+in_band = (np.abs(frequencies) >= 0.05) & (np.abs(frequencies) <= 0.95)
+error = np.abs(response[in_band] - desired_response(frequencies[in_band]))
 print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 
-fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
-axes[0].plot(frequencies, np.abs(response))
+delay_response = np.exp(-1j * np.pi * frequencies * delay)
+centered_response = response * delay_response.conj()
+fig, axes = plt.subplots(2, 1, figsize=(9, 6), sharex=True, layout="constrained")
+axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
 objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
-axes[0].set_xlim(frequencies[0], frequencies[-1])
-axes[0].set(ylabel="Magnitude", title="Real FIR Hilbert transformer")
+axes[0].set(ylabel="Magnitude", title="Real FIR Hilbert transformer", xlim=(-1, 1))
 axes[0].legend()
-axes[1].plot(
-    frequencies, np.angle(response * np.exp(1j * np.pi * frequencies * delay), deg=True)
-)
-axes[1].axhline(-90, color="k", linestyle=":")
+# Phase is undefined at the response zeros.
+phase = np.angle(centered_response, deg=True)
+phase[[0, len(phase) // 2, -1]] = np.nan
+axes[1].plot(frequencies, phase)
 axes[1].set(
     xlabel="Frequency / Nyquist",
     ylabel="Phase after delay removal (degrees)",
-    ylim=(-95, -85),
-    yticks=[-95, -90, -85],
+    ylim=(-100, 100),
+    yticks=[-90, 0, 90],
 )
-designer.plot_impulse_response(axes[2])
+for ax in axes:
+    ax.grid(alpha=0.3)
+plt.show()
+
+# %%
+# Combining the Hilbert branch with a matched delay gives complementary
+# positive- and negative-frequency filters. With
+# :math:`L(f)=\exp\left(-j\pi f\tau\right)`, their responses are
+# :math:`H_{\pm}(f)=\frac{1}{2}\left(L(f)\pm jH(f)\right)`.
+# They sum to the delay, and each has approximately unit gain in its own band.
+fig, axes = plt.subplots(2, 1, figsize=(9, 6), layout="constrained")
+for sign, label in [
+    (1, "Positive-frequency filter"),
+    (-1, "Negative-frequency filter"),
+]:
+    branch = (delay_response + sign * 1j * response) / 2
+    axes[0].plot(frequencies, np.abs(branch), label=label)
+axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude", xlim=(-1, 1))
+axes[0].legend()
+designer.plot_impulse_response(axes[1])
+axes[1].set_title("Hilbert transformer impulse response")
 for ax in axes:
     ax.grid(alpha=0.3)
 plt.show()

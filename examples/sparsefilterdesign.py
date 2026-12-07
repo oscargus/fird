@@ -8,10 +8,14 @@ You just need to decide if you want to minimize the approximation error
 subject to complexity of minimize the complexity subject to the approximation error.
 """
 
+from time import perf_counter
+
 import matplotlib.pyplot as plt
 import numpy as np
+import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
+from fird.bound import BoundSolver
 from fird.constraint import MaxNonzeroCoefficientsConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import (
@@ -26,7 +30,9 @@ from fird.objective import (
 o = PiecewiseLinearObjective([0, 0.2, 0.37, 1], [1, 1, 0, 0])
 c = MaxNonzeroCoefficientsConstraint(10)
 limited = FIRDesigner(31, o, c)
+start = perf_counter()
 limited.solve()
+print(f"Ten-coefficient limit solve: {perf_counter() - start:.3f} s")
 h31_10 = limited.get_impulse_response()
 fig, ax = plt.subplots()
 freqz_fir(h31_10, ax=ax, style="magnitude")
@@ -42,7 +48,9 @@ c = PiecewiseLinearConstraint([0, 0.2, 0.37, 1], [1, 1, 0, 0], [0.01, 0.01])
 o = MaxNonzeroCoefficientsObjective()
 
 d = FIRDesigner(31, o, c)
+start = perf_counter()
 d.solve()
+print(f"Minimum-nonzero solve without prior bounding: {perf_counter() - start:.3f} s")
 h31_sparse = d.get_impulse_response()
 fig, ax = plt.subplots()
 freqz_fir(h31_sparse, ax=ax, style="magnitude")
@@ -53,8 +61,10 @@ plt.show()
 
 # %%
 # The impulse responses of the designed filters can be examined to see the sparsity.
-print("Non-zero filter taps in h31_10:", np.count_nonzero(h31_10))
-print("Non-zero filter taps in h31_sparse:", np.count_nonzero(h31_sparse))
+print("Non-zero filter taps in h31_10:", np.count_nonzero(~np.isclose(h31_10, 0)))
+print(
+    "Non-zero filter taps in h31_sparse:", np.count_nonzero(~np.isclose(h31_sparse, 0))
+)
 
 fig, ax = plt.subplots(2, 1, layout="constrained")
 limited.plot_impulse_response(ax[0])
@@ -68,7 +78,9 @@ plt.show()
 cconv = o.to_constraint(10)
 oconv = c.to_objective()
 d = FIRDesigner(31, oconv, cconv)
+start = perf_counter()
 d.solve()
+print(f"Converted ten-coefficient limit solve: {perf_counter() - start:.3f} s")
 h31_10_conv = d.get_impulse_response()
 
 # %%
@@ -76,7 +88,7 @@ h31_10_conv = d.get_impulse_response()
 np.testing.assert_allclose(h31_10, h31_10_conv)
 
 # %%
-# Finally, it is also possible to approximate a sparse design by minimizing the L1-norm of the coefficients.
+# It is also possible to approximate a sparse design by minimizing the L1-norm of the coefficients.
 # This will avoid the potentially costly integer programming.
 o = L1CoefficientsObjective()
 d = FIRDesigner(31, o, c)
@@ -89,4 +101,49 @@ ax[0].set_ylim(-60, 5)
 d.plot_impulse_response(ax[1])
 fig.suptitle("L1-norm minimized filter with at most $-40$ dB approximation error.")
 plt.show()
-print("Non-zero filter taps in h31_l1:", np.count_nonzero(h31_l1))
+print("Non-zero filter taps in h31_l1:", np.count_nonzero(~np.isclose(h31_l1, 0)))
+
+# %%
+# We can tighten the earlier minimum-nonzero problem by first bounding each
+# coefficient under the same passband and stopband constraints. Any interval
+# that excludes zero identifies a coefficient that every feasible filter needs.
+bound_solver = BoundSolver(31, c)
+start = perf_counter()
+bound_solver.solve()
+bounding_time = perf_counter() - start
+print(f"Coefficient bounding: {bounding_time:.3f} s")
+bounds = bound_solver.to_bound()
+
+fig, ax = plt.subplots()
+bounds.plot(ax, whole=False, linewidth=4)
+ax.axhline(0, color="k", linewidth=0.8)
+ax.set(
+    xlabel="Independent coefficient index (center outwards)",
+    ylabel="Coefficient value",
+    title="Feasible coefficient ranges",
+)
+plt.show()
+
+# %%
+# Supply the ranges to the same sparsity optimization. Keep the frequency
+# constraints: coefficients inside their individual ranges need not form a
+# feasible filter when combined.
+bounded = FIRDesigner(31, MaxNonzeroCoefficientsObjective(), c, bounds=bounds)
+start = perf_counter()
+result = bounded.solve()
+bounded_solve_time = perf_counter() - start
+pyo.assert_optimal_termination(result)
+print(f"Minimum-nonzero solve with coefficient bounds: {bounded_solve_time:.3f} s")
+print(
+    f"Bounding and bounded solve combined: {bounding_time + bounded_solve_time:.3f} s"
+)
+h31_bounded = bounded.get_impulse_response()
+print(
+    "Non-zero filter taps in bounded design:",
+    np.count_nonzero(~np.isclose(h31_bounded, 0)),
+)
+
+fig, ax = plt.subplots()
+bounded.plot_impulse_response(ax)
+ax.set_title("Minimum-nonzero design with coefficient bounds")
+plt.show()

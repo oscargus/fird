@@ -27,8 +27,9 @@ filter_order = 16
 fractional_bits = 8
 per_coefficient_terms = 2
 unity_gain = False
+passband_edge = 0.25
 specification = PiecewiseLinearConstraint(
-    [0, 0.25, 0.5, 1], [1, 1, 0, 0], [0.06, 0.04], points=41
+    [0, passband_edge, 0.5, 1], [1, 1, 0, 0], [0.06, 0.04], points=41
 )
 # Adapt gain in both stages so the statistics cover the full coefficient range.
 # Set unity_gain=True in both stages to retain a fixed passband gain.
@@ -117,11 +118,16 @@ term_counts = [round(pyo.value(value)) for value in designer._problem.SPTTerms.v
 frequencies = np.linspace(0, 1, 2049)
 response = np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(h)))) @ h
 response /= designer.gain
+magnitude_db = 20 * np.log10(np.maximum(np.abs(response), 1e-8))
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
-axes[0].plot(frequencies, 20 * np.log10(np.maximum(np.abs(response), 1e-8)))
-specification.plot(
-    axes[0], frequency_scale=1, plot_db=True, desired_line=None, deviation_line="r--"
-)
+passband_ax = axes[0].inset_axes([0.10, 0.17, 0.36, 0.40])
+for ax in (axes[0], passband_ax):
+    ax.plot(frequencies, magnitude_db)
+    specification.plot(
+        ax, frequency_scale=1, plot_db=True, desired_line=None, deviation_line="r--"
+    )
+passband_ax.set(xlim=(0, passband_edge), ylim=(-0.7, 0.7), title="Passband (dB)")
+passband_ax.grid()
 axes[0].set(
     xlabel="Frequency / Nyquist", ylabel="Normalized magnitude (dB)", ylim=(-80, 3)
 )

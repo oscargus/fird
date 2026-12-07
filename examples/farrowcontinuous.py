@@ -21,13 +21,13 @@ from fird.farrow import FarrowDCConstraint, FarrowMinimaxObjective
 # powers have even symmetry and odd powers have odd symmetry. Leaving
 # fractional_bits=None makes every coefficient continuous-valued.
 base_delay = 4
-design_frequencies = np.linspace(0, 0.8, 41)
+design_frequencies = np.linspace(0, 0.6, 41)
 design_delays = np.linspace(-0.5, 0.5, 11)
 designer = FarrowDesigner(
-    [9, 7, 7, 5],
+    [1, 9, 7, 7],
     FarrowMinimaxObjective(design_frequencies, design_delays),
     FarrowDCConstraint(),
-    tap_offsets=[0, 1, 1, 2],
+    tap_offsets=[4, 0, 1, 1],
     fractional_bits=None,
     symmetry="alternating",
     base_delay=base_delay,
@@ -41,8 +41,8 @@ for power, coefficients in enumerate(designer.get_subfilters()):
 # Evaluate at five representative delays, including delays between design
 # points. Each printed row corresponds to one curve in each plot. Complex
 # error is :math:`|H(f, \mu) - e^{-j\pi f(4 + \mu)}|`, including phase and gain error.
-frequencies = np.linspace(0, 0.8, 801)
-delays = np.linspace(-0.5, 0.5, 5)
+frequencies = np.linspace(0, 0.6, 801)
+delays = design_delays
 responses = designer.frequency_response(frequencies, delays)
 desired = np.exp(-1j * np.pi * frequencies[:, None] * (base_delay + delays))
 errors = np.abs(responses - desired)
