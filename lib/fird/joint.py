@@ -129,9 +129,9 @@ class FIRTapMap(_Frozen, Sequence):
 
     Parameters
     ----------
-    taps : sequence
+    taps : :class:`~collections.abc.Sequence`
         Tap references, linear combinations of references, or zero. Obtain
-        references by indexing an FIRCoefficients bank in full tap order.
+        references by indexing an :class:`~fird.joint.FIRCoefficients` bank in full tap order.
 
     Notes
     -----
@@ -163,7 +163,7 @@ class FIRTapMap(_Frozen, Sequence):
 
         Parameters
         ----------
-        index : int or slice
+        index : :class:`int` or :class:`slice`
             Tap position or slice in causal order.
         """
         return (
@@ -173,19 +173,19 @@ class FIRTapMap(_Frozen, Sequence):
         )
 
     def decimate(self, factor: int, offset: int = 0) -> "FIRTapMap":
-        """
+        r"""
         Retain every factor-th tap and compact the result.
 
         Parameters
         ----------
-        factor : int
+        factor : :class:`int`
             Positive coefficient decimation factor.
-        offset : int, default: 0
-            First retained tap; must be in [0, factor).
+        offset : :class:`int`, default: 0
+            First retained tap; must be in :math:`\left[0,\mathrm{factor}\right)`.
 
         Returns
         -------
-        FIRTapMap
+        :class:`~fird.joint.FIRTapMap`
             The full tap sequence ``taps[offset::factor]``.
         """
         factor = _integer(factor, "factor", 1)
@@ -195,19 +195,19 @@ class FIRTapMap(_Frozen, Sequence):
         return self[offset::factor]
 
     def mask_every(self, factor: int, offset: int = 0) -> "FIRTapMap":
-        """
+        r"""
         Retain every factor-th tap and zero the others without compacting.
 
         Parameters
         ----------
-        factor : int
+        factor : :class:`int`
             Positive spacing of retained taps.
-        offset : int, default: 0
-            Residue class of retained indices; must be in [0, factor).
+        offset : :class:`int`, default: 0
+            Residue class of retained indices; must be in :math:`\left[0,\mathrm{factor}\right)`.
 
         Returns
         -------
-        FIRTapMap
+        :class:`~fird.joint.FIRTapMap`
             A map with the original length and tap positions.
         """
         factor = _integer(factor, "factor", 1)
@@ -224,12 +224,12 @@ class FIRTapMap(_Frozen, Sequence):
 
         Parameters
         ----------
-        scale : float
+        scale : :class:`float`
             Finite real multiplier applied to actual coefficients.
 
         Returns
         -------
-        FIRTapMap
+        :class:`~fird.joint.FIRTapMap`
             A scaled map referencing the same banks.
         """
         return FIRTapMap([tap * scale for tap in self])
@@ -241,13 +241,13 @@ class FIRCoefficients(FIRTapMap):
 
     Parameters
     ----------
-    filter_order : int
+    filter_order : :class:`int`
         Nonnegative prototype order. Indexing uses full left-to-right tap order.
-    fractional_bits : int, optional
+    fractional_bits : :class:`int`, optional
         Nonnegative fractional precision; None selects continuous variables.
-    bounds : Bound, optional
+    bounds : :class:`~fird.bound.Bound`, optional
         Physical bounds on independent coefficients, ordered from center out.
-    even_symmetry : bool, default: True
+    even_symmetry : :class:`bool`, default: True
         Symmetric prototype if True, antisymmetric otherwise.
 
     Notes
@@ -290,13 +290,13 @@ class FIRCoefficients(FIRTapMap):
 
         Parameters
         ----------
-        objective : Objective
+        objective : :class:`~fird.objective.Objective`
             L1, nonzero, SPT, or sharing cost, or a compound of those costs.
             Sharing counts multiplier adders only at bank scope.
 
         Returns
         -------
-        Objective
+        :class:`~fird.objective.Objective`
             A joint objective supporting weighted sums and minimax composition.
         """
         _check_bank_objective(objective)
@@ -308,13 +308,13 @@ class FIRCoefficients(FIRTapMap):
 
         Parameters
         ----------
-        constraint : Constraint
+        constraint : :class:`~fird.constraint.Constraint`
             L1, nonzero, SPT, or sharing constraint. Sharing bounds multiplier
             adders only, without structural FIR additions.
 
         Returns
         -------
-        Constraint
+        :class:`~fird.constraint.Constraint`
             A constraint on the shared bank.
         """
         if not isinstance(
@@ -338,17 +338,17 @@ class FIRView(_Frozen, FIRExpression):
 
     Parameters
     ----------
-    coefficients : FIRTapMap or sequence
+    coefficients : :class:`~fird.joint.FIRTapMap` or :class:`~collections.abc.Sequence`
         Full tap map. It must be structurally symmetric or antisymmetric.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Fixed positive gain used to normalize specifications. Returned taps
         retain their actual gain. Does not rescale shared coefficient storage.
-    bounds : Bound, optional
+    bounds : :class:`~fird.bound.Bound`, optional
         Additional physical bounds on this view's independent coefficients.
-    period : int, default: 1
+    period : :class:`int`, default: 1
         Positive spacing of the tap positions in response specifications.
-    cascade_filter : array-like, optional
-        Known cascade, with the same restrictions as FIRDesigner.
+    cascade_filter : :obj:`~numpy.typing.ArrayLike`, optional
+        Known cascade, with the same restrictions as :class:`~fird.designer.FIRDesigner`.
     """
 
     def __init__(
@@ -415,14 +415,14 @@ class FIRView(_Frozen, FIRExpression):
 
         Parameters
         ----------
-        taps : sequence
+        taps : :class:`~collections.abc.Sequence`
             Full left-to-right tap map, including symmetry-related entries.
-        **kwargs : dict
-            Additional FIRView settings.
+        **kwargs : :class:`dict`
+            Additional :class:`~fird.joint.FIRView` settings.
 
         Returns
         -------
-        FIRView
+        :class:`~fird.joint.FIRView`
             A view that can partially share several banks.
         """
         return cls(FIRTapMap(taps), **kwargs)
@@ -433,12 +433,12 @@ class FIRView(_Frozen, FIRExpression):
 
         Parameters
         ----------
-        objective : Objective
+        objective : :class:`~fird.objective.Objective`
             Response or per-view coefficient/hardware objective.
 
         Returns
         -------
-        Objective
+        :class:`~fird.objective.Objective`
             A joint objective, composable through weights, sums and minimax.
         """
         if not isinstance(objective, Objective):
@@ -451,12 +451,12 @@ class FIRView(_Frozen, FIRExpression):
 
         Parameters
         ----------
-        constraint : Constraint
+        constraint : :class:`~fird.constraint.Constraint`
             Response or per-view coefficient/hardware constraint.
 
         Returns
         -------
-        Constraint
+        :class:`~fird.constraint.Constraint`
             A constraint sharing this view's underlying coefficient variables.
         """
         if not isinstance(constraint, Constraint):
@@ -635,18 +635,18 @@ class JointFIRDesigner:
 
     Parameters
     ----------
-    filters : mapping of str to FIRExpression
+    filters : :class:`~collections.abc.Mapping` of :class:`str` to :class:`~fird.expression.FIRExpression`
         Nonempty named views or filter interconnections. Reusing an expression
         under two names is allowed. Subexpressions share their model blocks.
-    objective : Objective
+    objective : :class:`~fird.objective.Objective`
         Bound view/bank objectives, or their weighted sums and minimax combinations.
-    constraints : Constraint or sequence of Constraint, optional
+    constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Constraints bound through a view or coefficient bank.
-    bounds : mapping of FIRCoefficients to Bound, optional
-        Additional bank bounds, for example from JointFIRBoundSolver.to_bound().
+    bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
+        Additional bank bounds, for example from :class:`~fird.joint.JointFIRBoundSolver`.to_bound().
         Intersect the bank's own bounds without modifying the bank object.
-    bigM : float, default: 100
-        Fallback physical magnitude for sparsity and sharing, as in FIRDesigner.
+    bigM : :class:`float`, default: 100
+        Fallback physical magnitude for sparsity and sharing, as in :class:`~fird.designer.FIRDesigner`.
 
     Notes
     -----
@@ -654,7 +654,7 @@ class JointFIRDesigner:
     structurally. Each bank owns its precision; a quantized view uses the
     common grid implied by its references and exact floating-point weights.
     Bank coefficients absent from every supplied view are fixed to zero and
-    reported with UnusedCoefficientWarning. Bounds excluding zero raise ValueError.
+    reported with :class:`~fird.joint.UnusedCoefficientWarning`. Bounds excluding zero raise ValueError.
     """
 
     def __init__(
@@ -957,7 +957,7 @@ class JointFIRDesigner:
 
         Returns
         -------
-        bool
+        :class:`bool`
             True for recognized convex linear/quadratic objectives and
             constraints, including active user additions. Unfixed discrete
             variables and unrecognized nonlinear expressions return False.
@@ -982,34 +982,34 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        solver : str or OptSolver, optional
+        solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance; HiGHS/SCIP selected automatically.
-        initial_coefficients : mapping of FIRCoefficients to array-like, optional
+        initial_coefficients : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :obj:`~numpy.typing.ArrayLike`, optional
             Physical independent coefficients in center-out order. Partial mappings
             are allowed. Values must satisfy bounds, fixed values and bank grids.
             Derived coefficients and response-error variables are initialized too.
-        warm_start : bool, default: False
+        warm_start : :class:`bool`, default: False
             Reuse current coefficient values. Supplying initial_coefficients also
             requests a warm start. SCIP receives continuous and integer values;
             NL solvers receive initial values through their model file.
-        objective_scale : float, default: 1
+        objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
             Reported objective values retain their original units. Raw solver
             results, including objective bounds, use the scaled objective units.
-        constraint_scale : float, default: 1
+        constraint_scale : :class:`float`, default: 1
             Finite positive multiplier on every active constraint body and its
             endpoints, including constraints in view and bank blocks. Variable
             bounds and domains are unchanged. Both scales are temporary and the
             original expressions are restored even if the solver fails.
             See :ref:`solver-scaling` for numerical tolerance considerations.
-        log : bool, text stream, or logging.Logger, default: False
+        log : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`, default: False
             Quiet, stdout, text stream, or logger output, respectively.
-        verbose : bool, default: False
+        verbose : :class:`bool`, default: False
             Include local DEBUG details such as fixed variables.
 
         Returns
         -------
-        SolverResults
+        :class:`~pyomo.opt.results.results_.SolverResults`
             Solver result; check termination before reading coefficients.
         """
         if solver is None:
@@ -1129,14 +1129,14 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        name : str
+        name : :class:`str`
             Registered filter name. Composite expressions include all operations
-            and delays. FIRView leaves return mapped taps without expanding
+            and delays. :class:`~fird.joint.FIRView` leaves return mapped taps without expanding
             period and a known cascade.
 
         Returns
         -------
-        numpy.ndarray
+        :class:`~numpy.ndarray`
             Full impulse response in physical coefficient units.
         """
         node = self.filters[name]
@@ -1160,12 +1160,12 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        bank : FIRCoefficients
+        bank : :class:`~fird.joint.FIRCoefficients`
             Participating coefficient bank.
 
         Returns
         -------
-        numpy.ndarray
+        :class:`~numpy.ndarray`
             Independent physical coefficient values, each stored once.
         """
         local = self.problem._joint_contexts[bank]
@@ -1184,17 +1184,17 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        bank : FIRCoefficients
+        bank : :class:`~fird.joint.FIRCoefficients`
             Participating fixed-point bank with finite coefficient bounds.
-        max_spt_terms : int, optional
+        max_spt_terms : :class:`int`, optional
             Optional CSD-weight limit when counting candidate grid values.
 
         Returns
         -------
-        tuple of CoefficientValueStatistics
+        :class:`tuple` of :class:`~fird.util.CoefficientValueStatistics`
             Per-coefficient interval statistics in independent center-out order.
             Joint response correlations are excluded; tighten intervals with
-            JointFIRBoundSolver when useful.
+            :class:`~fird.joint.JointFIRBoundSolver` when useful.
         """
         if bank.fractional_bits is None:
             raise ValueError("coefficient statistics require fixed-point coefficients")
@@ -1226,16 +1226,16 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        name : str
+        name : :class:`str`
             Registered filter name.
-        frequencies : array-like
+        frequencies : :obj:`~numpy.typing.ArrayLike`
             Frequencies normalized to Nyquist.
-        normalized : bool, default: False
+        normalized : :class:`bool`, default: False
             Divide the response by the view's fixed gain.
 
         Returns
         -------
-        numpy.ndarray
+        :class:`~numpy.ndarray`
             Complex frequency response with the frequencies' shape.
         """
         view = self.filters[name]
@@ -1264,13 +1264,13 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
 
     Parameters
     ----------
-    filters : mapping of str to FIRExpression
+    filters : :class:`~collections.abc.Mapping` of :class:`str` to :class:`~fird.expression.FIRExpression`
         Named, structurally linear-phase filter views or interconnections.
-    constraints : Constraint or sequence of Constraint, optional
+    constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Bound view/bank constraints defining the joint feasible set.
-    bounds : mapping of FIRCoefficients to Bound, optional
-        Additional physical bank bounds, as in JointFIRDesigner.
-    bigM : float, default: 100
+    bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
+        Additional physical bank bounds, as in :class:`~fird.joint.JointFIRDesigner`.
+    bigM : :class:`float`, default: 100
         Fallback physical magnitude for sparsity and sharing links.
     """
 
@@ -1303,7 +1303,7 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
 
         Returns
         -------
-        dict
+        :class:`dict`
             Bank keys with independent lower/upper arrays as values.
         """
         lower, upper = self._bounds()
@@ -1320,11 +1320,11 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
 
     def to_bound(self) -> dict[FIRCoefficients, Bound]:
         """
-        Export bounds for a JointFIRDesigner using the same bank objects.
+        Export bounds for a :class:`~fird.joint.JointFIRDesigner` using the same bank objects.
 
         Returns
         -------
-        dict
+        :class:`dict`
             Physical Bound objects keyed by bank identity.
         """
         return {

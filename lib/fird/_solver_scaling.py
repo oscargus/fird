@@ -27,12 +27,12 @@ def _solver_scaling(
 
     Parameters
     ----------
-    problem : pyomo.environ.ConcreteModel
+    problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
         Model whose active objectives and constraints are temporarily scaled,
         including components in descendant blocks.
-    objective_scale : float, default: 1
+    objective_scale : :class:`float`, default: 1
         Finite positive multiplier on each active objective expression.
-    constraint_scale : float, default: 1
+    constraint_scale : :class:`float`, default: 1
         Finite positive multiplier on each active constraint body and finite
         endpoint. Variable bounds and domains are unchanged.
     """

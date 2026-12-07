@@ -16,9 +16,9 @@ the objective. Gain normalization, small specification weights, and integration
 over narrow bands can reduce the objective's numerical magnitude further.
 
 For a simple illustration, suppose the objective is
-:math:`J(x)=(x-a)^2`, whose exact minimum is zero. If an absolute objective
+:math:`J\left(x\right)=\left(x-a\right)^2`, whose exact minimum is zero. If an absolute objective
 error of :math:`\epsilon=10^{-6}` is accepted, a coefficient error as large
-as :math:`|x-a|=\sqrt{\epsilon}=10^{-3}` is consistent with that criterion.
+as :math:`\left|x-a\right|=\sqrt{\epsilon}=10^{-3}` is consistent with that criterion.
 This example explains why an apparently negligible squared-error objective can
 still fail a coefficient-recovery test. For a general filter problem, the
 relationship also depends on the response basis, weights, and conditioning.
@@ -32,8 +32,8 @@ and must be finite and positive. For example:
    result = designer.solve(objective_scale=1e6, constraint_scale=100)
 
 For objective :math:`J`, the solver minimizes :math:`s_o J`. Every active
-constraint :math:`l\leq c(x)\leq u` becomes
-:math:`s_c l\leq s_c c(x)\leq s_c u`, including equalities, auxiliary
+constraint :math:`l\leq c\left(x\right)\leq u` becomes
+:math:`s_c l\leq s_c c\left(x\right)\leq s_c u`, including equalities, auxiliary
 constraints, user-added constraints, and constraints in joint-filter blocks.
 Variable bounds, fixed values, and integer grids retain their original units.
 The factors apply to the complete objective and all active constraint equations;
@@ -43,15 +43,15 @@ Multiplying the entire objective by a positive constant preserves its
 minimizers and the relative weights of its terms. It makes small objective
 differences larger in the solver's numerical units. In the simple example
 above, solving with :math:`s_o=10^6` and the same absolute objective criterion
-corresponds to :math:`J\leq\epsilon/s_o=10^{-12}`, or
-:math:`|x-a|\leq10^{-6}`. Nonlinear objective reformulations can also introduce
+corresponds to :math:`J\leq\frac{\epsilon}{s_o}=10^{-12}`, or
+:math:`\left|x-a\right|\leq10^{-6}`. Nonlinear objective reformulations can also introduce
 auxiliary constraint residuals, so both feasibility and optimality tolerances
 can influence the returned coefficient accuracy.
 
 Constraint scaling addresses the corresponding issue for feasibility. If the
 solver accepts an absolute violation :math:`\epsilon` of
-:math:`s_c c(x)\leq s_c u`, that corresponds to an original-unit violation
-of :math:`\epsilon/s_c`. Scaling both sides preserves the feasible set;
+:math:`s_c c\left(x\right)\leq s_c u`, that corresponds to an original-unit violation
+of :math:`\frac{\epsilon}{s_c}`. Scaling both sides preserves the feasible set;
 changing a specification's error limit would change that set. Equalities and
 both endpoints of ranged constraints are scaled in the same way. The factor
 also applies to auxiliary constraints introduced by objective composition,
@@ -80,7 +80,7 @@ scaled model. Divide raw objective values and bounds by ``objective_scale``
 before comparing them with unscaled model expressions.
 
 Typical tolerances and FIR approximation errors
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Representative defaults are :math:`10^{-6}` for SCIP's ``numerics/feastol``
 and :math:`10^{-7}` for HiGHS' ``primal_feasibility_tolerance`` and
@@ -95,8 +95,8 @@ for defaults and definitions for the installed solver version.
 
 Consider a unity-normalized FIR response with a zero stopband target and unit
 weight. A stopband attenuation of :math:`A_s` dB requires an amplitude bound
-:math:`\delta_s=10^{-A_s/20}`. A quadratic response constraint uses
-:math:`|H(f)/g|^2\leq\delta_s^2`, so an 80 dB stopband limit has squared
+:math:`\delta_s=10^{-\frac{A_s}{20}}`. A quadratic response constraint uses
+:math:`\left|\frac{H\left(f\right)}{g}\right|^2\leq\delta_s^2`, so an 80 dB stopband limit has squared
 right-hand side :math:`10^{-8}`, already below :math:`10^{-6}`.
 
 To illustrate the consequence, suppose an unscaled quadratic constraint
@@ -134,13 +134,13 @@ original squared units. The 80 dB example would then give approximately
 80.00 dB instead of 59.96 dB. Internal solver scaling can change the effect.
 Linear amplitude or polygon constraints have residuals in amplitude units
 instead: in this simplified comparison, they admit an additional
-:math:`\epsilon/s_c` in the relevant linear projection, rather than in its
+:math:`\frac{\epsilon}{s_c}` in the relevant linear projection, rather than in its
 square. Polygon conservatism still applies separately.
 
 The same distinction matters in a passband. With a unity target, a complex
 response-error limit :math:`\delta_p=10^{-3}` gives approximately
 :math:`\pm0.0087` dB magnitude ripple near unity, since
-:math:`20\log_{10}(1\pm\delta_p)\approx\pm8.686\delta_p`.
+:math:`20\log_{10}\left(1\pm\delta_p\right)\approx\pm8.686\delta_p`.
 Its quadratic error bound is only :math:`10^{-6}`. An added squared residual
 of :math:`10^{-6}` would enlarge the error radius to approximately
 :math:`1.414\times10^{-3}`, corresponding to about :math:`\pm0.0123` dB.
@@ -149,7 +149,7 @@ specification has its existing zero-phase amplitude meaning.
 
 Least-squares values also depend on sample count and weights. For unit
 weights and :math:`M` samples, the RMS complex response error is
-:math:`e_{\mathrm{RMS}}=\sqrt{J_{\mathrm{LS}}/M}`. For example,
+:math:`e_{\mathrm{RMS}}=\sqrt{\frac{J_{\mathrm{LS}}}{M}}`. For example,
 :math:`J_{\mathrm{LS}}=10^{-6}` on 1000 samples corresponds to
 :math:`e_{\mathrm{RMS}}\approx3.16\times10^{-5}` (a response-error level
 of approximately :math:`-90` dB relative to unity). This does not guarantee
@@ -179,7 +179,7 @@ Use :class:`~fird.objective.ResponseLeastSquaresObjective`,
 :class:`~fird.objective.ResponseMinimaxObjective`, and
 :class:`~fird.constraint.ResponseErrorConstraint` for full-response targets,
 including phase. Frequencies are normalized to Nyquist and may range over
-:math:`[-1,1]`. Complex filters need independently specified positive and negative
+:math:`\left[-1,1\right]`. Complex filters need independently specified positive and negative
 frequency behavior: conjugate response symmetry is not assumed.
 
 For background on constrained complex-response design using separate real
@@ -222,7 +222,7 @@ For autocorrelation magnitude modes, power least squares returns ``True`` before
 nonconvex additions. Magnitude minimax returns ``False`` for the overall
 quasiconvex bisection problem, although each fixed-error feasibility problem
 is convex. Convexity refers to the optimized autocorrelations; spectral
-factorization is a subsequent recovery step. FarrowDesigner and JointFIRDesigner
+factorization is a subsequent recovery step. :class:`~fird.farrow.FarrowDesigner` and :class:`~fird.joint.JointFIRDesigner`
 provide the same model inspection method.
 
 .. _fir-magnitude-design:
@@ -262,7 +262,7 @@ normalized autocorrelations rather than taps:
 
 .. math::
 
-   P(f)=|H(f)/g|^2=r_0+2\sum_{k=1}^N r_k\cos(\pi f k).
+   P\left(f\right)=\left|\frac{H\left(f\right)}{g}\right|^2=r_0+2\sum_{k=1}^N r_k\cos\left(\pi f k\right).
 
 ``problem.Autocorrelation`` exposes these normalized variables. In the
 autocorrelation formulation there are no tap variables, and
@@ -271,7 +271,7 @@ Returned coefficients retain the configured positive gain.
 
 The standalone magnitude minimax objective uses bisection on feasibility
 problems, with an absolute/relative bracket tolerance of :math:`10^{-7}`:
-the stopping width is at most :math:`10^{-7}\max(1,t)` in weighted amplitude
+the stopping width is at most :math:`10^{-7}\max\left(1,t\right)` in weighted amplitude
 units. Solver feasibility tolerances also apply. Power least squares is a
 quadratic problem in autocorrelations, with weights applied once. The default
 solver is HiGHS for autocorrelation minimax feasibility and SCIP for power least
@@ -292,7 +292,7 @@ masks, and minimax error. Failure to recover an accurate factor or to verify
 strict minimum phase raises an error instead of returning an unchecked design.
 
 An initial positivity grid is refined at stationary points obtained from the
-derivative of the power polynomial in :math:`x=\cos(\pi f)`. This checks between
+derivative of the power polynomial in :math:`x=\cos\left(\pi f\right)`. This checks between
 grid points, with numerical root and solver tolerances; it is not an exact
 arithmetic certificate. Magnitude masks and error objectives still apply only
 at their supplied design points. Check a separate dense grid without claiming
@@ -303,7 +303,7 @@ fixed gain, unit period, and no cascade. Only standalone
 magnitude/power objectives and magnitude mask constraints are supported.
 Compound or nested objectives, tap symmetry, coefficient
 norms, hardware costs, and mixed full-response specifications are rejected.
-For real taps, magnitude is even in frequency; specifying :math:`[0,1]` is
+For real taps, magnitude is even in frequency; specifying :math:`\left[0,1\right]` is
 sufficient. Negative-frequency samples are accepted and retain their weights.
 Existing signed zero-phase amplitude and full complex-response APIs are unchanged.
 
@@ -340,12 +340,12 @@ For example::
     )
 
 ``phase="minimum"`` adds a real Schur step-up recursion with reflection
-coefficients :math:`k_m\in[-1,1]`, initialized by :math:`a_{0,0}=1`:
+coefficients :math:`k_m\in\left[-1,1\right]`, initialized by :math:`a_{0,0}=1`:
 
 .. math::
 
    a_{m,0}=1,\quad a_{m,m}=k_m,\quad
-   a_{m,i}=a_{m-1,i}+k_m a_{m-1,m-i}\quad(1\leq i<m),
+   a_{m,i}=a_{m-1,i}+k_m a_{m-1,m-i}\quad\left(1\leq i<m\right),
    \qquad h_i=h_0\rho^i a_{N,i}.
 
 See :ref:`ref-smith2007`, the Schur-Cohn stability test and step-up recursion.
@@ -383,25 +383,25 @@ For background, see :ref:`Bruekers' thesis <ref-bruekers2009>`.
    h_{N-n}=h_n,\qquad a_{N-n}=a_n,\qquad b_{N-n}=b_n.
 
 For physical order :math:`P=N\cdot\mathrm{period}`, remove the centered delay
-:math:`\tau=P/2` and define :math:`A(f)=e^{j\pi f\tau}H(f)`.
-Ordinary even tap symmetry gives :math:`A(-f)=A(f)` and
-:math:`|H(-f)|=|H(f)|`. For odd length, the response is a complex cosine series:
+:math:`\tau=\frac{P}{2}` and define :math:`A\left(f\right)=e^{j\pi f\tau}H\left(f\right)`.
+Ordinary even tap symmetry gives :math:`A\left(-f\right)=A\left(f\right)` and
+:math:`\left|H\left(-f\right)\right|=\left|H\left(f\right)\right|`. For odd length, the response is a complex cosine series:
 
 .. math::
 
-   A(f)=h_{N/2}+2\sum_{k=1}^{N/2}h_{N/2+k}
-       \cos(\pi f\,k\,\mathrm{period}).
+   A\left(f\right)=h_{N/2}+2\sum_{k=1}^{N/2}h_{N/2+k}
+       \cos\left(\pi f\,k\,\mathrm{period}\right).
 
 The coefficients of this cosine series can be complex. For even length the
 offsets are half integers and there is no center tap. In either case only
-:math:`\lceil(N+1)/2\rceil` independent complex taps are needed. Sampled response
+:math:`\lceil\frac{N+1}{2}\rceil` independent complex taps are needed. Sampled response
 expressions combine paired basis columns before constructing solver expressions.
 
 A symmetric frequency grid alone does not justify this restriction. For
 continuous convex design, a symmetric optimum exists when the *whole problem*
 is invariant under reversing the taps. Without a cascade, a sufficient condition
 for circular response-error bounds and least squares is an even centered target,
-:math:`e^{j\pi f\tau}D(f)`, with equal weights and tolerances at both signs of
+:math:`e^{j\pi f\tau}D\left(f\right)`, with equal weights and tolerances at both signs of
 frequency. Additional tap constraints must also preserve reversal. Averaging a
 feasible tap vector with its reversal then preserves feasibility and cannot
 increase the objective. Uniqueness forces the optimum to be symmetric;
@@ -448,7 +448,7 @@ Both components are optimized jointly on the same grid:
 
 .. math::
 
-   h_n=2^{-F}(u_n+jv_n),\qquad u_n,v_n\in\mathbb{Z},\qquad F\geq0.
+   h_n=2^{-F}\left(u_n+jv_n\right),\qquad u_n,v_n\in\mathbb{Z},\qquad F\geq0.
 
 For example:
 
@@ -553,7 +553,7 @@ Adaptive passband gain
 For fixed-point FIR complexity minimization, pass ``unity_gain=False`` to
 :class:`~fird.designer.FIRDesigner`. The default True fixes the gain,
 including when ``gain`` differs from one. With adaptation,
-one shared multiplier :math:`s\in[2/3,4/3]` scales the supplied ``gain``
+one shared multiplier :math:`s\in\left[\frac{2}{3},\frac{4}{3}\right]` scales the supplied ``gain``
 :math:`g`; the effective gain is :math:`gs`. For example::
 
     from fird.bound import BoundSolver
@@ -577,11 +577,11 @@ one shared multiplier :math:`s\in[2/3,4/3]` scales the supplied ``gain``
     normalized_h = h / effective_gain  # for comparing with specifications
 
 Linear response constraints impose
-:math:`gs(D-\delta)\leq H_R\leq gs(D+\delta)`.
+:math:`gs\left(D-\delta\right)\leq H_R\leq gs\left(D+\delta\right)`.
 Thus stopband tolerances also scale, even where the target is zero. Quadratic
-constraints bound the integral of :math:`W(H_R/(gs)-D)^2`; the model multiplies
+constraints bound the integral of :math:`W\left(\frac{H_R}{gs}-D\right)^2`; the model multiplies
 through by :math:`s^2` and remains quadratic, selecting SCIP automatically.
-Nyquist constraints impose the exact center tap :math:`gs/m` on the coefficient
+Nyquist constraints impose the exact center tap :math:`\frac{gs}{m}` on the coefficient
 grid, without rounding the adaptive target. Their zero taps remain zero.
 
 Coefficient bounds, L1 limits, nonzero counts, order, CSD/SPT terms, and shared

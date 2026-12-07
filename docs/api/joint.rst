@@ -143,7 +143,7 @@ Costs and budgets have explicit scopes:
   budgets. Use ``bank.constraint(...)`` for budgets.
 * ``bank.objective(SharingObjective(graph=config))`` prices one shared
   multiplier graph for the bank. At bank scope its cost and matching
-  ``SharingConstraint`` budget exclude structural FIR additions.
+  :class:`~fird.constraint.SharingConstraint` budget exclude structural FIR additions.
 * ``view.objective(ComplexityObjective(...))`` prices that view's FIR hardware,
   including its structural additions and register cost. View-scoped sharing
   includes structural adders as usual. Separate view costs are separate

@@ -113,7 +113,7 @@ real sums of squares.
 
 .. math::
 
-   J_{\mathrm{LS}}=\sum_i W_i\left|\frac{H(f_i)}{g}-D_i\right|^2.
+   J_{\mathrm{LS}}=\sum_i W_i\left|\frac{H\left(f_i\right)}{g}-D_i\right|^2.
 
 Targets may be complex arrays or callables receiving the frequency grid.
 Weights are positive, enter once, and may include quadrature weights when an
@@ -127,7 +127,7 @@ error. Its quadratic method minimizes a nonnegative squared-error epigraph:
    \min t,\qquad
    W_i^2\left[\left(\operatorname{Re}E_i\right)^2+
    \left(\operatorname{Im}E_i\right)^2\right]\leq t,
-   \qquad E_i=\frac{H(f_i)}{g}-D_i.
+   \qquad E_i=\frac{H\left(f_i\right)}{g}-D_i.
 
 A standalone designer reports :math:`\sqrt{t}` in amplitude units. Within
 weighted sums or :class:`~fird.objective.MinimaxObjective`, the quadratic
@@ -147,7 +147,7 @@ dispersion parameter :math:`K`, the desired compensator is
 
 .. math::
 
-   D(f)=\exp\left[jK(\pi f)^2-j\tau\pi f\right],\qquad
+   D\left(f\right)=\exp\left[jK\left(\pi f\right)^2-j\tau\pi f\right],\qquad
    K=\frac{D_{\mathrm{fiber}}\lambda^2z}{4\pi cT^2}.
 
 Here :math:`D_{\mathrm{fiber}}` is the fiber dispersion in SI units,
@@ -159,7 +159,7 @@ The objective retains the constant target energy and uses the paper's normalizat
 
 .. math::
 
-   J=\frac12\int_l^u\left|\frac{H(f)}{g}-D(f)\right|^2\,\mathrm{d}f
+   J=\frac12\int_l^u\left|\frac{H\left(f\right)}{g}-D\left(f\right)\right|^2\,\mathrm{d}f
      +\epsilon\sum_n\left|\frac{h_n}{g}\right|^2.
 
 ``bounds`` supplies the integration endpoints; ``regularization`` supplies
@@ -172,43 +172,43 @@ Internally a Gram factorization and linear auxiliary variables expose a
 diagonal sum of squares, preserving convexity recognition in quadratic solvers.
 
 With a symmetric integration band and the default centered delay, the centered
-target :math:`e^{jK(\pi f)^2}` is even: both its real part
-:math:`\cos(K(\pi f)^2)` and imaginary part :math:`\sin(K(\pi f)^2)` are even.
+target :math:`e^{jK\left(\pi f\right)^2}` is even: both its real part
+:math:`\cos\left(K\left(\pi f\right)^2\right)` and imaginary part :math:`\sin\left(K\left(\pi f\right)^2\right)` are even.
 The continuous optimum can therefore use ordinary complex tap symmetry when
 the remaining constraints preserve reversal. Set ``symmetry="even"`` explicitly;
 see :ref:`fir-complex-symmetry` for the conditions and fixed-point caveat.
 
-For :math:`c=h/g`, angular frequency :math:`\omega=\pi f`, and physical tap
+For :math:`c=\frac{h}{g}`, angular frequency :math:`\omega=\pi f`, and physical tap
 positions :math:`p_n`, the quadratic criterion is
 
 .. math::
 
-   J=c^H(Q+\epsilon I)c-2\operatorname{Re}(c^Hd)+C,
+   J=c^H\left(Q+\epsilon I\right)c-2\operatorname{Re}\left(c^Hd\right)+C,
    \qquad C=\frac{\Omega_2-\Omega_1}{2\pi},
 
 .. math::
 
    Q_{nm}=\frac{1}{2\pi}\int_{\Omega_1}^{\Omega_2}
-       e^{j(p_n-p_m)\omega}\,\mathrm{d}\omega,
+       e^{j\left(p_n-p_m\right)\omega}\,\mathrm{d}\omega,
    \qquad
    d_n=\frac{1}{2\pi}\int_{\Omega_1}^{\Omega_2}
-       e^{jK\omega^2+j(p_n-\tau)\omega}\,\mathrm{d}\omega.
+       e^{jK\omega^2+j\left(p_n-\tau\right)\omega}\,\mathrm{d}\omega.
 
-With :math:`\Delta=\Omega_2-\Omega_1`, :math:`\bar\Omega=(\Omega_1+\Omega_2)/2`,
-and the normalized convention :math:`\operatorname{sinc}(x)=\sin(\pi x)/(\pi x)`,
+With :math:`\Delta=\Omega_2-\Omega_1`, :math:`\bar\Omega=\frac{\Omega_1+\Omega_2}{2}`,
+and the normalized convention :math:`\operatorname{sinc}\left(x\right)=\frac{\sin\left(\pi x\right)}{\pi x}`,
 
 .. math::
 
    Q_{nm}=\frac{\Delta}{2\pi}
-       e^{j(p_n-p_m)\bar\Omega}
-       \operatorname{sinc}\left(\frac{(p_n-p_m)\Delta}{2\pi}\right).
+       e^{j\left(p_n-p_m\right)\bar\Omega}
+       \operatorname{sinc}\left(\frac{\left(p_n-p_m\right)\Delta}{2\pi}\right).
 
 For nonzero :math:`K`, complete the square with
 :math:`s=\sqrt{-jK}` and :math:`r_n=p_n-\tau` to obtain
 
 .. math::
 
-   d_n=\frac{e^{-jr_n^2/(4K)}}{4\sqrt{\pi}\,s}
+   d_n=\frac{e^{-j\frac{r_n^2}{4K}}}{4\sqrt{\pi}\,s}
        \left[
        \operatorname{erf}\left(s\Omega_2-\frac{jr_n}{2s}\right)
        -\operatorname{erf}\left(s\Omega_1-\frac{jr_n}{2s}\right)
@@ -228,8 +228,8 @@ paper's quadratic criterion, equations (6) and (10), gives the reduced form
 
 .. math::
 
-   Q_s=T^T(Q+\epsilon I)T,\qquad d_s=T^Td,\qquad
-   J=x^HQ_sx-2\operatorname{Re}(x^Hd_s)+C.
+   Q_s=T^T\left(Q+\epsilon I\right)T,\qquad d_s=T^Td,\qquad
+   J=x^HQ_sx-2\operatorname{Re}\left(x^Hd_s\right)+C.
 
 The centered basis consists entirely of cosines for even tap symmetry or
 :math:`-j` times sines for odd tap symmetry, so :math:`Q_s` is real, including
@@ -246,7 +246,7 @@ approximately halves the factor variables and linking equalities. The full-tap
 regularization is preserved, including the multiplicity of mirrored pairs.
 
 See :ref:`sphx_glr_examples_chromaticdispersion.py` for compensation on
-:math:`[-0.8,0.8]` with magnitude limited to :math:`1.1` at design points outside
+:math:`\left[-0.8,0.8\right]` with magnitude limited to :math:`1.1` at design points outside
 that band. Convert the objective to an analytic error bound with
 ``objective.to_constraint(bound)``; the bound includes regularization when enabled.
 
@@ -321,7 +321,7 @@ need not be individually tight, but their maximum has the correct optimum.
 
 Linear components introduce only linear constraints. A quadratic component
 introduces a quadratic constraint: for example, minimizing
-:math:`\max\{(h-1)^2,h^2\}` imposes :math:`(h-1)^2\leq t` and
+:math:`\max\{\left(h-1\right)^2,h^2\}` imposes :math:`\left(h-1\right)^2\leq t` and
 :math:`h^2\leq t`. These models select SCIP automatically, including for
 continuous coefficients; linear minimax models use HiGHS.
 
@@ -364,7 +364,7 @@ Supply a single function shared by all bands or one function per band. Each
 function returns a desired amplitude or ``(desired, weight)``. Set
 ``sample_number`` to one integer applied to all bands or one integer per band
 (default 100). Each count must be at least two and includes both band endpoints.
-The spacing in each band is ``(upper - lower) / (sample_number - 1)``. Targets and
+The spacing in each band is :math:`\frac{u-l}{N-1}`, where :math:`l,u` are the band endpoints and :math:`N` is the sample count. Targets and
 weights are linearly interpolated between samples and the resulting squared
 error is integrated analytically. Gaps contribute no error, and touching
 bands retain independent endpoint specifications.
@@ -382,25 +382,25 @@ bands retain independent endpoint specifications.
 
 :class:`~fird.objective.RaisedCosineQuadraticObjective` and
 :class:`~fird.objective.RootRaisedCosineQuadraticObjective` provide unit-weight
-pulse-shaping targets on [0, 1]. Both accept ``rolloff`` in [0, 1], a positive
+pulse-shaping targets on :math:`\left[0,1\right]`. Both accept ``rolloff`` in :math:`\left[0,1\right]`, a positive
 integer ``sps`` (default 2).
 Both integrate the exact amplitude target analytically and take no sampling
 parameters. For example, ``RootRaisedCosineQuadraticObjective(0.25, sps=4)``.
 Zero rolloff gives an exact rectangular target. The integration stops at
 Nyquist even if the transition extends above it.
 
-On the transition interval, let :math:`l=(1-\alpha)/s` and
-:math:`x=\pi s(f-l)/(2\alpha)`, where :math:`\alpha` is ``rolloff`` and
+On the transition interval, let :math:`l=\frac{1-\alpha}{s}` and
+:math:`x=\frac{\pi s\left(f-l\right)}{2\alpha}`, where :math:`\alpha` is ``rolloff`` and
 :math:`s` is ``sps``. The raised-cosine target is
-:math:`(1+\cos x)/2`; its nonnegative square root is
-:math:`\cos(x/2)` because :math:`0\leq x\leq\pi`. Products with the FIR
+:math:`\frac{1+\cos x}{2}`; its nonnegative square root is
+:math:`\cos\left(\frac{x}{2}\right)` because :math:`0\leq x\leq\pi`. Products with the FIR
 sine/cosine basis and the squared target have closed-form trigonometric
 integrals. These produce a quadratic polynomial in the coefficient variables,
 including the exact constant error term. Converting to a constraint preserves
 the analytic target.
 
-The integrated-error APIs are named ``PiecewiseQuadraticObjective`` and
-``PiecewiseQuadraticConstraint``. The former ``QuadraticObjective`` and
+The integrated-error APIs are named :class:`~fird.objective.PiecewiseQuadraticObjective` and
+:class:`~fird.constraint.PiecewiseQuadraticConstraint`. The former ``QuadraticObjective`` and
 ``QuadraticConstraint`` names have been removed.
 
 :class:`~fird.objective.FilterOrderObjective` minimizes FIR order using binary
@@ -541,13 +541,13 @@ The same SPT objective and constraint classes support fixed-point complex taps.
 
 .. math::
 
-   h_n=2^{-F}\sum_b2^b\left(d^{(R)}_{n,b}+j d^{(I)}_{n,b}\right),
-   \qquad d^{(R)}_{n,b},d^{(I)}_{n,b}\in\{-1,0,1\},
+   h_n=2^{-F}\sum_b2^b\left(d^{\left(R\right)}_{n,b}+j d^{\left(I\right)}_{n,b}\right),
+   \qquad d^{\left(R\right)}_{n,b},d^{\left(I\right)}_{n,b}\in\{-1,0,1\},
 
 .. math::
 
    J_{\mathrm{SPT}}=\sum_{n,b}
-       \left(|d^{(R)}_{n,b}|+|d^{(I)}_{n,b}|\right).
+       \left(\left|d^{\left(R\right)}_{n,b}\right|+\left|d^{\left(I\right)}_{n,b}\right|\right).
 
 Nonadjacency is imposed separately on each component. This extends the
 :ref:`existing SPT formulation <ref-spt2001>` to the component representation;

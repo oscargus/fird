@@ -73,18 +73,18 @@ class Constraint(ABC):
             Model to add constraints to, with a ``constraints`` ConstraintList.
         coefficients : :class:`~pyomo.core.base.var.Var`
             Coefficient variables.
-        odd_order : bool, default: True
+        odd_order : :class:`bool`, default: True
             If the filter order is odd or even.
-        fractional_bits : int, optional
+        fractional_bits : :class:`int`, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry : bool, default: True
+        even_symmetry : :class:`bool`, default: True
             If the filter to be designed is of odd or even symmetry.
-        cascade_filter : 1D array, optional
+        cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
-        period : int, default: 1
+        period : :class:`int`, default: 1
             The period of the designed filter in relation to the specification.
-        gain : float, default: 1
+        gain : :class:`float`, default: 1
             Coefficient gain used to normalize frequency responses. Coefficient
             bounds and L1 limits apply to the actual, unnormalized coefficients.
         Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
@@ -101,7 +101,7 @@ class Constraint(ABC):
 
         Returns
         -------
-        Objective
+        :class:`~fird.objective.Objective`
 
         Raises
         ------
@@ -117,17 +117,17 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
 
     Parameters
     ----------
-    frequencies : 1D array
-        Finite frequencies normalized to Nyquist, in [-1, 1].
-    lower : array-like or callable, default: 0
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    lower : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, default: 0
         Finite nonnegative lower magnitudes broadcasting to the grid.
-    upper : array-like or callable
+    upper : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Finite nonnegative upper magnitudes, no smaller than lower magnitudes.
         Callables receive the frequency array.
 
     Notes
     -----
-    Imposes :math:`L_i\leq|H(f_i)/g|\leq U_i` at supplied points only.
+    Imposes :math:`L_i\leq\left|\frac{H\left(f_i\right)}{g}\right|\leq U_i` at supplied points only.
     Requires a magnitude phase mode. The autocorrelation backend squares the
     endpoints, preserving their amplitude meaning. See :ref:`ref-wu1998`,
     equations (1.3) and (1.6).
@@ -154,11 +154,11 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
 
         Parameters
         ----------
-        problem : pyomo.environ.ConcreteModel
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
             Magnitude optimization model.
-        coefficients : pyomo.environ.Var
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Autocorrelation variables.
-        **kwargs : object
+        **kwargs : :class:`object`
             Additional designer context.
         """
         for power, lower, upper in zip(
@@ -170,19 +170,19 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
 
 
 class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
-    """
+    r"""
     Specify lower and upper magnitude masks at band endpoints.
 
     Parameters
     ----------
-    bounds : sequence of float
-        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
-    lower : array-like, default: 0
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+    lower : :obj:`~numpy.typing.ArrayLike`, default: 0
         Nonnegative lower magnitudes at endpoints, or a scalar. Interpolation
         is in amplitude before conversion to power constraints.
-    upper : array-like
+    upper : :obj:`~numpy.typing.ArrayLike`
         Nonnegative upper magnitudes at endpoints, or a scalar; at least lower.
-    points : int or sequence of int, optional
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
         Samples per band including endpoints; defaults to 100. At least two
         per band. Both copies of shared endpoints are retained.
     """
@@ -206,18 +206,18 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
 
     Parameters
     ----------
-    frequencies : 1D array
-        Sample frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Complex full-response target broadcasting to the frequency grid.
         A callable receives the grid.
-    error_bounds : array-like
+    error_bounds : :obj:`~numpy.typing.ArrayLike`
         Finite nonnegative weighted amplitude bounds broadcasting to the grid.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive amplitude-error weights.
-    method : {"quadratic", "linear"}, default: "quadratic"
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
         Exact circular bounds or a conservative inscribed polygon.
-    projection_count : int, default: 16
+    projection_count : :class:`int`, default: 16
         Number of polygon sides, at least four.
     """
 
@@ -242,6 +242,18 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         _sampled_error_bounds(
             problem,
             self._errors(problem),
@@ -269,13 +281,13 @@ class ResponseLeastSquaresConstraint(Constraint):
 
     Parameters
     ----------
-    frequencies : 1D array
-        Sample frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
-        Complex full-response target, as for ResponseLeastSquaresObjective.
-    bound : float
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
+        Complex full-response target, as for :class:`~fird.objective.ResponseLeastSquaresObjective`.
+    bound : :class:`float`
         Finite nonnegative bound in squared-error units.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive energy weights, entering the sum once.
     """
 
@@ -301,6 +313,18 @@ class ResponseLeastSquaresConstraint(Constraint):
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         problem.constraints.add(
             pyo.inequality(
                 None,
@@ -317,20 +341,20 @@ class ResponseLeastSquaresConstraint(Constraint):
 
 
 class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
-    """
+    r"""
     Bound the analytic chromatic-dispersion squared error, plus regularization.
 
     Parameters
     ----------
-    dispersion : float
-        Signed dimensionless K, as for ChromaticDispersionObjective.
-    bounds : pair of float
-        Integration frequencies normalized to Nyquist, in [-1, 1].
-    bound : float
+    dispersion : :class:`float`
+        Signed dimensionless K, as for :class:`~fird.objective.ChromaticDispersionObjective`.
+    bounds : :class:`tuple` of :class:`float`
+        Integration frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    bound : :class:`float`
         Finite nonnegative bound in integrated squared-error units.
-    delay : float, optional
+    delay : :class:`float`, optional
         Target delay in samples; defaults to half the physical filter order.
-    regularization : float, default: 0
+    regularization : :class:`float`, default: 0
         Nonnegative normalized full-tap energy penalty, included in the bound.
     """
 
@@ -361,7 +385,7 @@ class FlatnessConstraint(Constraint):
     r"""
     Set successive derivatives of the real zero-phase FIR amplitude to zero.
 
-    Impose :math:`H_R^{(k)}(f_0)=0` for :math:`k=1,\ldots,r`, where
+    Impose :math:`H_R^{\left(k\right)}\left(f_0\right)=0` for :math:`k=1,\ldots,r`, where
     ``frequency`` is :math:`f_0` and ``order`` is :math:`r`. These are exact
     linear equalities (subject to solver feasibility tolerances), with no
     error variable. The response value itself is unconstrained; use a separate
@@ -369,9 +393,9 @@ class FlatnessConstraint(Constraint):
 
     Parameters
     ----------
-    frequency : float
-        Frequency normalized to Nyquist, in [0, 1].
-    order : int
+    frequency : :class:`float`
+        Frequency normalized to Nyquist, in :math:`\left[0,1\right]`.
+    order : :class:`int`
         Positive highest derivative order. All lower positive orders are
         included, even when some vanish automatically by symmetry.
 
@@ -416,6 +440,26 @@ class FlatnessConstraint(Constraint):
         period: int = 1,
         **kwargs: object,
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        odd_order : :class:`bool`, default: True
+            If the filter order is odd or even.
+        even_symmetry : :class:`bool`, default: True
+            If the filter to be designed is of odd or even symmetry.
+        cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
+            The optional filter in cascade with the designed.
+        period : :class:`int`, default: 1
+            The period of the designed filter in relation to the specification.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         if cascade_filter is not None:
             raise ValueError("FlatnessConstraint does not support cascade filters")
         indices = np.asarray(list(coefficients), dtype=float)
@@ -461,14 +505,14 @@ class PiecewiseQuadraticConstraint(Constraint):
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
-    desired_values : sequence of float
+    desired_values : :class:`~collections.abc.Sequence` of :class:`float`
         One constant target per band or one value per endpoint for linear
         interpolation within each band.
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the weighted squared-error integral.
-    weights : sequence of float, optional
+    weights : :class:`~collections.abc.Sequence` of :class:`float`, optional
         Nonnegative weights, defaulting to one. One value per band or endpoint.
 
     Notes
@@ -502,6 +546,18 @@ class PiecewiseQuadraticConstraint(Constraint):
         coefficients: pyo.Var,
         **kwargs: object,
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         gain_scale = getattr(problem, "GainScale", 1)
         expression = self._objective.expression(
             problem, coefficients, _desired_scale=gain_scale, **kwargs
@@ -527,14 +583,14 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
-    function : callable or sequence of callable
+    function : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One shared callable or one per band, returning ``(desired, weight)``
         or a scalar target with weight one.
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the weighted squared-error integral.
-    sample_number : int or sequence of int, default: 100
+    sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, default: 100
         Samples per band including endpoints, with at least two per band.
         An integer applies to every band; a sequence supplies one per band.
     """
@@ -556,7 +612,7 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
 
 class LinearConstraint(Constraint):
     r"""
-    Base class for any linear constraint.
+    Bound sampled signed zero-phase amplitude.
 
     A linear constraint is on the form
 
@@ -580,11 +636,11 @@ class LinearConstraint(Constraint):
 
     Parameters
     ----------
-    frequencies : npt.ArrayLike
+    frequencies : :obj:`~numpy.typing.ArrayLike`
         Array of frequencies to form constraints for.
-    desired_values : npt.ArrayLike
+    desired_values : :obj:`~numpy.typing.ArrayLike`
         Array of desired values at *frequencies*.
-    deviations : npt.ArrayLike
+    deviations : :obj:`~numpy.typing.ArrayLike`
         Array of allowed deviations (ripples) at *frequencies*.
 
     See Also
@@ -709,16 +765,16 @@ class LinearConstraint(Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
-        frequency_scale : float, default: :math:`\pi`
+        frequency_scale : :class:`float`, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
-        zero_phase : bool, default: False
+        zero_phase : :class:`bool`, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude
             can take on negative values, set this to True.
-        desired_line : str, default: 'g'
+        desired_line : :class:`str` or :obj:`None`, default: 'g'
             Matplotlib line definition string for the desired values. Set to None to not plot desired line.
-        deviation_line : str, default: 'r'
+        deviation_line : :class:`str` or :obj:`None`, default: 'r'
             Matplotlib line definition string for the deviation values. Set to None to not plot deviation line.
-        plot_db : bool, optional
+        plot_db : :class:`bool`, optional
             If True, plot :math:`20\log_{10}\left|A\left(f\right)\right|` for constraint amplitude :math:`A\left(f\right)`.
         """
         if desired_line is not None:
@@ -904,13 +960,13 @@ class PiecewiseFunctionConstraint(LinearConstraint):
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
-    functions : callable or sequence of callable
+    functions : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One shared callable or one per band. Each takes a scalar frequency
         and returns ``(desired, deviation)`` or a desired value with deviation
         one. Deviations must be finite and nonnegative; zero imposes equality.
-    sample_number : int or sequence of int, default: 100
+    sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, default: 100
         Number of samples including endpoints. An integer applies to every
         band; a sequence supplies one count per band. Each count must be at
         least two. The spacing in a band is its width divided by the count
@@ -944,7 +1000,7 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
-        **kwargs : dict
+        **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`LinearConstraint.plot`.
         """
         for frequencies, values in self._sampled_bands:
@@ -1107,7 +1163,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
     Parameters
     ----------
-    max_nonzero_coefficients : int
+    max_nonzero_coefficients : :class:`int`
         Maximum number :math:`K` of nonzero independent coefficients.
     """
 
@@ -1159,9 +1215,9 @@ class L1CoefficientsConstraint(Constraint):
 
     Parameters
     ----------
-    l1bound : float
+    l1bound : :class:`float`
         Upper bound on the sum of absolute coefficients.
-    whole_filter : bool, default: False
+    whole_filter : :class:`bool`, default: False
         If False, count each independent coefficient once. If True, count
         every tap in the full impulse response: symmetry pairs count twice
         and the center tap of an even-order filter counts once. Inserted
@@ -1236,7 +1292,7 @@ class NyquistConstraint(Constraint):
 
     Parameters
     ----------
-    m : int
+    m : :class:`int`
         The Nyquist factor.
     """
 
@@ -1295,15 +1351,15 @@ class ComplexityConstraint(Constraint):
 
     Parameters
     ----------
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the weighted hardware cost.
-    adder_weight, register_weight : float, default: 1
+    adder_weight, register_weight : :class:`float`, default: 1
         Finite nonnegative costs, with at least one positive. Zero register
         weight omits order variables and their constraints. Positive adder
         weight requires fixed-point precision. Independent CSD costs require
         finite coefficient bounds; sharing models infer missing endpoints as
         described by :class:`~fird.objective.SharingObjective` and warn by default.
-    sharing : SharingConfig, optional
+    sharing : :class:`~fird.sharing.SharingConfig`, optional
         Select approach, candidate spaces, and multiplier depth.
         None uses independent CSD multiplier costs.
     """
@@ -1337,6 +1393,27 @@ class ComplexityConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         **kwargs: object,
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        odd_order : :class:`bool`, default: True
+            If the filter order is odd or even.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        period : :class:`int`, default: 1
+            The period of the designed filter in relation to the specification.
+        Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
+            Binary variables saying if a coefficient is non-zero or not.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         cost = _fir_complexity(
             problem,
             coefficients,
@@ -1367,9 +1444,9 @@ class SharingConstraint(Constraint):
 
     Parameters
     ----------
-    bound : int
+    bound : :class:`int`
         Nonnegative upper bound on the total adder count.
-    graph : SharingConfig, optional
+    graph : :class:`~fird.sharing.SharingConfig`, optional
         Sharing method, candidate spaces, and depth settings, as in
         :class:`~fird.objective.SharingObjective`. Defaults to ordered graphs.
 
@@ -1397,6 +1474,25 @@ class SharingConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         **kwargs: object,
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        odd_order : :class:`bool`, default: True
+            If the filter order is odd or even.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
+            Binary variables saying if a coefficient is non-zero or not.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         cost = _fir_sharing_adders(
             problem,
             coefficients,
@@ -1420,15 +1516,15 @@ class SPTTermConstraint(Constraint):
 
     Parameters
     ----------
-    max_terms : int, optional
+    max_terms : :class:`int`, optional
         Total SPT term budget across independent coefficients, counted once
         per symmetry group. Omit when only per-coefficient limits are needed.
-    per_coefficient_terms : int or sequence of int, optional
+    per_coefficient_terms : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
         One limit for all independent coefficients or one per coefficient in
         independent tap order. At least one type of limit must be supplied.
         For complex taps the limit applies separately to each selected component,
         not to the sum of components in one tap.
-    component : {"both", "real", "imag"}, default: "both"
+    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
         Select components included in the total budget. Both sums real and
         imaginary digits. Use separate constraints for different component limits.
 
@@ -1470,6 +1566,21 @@ class SPTTermConstraint(Constraint):
         fractional_bits: int | None = None,
         **kwargs: object,
     ) -> None:
+        r"""
+        Add this constraint and its auxiliary components to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model to add constraints to, with a ``constraints`` ConstraintList.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Constraint.add_to_problem`.
+        """
         limits = self._per_coefficient
         entries = _fir_spt_entries(
             problem, coefficients, fractional_bits, self.component

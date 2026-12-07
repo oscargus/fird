@@ -51,7 +51,7 @@ counts, signs, extrema, and optional SPT-limited counts. See
 For adaptive-gain FIR designs, use ``unity_gain=False`` with the same ``gain``
 and ``fractional_bits`` in both :class:`~fird.bound.BoundSolver` and the final
 designer. Each endpoint solve then ranges over the shared gain multiplier
-:math:`s\in[2/3,4/3]`. Feed these actual coefficient endpoints directly to
+:math:`s\in\left[\frac{2}{3},\frac{4}{3}\right]`. Feed these actual coefficient endpoints directly to
 ``coefficient_value_statistics``; do not divide them by the nominal or adapted
 gain before counting CSD/SPT values. Bounds computed at fixed gain can exclude
 adaptive solutions. Interval statistics count candidate grid values and do
@@ -85,10 +85,10 @@ fixed-point coefficients. They minimize and maximize each component separately:
 
 .. math::
 
-   l_n^{(R)}=\min\operatorname{Re}h_n,\quad
-   u_n^{(R)}=\max\operatorname{Re}h_n,\quad
-   l_n^{(I)}=\min\operatorname{Im}h_n,\quad
-   u_n^{(I)}=\max\operatorname{Im}h_n.
+   l_n^{\left(R\right)}=\min\operatorname{Re}h_n,\quad
+   u_n^{\left(R\right)}=\max\operatorname{Re}h_n,\quad
+   l_n^{\left(I\right)}=\min\operatorname{Im}h_n,\quad
+   u_n^{\left(I\right)}=\max\operatorname{Im}h_n.
 
 For example:
 
@@ -133,7 +133,7 @@ through :class:`~fird.bound.ComplexBound` or
 :class:`~fird.bound.FarrowComplexBound`, suitable for the corresponding complex
 designer's ``bounds`` argument. Padding is applied to both component intervals.
 Unsymmetric real FIR endpoints
-can also be computed, but cannot be exported as a symmetric ``Bound`` object.
+can also be computed, but cannot be exported as a symmetric :class:`~fird.bound.Bound` object.
 
 For manual component intervals, use two real bound objects:
 
@@ -153,7 +153,7 @@ fractional precision (per branch for Farrow); endpoints round inwards to the
 grid and singleton intervals fix variables. Complex bound containers require
 complex designers; passing real-only bounds to a complex designer is rejected
 rather than applying them silently to only one component. FIR component arrays
-use the independent tap order described above. Their member ``Bound`` plots
+use the independent tap order described above. Their member :class:`~fird.bound.Bound` plots
 must use ``whole=False`` for an unsymmetric design.
 
 Plotting FIR bounds

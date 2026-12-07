@@ -90,18 +90,18 @@ class Objective(ABC):
             expressions, and constraints are added here as needed.
         coefficients : :class:`~pyomo.core.base.var.Var`
             Coefficient variables.
-        odd_order : bool, default: True
+        odd_order : :class:`bool`, default: True
             If the filter order is odd or even.
-        fractional_bits : int, optional
+        fractional_bits : :class:`int`, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry : bool, default: True
+        even_symmetry : :class:`bool`, default: True
             If the filter to be designed is of odd or even symmetry.
-        cascade_filter : 1D array, optional
+        cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
-        period : int, default: 1
+        period : :class:`int`, default: 1
             The period of the designed filter in relation to the specification.
-        gain : float, default: 1
+        gain : :class:`float`, default: 1
             Coefficient gain used to normalize frequency responses. Coefficient
             bounds and L1 limits apply to the actual, unnormalized coefficients.
         Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
@@ -111,7 +111,7 @@ class Objective(ABC):
 
         Returns
         -------
-        pyomo.core.expr.numeric_expr.NumericValue or float
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
             Scalar Pyomo expression representing the objective cost, or a
             numeric constant for an empty compound objective. The caller wraps
             it in a minimizing :class:`~pyomo.core.base.objective.Objective`.
@@ -138,7 +138,7 @@ class Objective(ABC):
 
         Parameters
         ----------
-        scale : int or float
+        scale : :class:`int` or :class:`float`
             Finite nonnegative weight applied to this objective.
         """
         if not isinstance(scale, (int, float)):
@@ -151,7 +151,7 @@ class Objective(ABC):
 
         Parameters
         ----------
-        scale : int or float
+        scale : :class:`int` or :class:`float`
             Finite nonnegative weight applied to this objective.
         """
         return self.__mul__(scale)
@@ -162,7 +162,7 @@ class Objective(ABC):
 
         Parameters
         ----------
-        other : Objective
+        other : :class:`~fird.objective.Objective`
             Objective to add with unit weight.
         """
         if not isinstance(other, Objective):
@@ -175,7 +175,7 @@ class Objective(ABC):
 
         Parameters
         ----------
-        other : int or float
+        other : :class:`int` or :class:`float`
             Initial zero value supplied by Python's sum().
         """
         # Python's sum() starts with zero.
@@ -189,7 +189,7 @@ class Objective(ABC):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             The bound that the constraint should have. See specific objective documentation for details.
 
         Returns
@@ -210,9 +210,9 @@ class CompoundObjective(Objective):
 
     Parameters
     ----------
-    objectives : sequence of Objective
+    objectives : :class:`~collections.abc.Sequence` of :class:`~fird.objective.Objective`
         Objectives to combine. Nested compound objectives are flattened.
-    weights : sequence of int or float, optional
+    weights : :class:`~collections.abc.Sequence` of :class:`int` or :class:`float`, optional
         Finite nonnegative weights, one per objective. Defaults to all ones.
         Zero-weight terms are omitted, including their auxiliary constraints.
 
@@ -269,6 +269,24 @@ class CompoundObjective(Objective):
         coefficients: pyo.Var,
         **kwargs: object,
     ) -> NumericValue | float:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`CompoundObjective`.
+        """
         return pyo.quicksum(
             weight * objective.expression(problem, coefficients, **kwargs)
             for objective, weight in self._terms
@@ -281,7 +299,7 @@ class MinimaxObjective(Objective):
 
     Parameters
     ----------
-    objectives : sequence of Objective
+    objectives : :class:`~collections.abc.Sequence` of :class:`~fird.objective.Objective`
         Nonempty sequence of objectives. Scale individual objectives with
         finite nonnegative weights before combining them, for example
         ``MinimaxObjective([2 * error, complexity])``.
@@ -291,7 +309,7 @@ class MinimaxObjective(Objective):
     Introduces a shared upper bound on the component expressions and minimizes
     that bound. May be nested within weighted sums or other minimax objectives.
     Quadratic component expressions introduce quadratic constraints and require
-    a compatible solver; FIRDesigner selects SCIP automatically.
+    a compatible solver; :class:`~fird.designer.FIRDesigner` selects SCIP automatically.
     """
 
     def __init__(self, objectives: Sequence[Objective]) -> None:
@@ -315,6 +333,24 @@ class MinimaxObjective(Objective):
         coefficients: pyo.Var,
         **kwargs: object,
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`MinimaxObjective`.
+        """
         maximum = pyo.Var(domain=pyo.Reals)
         problem.add_component(unique_component_name(problem, "maximum"), maximum)
         for objective in self._objectives:
@@ -333,19 +369,19 @@ class MagnitudeMinimaxObjective(
 
     Parameters
     ----------
-    frequencies : 1D array
-        Finite frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Finite nonnegative target magnitudes broadcasting to the grid. A callable
         receives the frequency array.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Finite strictly positive amplitude-error weights broadcasting to the grid.
 
     Notes
     -----
-    Minimizes :math:`\max_i W_i\left||H(f_i)/g|-A_i\right|` by bisection
+    Minimizes :math:`\max_i W_i\left|\left|\frac{H\left(f_i\right)}{g}\right|-A_i\right|` by bisection
     on autocorrelation feasibility problems, convex only without linked tap
-    constraints. Requires FIRDesigner with
+    constraints. Requires :class:`~fird.designer.FIRDesigner` with
     ``phase="unrestricted"`` or ``phase="minimum"``. Both standalone reporting
     and constraint conversion use amplitude-error units. Composition is not
     supported. See :ref:`ref-wu1998`, equations (1.5)-(1.6).
@@ -359,11 +395,11 @@ class MagnitudeMinimaxObjective(
 
         Parameters
         ----------
-        problem : pyomo.environ.ConcreteModel
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
             Optimization model.
-        coefficients : pyomo.environ.Var
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Optimization variables.
-        **kwargs : object
+        **kwargs : :class:`object`
             Additional designer context.
         """
         raise ValueError(
@@ -376,7 +412,7 @@ class MagnitudeMinimaxObjective(
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative bound in weighted amplitude-error units.
         """
         from fird.constraint import MagnitudeBoundsConstraint  # noqa: PLC0415
@@ -398,17 +434,17 @@ class PowerLeastSquaresObjective(
 
     Parameters
     ----------
-    frequencies : 1D array
-        Finite frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Finite nonnegative target powers broadcasting to the grid. A callable
         receives the frequency array. Supply power, not amplitude.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Finite strictly positive energy weights broadcasting to the grid.
 
     Notes
     -----
-    Minimizes :math:`\sum_i W_i(|H(f_i)/g|^2-P_i)^2`; weights enter once.
+    Minimizes :math:`\sum_i W_i\left(\left|\frac{H\left(f_i\right)}{g}\right|^2-P_i\right)^2`; weights enter once.
     This is distinct from magnitude least squares. Requires a magnitude phase
     mode and a standalone objective. See :ref:`ref-wu1998`, equation (1.6).
     """
@@ -421,11 +457,11 @@ class PowerLeastSquaresObjective(
 
         Parameters
         ----------
-        problem : pyomo.environ.ConcreteModel
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
             Magnitude model with normalized autocorrelation variables.
-        coefficients : pyomo.environ.Var
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Autocorrelation variables.
-        **kwargs : object
+        **kwargs : :class:`object`
             Additional designer context.
         """
         return pyo.quicksum(
@@ -440,18 +476,18 @@ class PowerLeastSquaresObjective(
 
 
 class PiecewiseLinearMagnitudeMinimaxObjective(MagnitudeMinimaxObjective):
-    """
+    r"""
     Specify magnitude minimax targets by linearly interpolated band endpoints.
 
     Parameters
     ----------
-    bounds : sequence of float
-        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
-    desired_values : array-like
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+    desired_values : :obj:`~numpy.typing.ArrayLike`
         Nonnegative magnitudes at each endpoint, or a scalar for all endpoints.
-    weights : array-like, optional
+    weights : :obj:`~numpy.typing.ArrayLike`, optional
         Strictly positive constant weight per band; defaults to one.
-    points : int or sequence of int, optional
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
         Samples per band including endpoints; defaults to 100. At least two
         per band. Both copies of shared endpoints are retained.
     """
@@ -469,19 +505,19 @@ class PiecewiseLinearMagnitudeMinimaxObjective(MagnitudeMinimaxObjective):
 
 
 class PiecewiseLinearPowerLeastSquaresObjective(PowerLeastSquaresObjective):
-    """
+    r"""
     Specify power least-squares targets by linear interpolation within bands.
 
     Parameters
     ----------
-    bounds : sequence of float
-        Ordered nonoverlapping band endpoint pairs in [0, 1]. Gaps are unspecified.
-    desired_values : array-like
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+    desired_values : :obj:`~numpy.typing.ArrayLike`
         Nonnegative powers at each endpoint, or a scalar for all endpoints.
         Interpolation is in power, not amplitude.
-    weights : array-like, optional
+    weights : :obj:`~numpy.typing.ArrayLike`, optional
         Strictly positive energy weight per band; defaults to one.
-    points : int or sequence of int, optional
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
         Samples per band including endpoints; defaults to 100. At least two
         per band. Both copies of shared endpoints are retained.
     """
@@ -506,17 +542,17 @@ class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
 
     Parameters
     ----------
-    frequencies : 1D array
-        Sample frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Complex target broadcasting to the frequency grid, or a callable
         receiving that grid. Targets describe the full response, including phase.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive energy weights broadcasting to the frequency grid.
 
     Notes
     -----
-    Minimizes :math:`\sum_i W_i|H(f_i)/g-D_i|^2`. Weights enter once. This is a
+    Minimizes :math:`\sum_i W_i\left|\frac{H\left(f_i\right)}{g}-D_i\right|^2`. Weights enter once. This is a
     sampled sum, not an analytic integral. Supports real or complex continuous
     or fixed-point FIR coefficients, symmetry, period, and a known cascade response.
     """
@@ -524,6 +560,24 @@ class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`ResponseLeastSquaresObjective`.
+        """
         return pyo.quicksum(
             float(weight) * (real**2 + imag**2)
             for real, imag, weight in self._errors(problem)
@@ -535,7 +589,7 @@ class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative bound on the weighted squared-error sum.
         """
         from fird.constraint import ResponseLeastSquaresConstraint  # noqa: PLC0415 -- avoids an import cycle
@@ -551,16 +605,16 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
 
     Parameters
     ----------
-    frequencies : 1D array
-        Sample frequencies normalized to Nyquist, in [-1, 1].
-    desired_values : array-like or callable
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Complex full-response target broadcasting to the grid, or a callable
         receiving the frequency grid.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive amplitude-error weights broadcasting to the grid.
-    method : {"quadratic", "linear"}, default: "quadratic"
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
         Exact circular error bounds, or a conservative inscribed polygon.
-    projection_count : int, default: 16
+    projection_count : :class:`int`, default: 16
         Number of polygon sides, at least four.
 
     Notes
@@ -589,6 +643,24 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`ResponseMinimaxObjective`.
+        """
         error = pyo.Var(domain=pyo.NonNegativeReals)
         problem.add_component(unique_component_name(problem, "response_error"), error)
         errors = self._errors(problem)
@@ -608,7 +680,7 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative bound on weighted peak amplitude error.
         """
         from fird.constraint import ResponseErrorConstraint  # noqa: PLC0415 -- avoids an import cycle
@@ -629,20 +701,20 @@ class ChromaticDispersionObjective(Objective):
 
     Parameters
     ----------
-    dispersion : float
+    dispersion : :class:`float`
         Signed dimensionless parameter :math:`K`. The compensator target is
-        :math:`D(f)=\exp[jK(\pi f)^2-j\tau\pi f]`. In SI units,
-        :math:`K=D_\mathrm{fiber}\lambda^2 z/(4\pi cT^2)`, where
+        :math:`D\left(f\right)=\exp\left[jK\left(\pi f\right)^2-j\tau\pi f\right]`. In SI units,
+        :math:`K=\frac{D_\mathrm{fiber}\lambda^2 z}{4\pi cT^2}`, where
         :math:`D_\mathrm{fiber}` is dispersion, :math:`\lambda` is wavelength,
         :math:`z` is distance, :math:`c` is the speed of light, and :math:`T`
         is the sampling period.
-    bounds : pair of float, default: (-1, 1)
+    bounds : :class:`tuple` of :class:`float`, default: (-1, 1)
         Lower and upper integration frequencies normalized to Nyquist.
-    delay : float, optional
+    delay : :class:`float`, optional
         Causal target delay in samples. Defaults to half the designed filter's
         physical order, including period. The dispersion phase is added to
         this linear phase; the target need not have constant group delay.
-    regularization : float, default: 0
+    regularization : :class:`float`, default: 0
         Nonnegative coefficient-energy penalty on the normalized full tap
         vector. Adds :math:`\epsilon I` to the Gram matrix, as in equation (17) of
         Eghbali et al. Useful for ill-conditioned band-limited designs.
@@ -651,8 +723,8 @@ class ChromaticDispersionObjective(Objective):
     -----
     Implements equations (6), (10), and (12)-(13) of
     :ref:`Eghbali et al. <ref-chromatic-dispersion2014>`, with a causal target delay. Minimizes
-    :math:`\frac12\int_l^u |H(f)/g-D(f)|^2\,\mathrm{d}f`
-    plus :math:`\epsilon\sum_n|h_n/g|^2`.
+    :math:`\frac12\int_l^u \left|\frac{H\left(f\right)}{g}-D\left(f\right)\right|^2\,\mathrm{d}f`
+    plus :math:`\epsilon\sum_n\left|\frac{h_n}{g}\right|^2`.
     The constant target energy is retained. The Gram matrix and chirp cross
     terms are integrated analytically using complex error functions, without
     frequency sampling or numerical quadrature. No matrix inverse is used.
@@ -716,6 +788,24 @@ class ChromaticDispersionObjective(Objective):
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`ChromaticDispersionObjective`.
+        """
         if not hasattr(problem, "_fir_response"):
             raise ValueError("ChromaticDispersionObjective requires FIRDesigner")
         components, period, cascade, gain = problem._fir_response
@@ -806,7 +896,7 @@ class ChromaticDispersionObjective(Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative bound in integrated squared-error units.
         """
         from fird.constraint import ChromaticDispersionConstraint  # noqa: PLC0415 -- avoids an import cycle
@@ -822,7 +912,7 @@ class ChromaticDispersionObjective(Objective):
 
 class LinearObjective(Objective):
     r"""
-    Base class for any linear objective.
+    Minimize sampled weighted peak signed-amplitude error.
 
     A linear objective is based on constraints of the form
 
@@ -844,11 +934,11 @@ class LinearObjective(Objective):
 
     Parameters
     ----------
-    frequencies : 1D array-like
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
         Array of frequencies to form constraints for.
-    desired_values : 1D array-like
+    desired_values : 1D :obj:`~numpy.typing.ArrayLike`
         Array of desired values at *frequencies*.
-    weights : 1D array-like
+    weights : 1D :obj:`~numpy.typing.ArrayLike`
         Array of weights at *frequencies*.
 
     See Also
@@ -926,7 +1016,7 @@ class LinearObjective(Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             The bound that the constraint should have.
             This is the maximum allowed weighted approximation error,
             where *bound* corresponds to error obtained with weight 1.
@@ -974,18 +1064,18 @@ class LinearObjective(Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
-        frequency_scale : float, default: :math:`\pi`
+        frequency_scale : :class:`float`, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
-        zero_phase : bool, default: False
+        zero_phase : :class:`bool`, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude can take on negative values, set this to True.
-        desired_line : str or None, default: 'g'
+        desired_line : :class:`str` or :obj:`None`, default: 'g'
             Matplotlib line definition string for the desired values. Set to None to not plot desired line.
-        plot_db : bool, default: False
+        plot_db : :class:`bool`, default: False
             If True, plot :math:`20\log_{10}\left|D\left(f\right)\right|` for desired amplitude :math:`D\left(f\right)`.
-        plot_range : bool, default: False
+        plot_range : :class:`bool`, default: False
             Mark where the objective is active.
-        **kwargs : dict
-            Additional keyword arguments passed to Matplotlib :func:`~matplotlib.axes.Axes.plot`.
+        **kwargs : :class:`dict`
+            Additional keyword arguments passed to Matplotlib :meth:`~matplotlib.axes.Axes.plot`.
         """
         if desired_line is not None:
             ax.plot(
@@ -1003,20 +1093,20 @@ def _exponential_moments(
     Integrate the first three centered monomial moments of a complex exponential.
 
     Integrate :math:`t^n e^{j r f}` over frequency for :math:`n=0,1,2`, where
-    :math:`f=(l+u)/2+(u-l)t/2` and :math:`t\in[-1,1]`.
+    :math:`f=\frac{l+u}{2}+\frac{\left(u-l\right)t}{2}` and :math:`t\in\left[-1,1\right]`.
 
     Parameters
     ----------
-    rates : ndarray of float
+    rates : :class:`~numpy.ndarray` of :class:`float`
         One-dimensional array of exponential rates in radians per unit frequency.
-    lower : float
+    lower : :class:`float`
         Lower frequency endpoint of the integration band.
-    upper : float
+    upper : :class:`float`
         Upper frequency endpoint of the integration band.
 
     Returns
     -------
-    ndarray of complex
+    :class:`~numpy.ndarray` of :class:`complex`
         Array with shape ``(3, len(rates))`` containing the integrals with
         respect to frequency, one row per monomial degree.
     """
@@ -1066,13 +1156,13 @@ class PiecewiseQuadraticObjective(Objective):
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered pairs of band endpoints in :math:`\left[0,1\right]`, e.g. ``[0, 0.3, 0.5, 1]``.
         Bands must have positive widths and may touch but must not overlap.
-    desired_values : sequence of float
+    desired_values : :class:`~collections.abc.Sequence` of :class:`float`
         One value per band for constant targets, or one value per endpoint
         for linear interpolation within each band.
-    weights : sequence of float, optional
+    weights : :class:`~collections.abc.Sequence` of :class:`float`, optional
         Nonnegative weights, defaulting to one. Accepts one value per band
         or one value per endpoint. Weights multiply the squared error once.
 
@@ -1154,29 +1244,29 @@ class PiecewiseQuadraticObjective(Objective):
         r"""
         Integrate weighted target cross terms and energy over one band.
 
-        Compute :math:`\int_l^u W(f)D(f)e^{j r f}\,\mathrm{d}f` and
-        :math:`\int_l^u W(f)D(f)^2\,\mathrm{d}f` using linearly interpolated
+        Compute :math:`\int_l^u W\left(f\right)D\left(f\right)e^{j r f}\,\mathrm{d}f` and
+        :math:`\int_l^u W\left(f\right)D\left(f\right)^2\,\mathrm{d}f` using linearly interpolated
         targets and weights.
 
         Parameters
         ----------
-        rates : ndarray of float
+        rates : :class:`~numpy.ndarray` of :class:`float`
             One-dimensional array of exponential rates in radians per unit frequency.
-        lower : float
+        lower : :class:`float`
             Lower frequency endpoint of the integration band.
-        upper : float
+        upper : :class:`float`
             Upper frequency endpoint of the integration band.
-        desired : ndarray of float
+        desired : :class:`~numpy.ndarray` of :class:`float`
             Desired amplitude values at the lower and upper band endpoints.
-        weights : ndarray of float
+        weights : :class:`~numpy.ndarray` of :class:`float`
             Error weights at the lower and upper band endpoints.
-        moments : ndarray of complex
+        moments : :class:`~numpy.ndarray` of :class:`complex`
             Centered exponential moments returned by :func:`_exponential_moments`
             for these rates and band endpoints.
 
         Returns
         -------
-        cross : ndarray of complex
+        cross : :class:`~numpy.ndarray` of :class:`complex`
             Weighted target cross integral for each exponential rate.
         energy : float
             Weighted squared-target integral over the band.
@@ -1206,6 +1296,42 @@ class PiecewiseQuadraticObjective(Objective):
         L1_coefficients: pyo.Var | None = None,
         _desired_scale: NumericValue | float = 1,
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        odd_order : :class:`bool`, default: True
+            If the filter order is odd or even.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        even_symmetry : :class:`bool`, default: True
+            If the filter to be designed is of odd or even symmetry.
+        cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
+            The optional filter in cascade with the designed.
+        period : :class:`int`, default: 1
+            The period of the designed filter in relation to the specification.
+        gain : :class:`float`, default: 1
+            Coefficient gain used to normalize frequency responses. Coefficient
+            bounds and L1 limits apply to the actual, unnormalized coefficients.
+        Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
+            Binary variables saying if a coefficient is non-zero or not.
+        L1_coefficients : :class:`~pyomo.core.base.var.Var`, optional
+            Variables with absolute value of the coefficients.
+        _desired_scale : :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`, default: 1
+            Target amplitude multiplier used for homogeneous constraint conversion.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`PiecewiseQuadraticObjective`.
+        """
         cascade_gain = 1.0
         if cascade_filter is not None:
             cascade = np.asarray(cascade_filter, dtype=float)
@@ -1286,13 +1412,13 @@ class PiecewiseQuadraticObjective(Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative upper bound on the integral, in squared-error
             units. Weights and integration intervals are preserved.
 
         Returns
         -------
-        fird.constraint.PiecewiseQuadraticConstraint
+        fird.constraint.:class:`~fird.constraint.PiecewiseQuadraticConstraint`
             Constraint with the same bands, desired values, and weights.
         """
         from fird.constraint import PiecewiseQuadraticConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
@@ -1325,17 +1451,17 @@ class PiecewiseQuadraticObjective(Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
-        frequency_scale : float, default: :math:`\pi`
+        frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
-        zero_phase : bool, default: False
+        zero_phase : :class:`bool`, default: False
             Retain signed desired amplitudes instead of taking absolute values.
-        desired_line : str or None, default: 'g'
+        desired_line : :class:`str` or :obj:`None`, default: 'g'
             Matplotlib line format for the target; None omits the line.
-        plot_db : bool, default: False
+        plot_db : :class:`bool`, default: False
             Plot desired amplitudes as :math:`20\log_{10}\left|D\left(f\right)\right|`.
-        plot_range : bool, default: False
+        plot_range : :class:`bool`, default: False
             Shade bands with nonzero objective weights.
-        **kwargs : dict
+        **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
         for bounds, desired, weights in zip(
@@ -1354,21 +1480,21 @@ class PiecewiseQuadraticObjective(Objective):
 
 
 class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
-    """
+    r"""
     Integrate squared error against a sampled callable target.
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
-    function : callable or sequence of callable
+    function : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         A shared function or one function per band. Called with a scalar
         frequency; returns a desired amplitude or ``(desired, weight)``.
         Weights default to one and must be finite and nonnegative.
-    sample_number : int or sequence of int, default: 100
+    sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, default: 100
         Number of samples including endpoints. An integer applies to every
         band; a sequence supplies one count per band. Each count must be at
-        least two. Spacing is ``(upper - lower) / (sample_number - 1)``.
+        least two. Spacing is :math:`\frac{u-l}{N-1}`, where :math:`l,u` are the band endpoints and :math:`N` is the sample count.
 
     Notes
     -----
@@ -1378,7 +1504,7 @@ class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
     the target and weight functions are approximated. Gaps are excluded;
     touching bands retain their independent endpoint values. Refine the
     sampling to resolve curved targets or weights. Constant-magnitude
-    cascades, gain, period, and symmetry follow ``PiecewiseQuadraticObjective``.
+    cascades, gain, period, and symmetry follow :class:`~fird.objective.PiecewiseQuadraticObjective`.
     """
 
     def __init__(
@@ -1401,22 +1527,22 @@ class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
 
 
 def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
-    """
+    r"""
     Validate pulse parameters and return the normalized amplitude target.
 
     Parameters
     ----------
-    rolloff : float
-        Finite excess bandwidth in [0, 1].
-    sps : int
+    rolloff : :class:`float`
+        Finite excess bandwidth in :math:`\left[0,1\right]`.
+    sps : :class:`int`
         Positive number of samples per symbol.
-    root : bool
+    root : :class:`bool`
         Whether to return the root raised-cosine amplitude instead of the
         raised-cosine amplitude.
 
     Returns
     -------
-    callable
+    :class:`~collections.abc.Callable`
         Amplitude target accepting a scalar frequency normalized to Nyquist.
     """
     if not np.isfinite(rolloff) or not 0 <= rolloff <= 1:
@@ -1443,17 +1569,17 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
 
     Parameters
     ----------
-    rolloff : float
-        Excess bandwidth in [0, 1]. Zero gives a rectangular target.
-    sps : int, default: 2
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`. Zero gives a rectangular target.
+    sps : :class:`int`, default: 2
         Positive samples per symbol. Transition endpoints are
-        ``(1 - rolloff) / sps`` and ``(1 + rolloff) / sps``.
+        :math:`\frac{1-\alpha}{s}` and :math:`\frac{1+\alpha}{s}`, where :math:`\alpha` is ``rolloff`` and :math:`s` is ``sps``.
 
     Notes
     -----
-    Uses unit weights on [0, 1]. In the transition interval, with
-    :math:`l=(1-\alpha)/s` and :math:`k=\pi s/(2\alpha)`, the target is
-    :math:`D(f)=(1+\cos(k(f-l)))/2`. Products with the FIR sine/cosine
+    Uses unit weights on :math:`\left[0,1\right]`. In the transition interval, with
+    :math:`l=\frac{1-\alpha}{s}` and :math:`k=\frac{\pi s}{2\alpha}`, the target is
+    :math:`D\left(f\right)=\frac{1+\cos\left(k\left(f-l\right)\right)}{2}`. Products with the FIR sine/cosine
     basis and the squared target are integrated analytically. No frequency
     sampling or target interpolation is used to form the objective.
     Zero rolloff gives an exact rectangular target. Transition portions above
@@ -1555,17 +1681,17 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
-        frequency_scale : float, default: :math:`\pi`
+        frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
-        zero_phase : bool, default: False
+        zero_phase : :class:`bool`, default: False
             Retain signed desired amplitudes instead of taking absolute values.
-        desired_line : str or None, default: 'g'
+        desired_line : :class:`str` or :obj:`None`, default: 'g'
             Matplotlib line format for the target; None omits the line.
-        plot_db : bool, default: False
+        plot_db : :class:`bool`, default: False
             Plot desired amplitudes as :math:`20\log_{10}\left|D\left(f\right)\right|`.
-        plot_range : bool, default: False
+        plot_range : :class:`bool`, default: False
             Shade bands with nonzero objective weights.
-        **kwargs : dict
+        **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
         for (lower, upper), desired in zip(
@@ -1599,17 +1725,17 @@ class RootRaisedCosineQuadraticObjective(RaisedCosineQuadraticObjective):
 
     Parameters follow :class:`RaisedCosineQuadraticObjective`.
     The desired amplitude is the nonnegative square root of the raised
-    cosine, with unit weights on [0, 1]. On the transition interval it is
-    :math:`D(f)=\cos(\pi s(f-l)/(4\alpha))`, where
-    :math:`l=(1-\alpha)/s`. No sampling or interpolation is required.
+    cosine, with unit weights on :math:`\left[0,1\right]`. On the transition interval it is
+    :math:`D\left(f\right)=\cos\left(\frac{\pi s\left(f-l\right)}{4\alpha}\right)`, where
+    :math:`l=\frac{1-\alpha}{s}`. No sampling or interpolation is required.
 
     Parameters
     ----------
-    rolloff : float
-        Excess bandwidth in [0, 1]. Zero gives a rectangular target.
-    sps : int, default: 2
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`. Zero gives a rectangular target.
+    sps : :class:`int`, default: 2
         Positive samples per symbol. Transition endpoints are
-        ``(1 - rolloff) / sps`` and ``(1 + rolloff) / sps``.
+        :math:`\frac{1-\alpha}{s}` and :math:`\frac{1+\alpha}{s}`, where :math:`\alpha` is ``rolloff`` and :math:`s` is ``sps``.
     """
 
     def __init__(
@@ -2117,7 +2243,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
 
         Parameters
         ----------
-        bound : int
+        bound : :class:`int`
             The bound that the constraint should have.
             The number of non-zero coefficients allowed in the filter design,
             taking symmetry into consideration.
@@ -2144,7 +2270,7 @@ class L1CoefficientsObjective(Objective):
 
     Parameters
     ----------
-    whole_filter : bool, default: False
+    whole_filter : :class:`bool`, default: False
         If False, count each independent coefficient once. If True, count
         every tap in the full impulse response: symmetry pairs count twice
         and the center tap of an even-order filter counts once. Inserted
@@ -2193,12 +2319,12 @@ class L1CoefficientsObjective(Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Upper bound on the sum of absolute coefficients in physical units.
 
         Returns
         -------
-        fird.constraint.L1CoefficientsConstraint
+        fird.constraint.:class:`~fird.constraint.L1CoefficientsConstraint`
             Constraint with the same coefficient-counting convention.
         """
         from fird.constraint import L1CoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
@@ -2228,11 +2354,11 @@ class ComplexityObjective(Objective):
 
     Parameters
     ----------
-    adder_weight, register_weight : float, default: 1
+    adder_weight, register_weight : :class:`float`, default: 1
         Finite nonnegative costs; at least one must be positive. Zero register
         weight omits order variables and their constraints. Zero adder weight
         omits CSD variables and permits continuous coefficients.
-    sharing : SharingConfig, optional
+    sharing : :class:`~fird.sharing.SharingConfig`, optional
         Select sharing approach, candidate spaces, and multiplier depth.
         None uses independent CSD costs. Applies when adder weight is positive.
 
@@ -2307,7 +2433,7 @@ class ComplexityObjective(Objective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative upper bound on the weighted hardware cost.
         """
         from fird.constraint import ComplexityConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
@@ -2326,7 +2452,7 @@ class SharingObjective(Objective):
 
     Parameters
     ----------
-    graph : SharingConfig, optional
+    graph : :class:`~fird.sharing.SharingConfig`, optional
         Immutable approach, candidate-space, and depth settings. Defaults to
         ``SharingConfig()`` (topologically ordered adder graphs). See the sharing
         documentation for the CSD and unordered hypergraph alternatives.
@@ -2361,6 +2487,31 @@ class SharingObjective(Objective):
         Linf_coefficients: pyo.Var | None = None,
         **kwargs: object,
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        odd_order : :class:`bool`, default: True
+            If the filter order is odd or even.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        Linf_coefficients : :class:`~pyomo.core.base.var.Var`, optional
+            Binary variables saying if a coefficient is non-zero or not.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`SharingObjective`.
+        """
         return _fir_sharing_adders(
             problem,
             coefficients,
@@ -2376,7 +2527,7 @@ class SharingObjective(Objective):
 
         Parameters
         ----------
-        bound : int
+        bound : :class:`int`
             Nonnegative upper bound on multiplier and structural adders.
         """
         from fird.constraint import SharingConstraint  # noqa: PLC0415 -- avoids an import cycle
@@ -2404,7 +2555,7 @@ class SPTTermObjective(Objective):
 
     Parameters
     ----------
-    component : {"both", "real", "imag"}, default: "both"
+    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
         Select component digit counts for complex taps. Both sums the real
         and imaginary counts; for real taps it selects the real component.
         These counts are not a complex multiplier hardware-cost model.
@@ -2424,6 +2575,27 @@ class SPTTermObjective(Objective):
         fractional_bits: int | None = None,
         **kwargs: object,
     ) -> NumericValue:
+        r"""
+        Build this objective cost and its auxiliary model components.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model with a ``constraints`` ConstraintList. Auxiliary variables,
+            expressions, and constraints are added here as needed.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Coefficient variables.
+        fractional_bits : :class:`int`, optional
+            Number of fractional bits for fixed-point coefficients.
+            If not provided, continuous (floating-point) coefficients are used.
+        **kwargs : :class:`object`
+            Additional designer context, following :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
+            Scalar cost, in the units described by :class:`SPTTermObjective`.
+        """
         terms = _spt_terms(
             problem,
             _fir_spt_entries(problem, coefficients, fractional_bits, self.component),

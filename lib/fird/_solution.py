@@ -13,10 +13,10 @@ def _solution_value(
 
     Parameters
     ----------
-    expression : pyomo.core.expr.numvalue.NumericValue or float or int
+    expression : pyomo.core.expr.numvalue.NumericValue or :class:`float` or :class:`int`
         Numeric expression whose integer and binary variable values are
         rounded before evaluating a substituted copy.
-    exception : bool, default: True
+    exception : :class:`bool`, default: True
         Whether to raise when a required value is unavailable. False returns
         None when an integer leaf or the resulting expression cannot be evaluated.
     """

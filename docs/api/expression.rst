@@ -10,7 +10,7 @@ objects are leaves referencing :class:`~fird.joint.FIRCoefficients` banks.
 under specifications on the stages and the complete system.
 
 Operations and alignment
--------------------------
+------------------------
 
 All expressions describe filters at a common signal sample rate:
 
@@ -25,9 +25,9 @@ All expressions describe filters at a common signal sample rate:
    * - ``a + b``, ``a - b``
      - Parallel branches driven by the same input.
    * - ``a.upsample(M)``
-     - Insert M-1 zeros between coefficients, realizing :math:`A(z^M)`.
+     - Insert M-1 zeros between coefficients, realizing :math:`A\left(z^M\right)`.
    * - ``a.delay(N)``
-     - Delay the branch input by N samples, realizing :math:`z^{-N}A(z)`.
+     - Delay the branch input by N samples, realizing :math:`z^{-N}A\left(z\right)`.
    * - ``FIRDelay(N, gain=1)``
      - Fixed pure delay with the specified physical impulse amplitude.
    * - ``scale * a``
@@ -50,7 +50,7 @@ Parallel combinations retain the common normalization gain; their physical
 amplitudes add or subtract. A nonzero scalar multiplies normalization gain by
 its absolute value. Negative scalars also reverse response sign; a zero scalar
 retains the input normalization gain. Specifications use physical response
-divided by the expression's gain, consistently with FIRView.
+divided by the expression's gain, consistently with :class:`~fird.joint.FIRView`.
 
 Expressions retain linear-phase symmetry structurally. A cascade of two
 antisymmetric filters is symmetric; their convolution determines its response
@@ -119,7 +119,7 @@ integrates the equivalent FIR response exactly. Products of optimized
 coefficients make the optimization nonconvex, even when each stage's response
 specification is linear in that stage's coefficients.
 
-Coefficient and hardware costs and budgets belong to banks or FIRView leaves.
+Coefficient and hardware costs and budgets belong to banks or :class:`~fird.joint.FIRView` leaves.
 Composite expressions accept response specifications. In particular, applying
 a direct-form FIR hardware cost to an equivalent convolved impulse response
 would not describe the implemented cascade or parallel hardware.
@@ -184,7 +184,7 @@ Reading results and examples
 For a composite expression, ``get_impulse_response(name)`` returns the complete
 realized impulse response, including interpolation, cascades, and leading
 delay zeros. It is evaluated from the stored bank coefficients rather than
-from potentially tolerance-offset solver auxiliary values. For a FIRView leaf,
+from potentially tolerance-offset solver auxiliary values. For a :class:`~fird.joint.FIRView` leaf,
 the returned array remains its mapped taps; period and known cascade are
 included by ``frequency_response``. Both kinds support
 ``frequency_response(name, frequencies, normalized=True)``.

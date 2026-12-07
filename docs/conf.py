@@ -6,6 +6,8 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 import shutil
 
+from sphinx.application import Sphinx
+
 project = "fird"
 copyright = "2025, Oscar Gustafsson"  # noqa: A001
 author = "Oscar Gustafsson"
@@ -24,6 +26,9 @@ extensions = [
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 autodoc_docstring_signature = True
+# NumPy-style parameter sections provide the linked public types. Suppress
+# duplicate signature annotations that can expose NumPy's private aliases.
+autodoc_typehints = "none"
 # nitpicky = True
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3/", None),
@@ -32,6 +37,7 @@ intersphinx_mapping = {
     "mplsignal": ("https://mplsignal.readthedocs.io/en/stable/", None),
     "pyomo": ("https://pyomo.readthedocs.io/en/stable/", None),
     "apytypes": ("https://apytypes.github.io/apytypes/", None),
+    "graphviz": ("https://graphviz.readthedocs.io/en/stable/", None),
 }
 numpydoc_show_class_members = False
 numpydoc_validation_checks = {
@@ -69,3 +75,28 @@ sphinx_gallery_conf = {
     "image_scrapers": ("matplotlib",),
     "reset_modules": ("matplotlib",),
 }
+
+
+def _public_bases(
+    _app: Sphinx,
+    _name: str,
+    _obj: type,
+    _options: object,
+    bases: list[object],
+) -> None:
+    """Omit private implementation bases that have no public API targets."""
+    bases[:] = [
+        base for base in bases if not getattr(base, "__name__", "").startswith("_")
+    ]
+
+
+def setup(app: Sphinx) -> None:
+    """
+    Configure public API inheritance summaries.
+
+    Parameters
+    ----------
+    app : :class:`~sphinx.application.Sphinx`
+        Documentation application receiving the autodoc event handler.
+    """
+    app.connect("autodoc-process-bases", _public_bases)

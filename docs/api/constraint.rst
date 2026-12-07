@@ -70,7 +70,7 @@ model. See :ref:`fir-magnitude-design` and :ref:`ref-wu1998`, equation (1.3).
 paired frequency ``bounds`` and corresponding ``lower`` and ``upper`` endpoint
 arrays (or scalar masks), with ``points`` samples per band, default 100.
 Interpolation is in amplitude before squaring. For example,
-``PiecewiseLinearMagnitudeBoundsConstraint([0, 0.3, 0.5, 1],
+``:class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint`([0, 0.3, 0.5, 1],
 lower=[0.98, 0.98, 0, 0], upper=[1.02, 1.02, 0.01, 0.01])`` specifies passband
 and stopband masks and leaves the transition unspecified. All mask guarantees
 are sampled, subject to numerical solver and factorization tolerances.
@@ -82,7 +82,7 @@ Complex-response error bounds
 
 .. math::
 
-   W_i\left|H(f_i)/g-D_i\right|\leq\delta_i.
+   W_i\left|\frac{H\left(f_i\right)}{g}-D_i\right|\leq\delta_i.
 
 Targets, weights, and bounds broadcast to the frequency grid. A zero target
 gives a magnitude limit. For example, ``ResponseErrorConstraint(frequencies, 0, 1.1)``
@@ -158,7 +158,7 @@ amplitude limits using one callable per band (or one shared callable).
 Each callable returns ``(desired, deviation)``; a scalar desired value uses
 deviation one. Set ``sample_number`` to an integer applied to every band or
 a sequence with one count per band (default 100). Counts must be at least two.
-The spacing is ``(upper - lower) / (sample_number - 1)`` in each band.
+The spacing is :math:`\frac{u-l}{N-1}`, where :math:`l,u` are the band endpoints and :math:`N` is the sample count in each band.
 Limits hold at the sampled frequencies, including both endpoints. For example:
 
 .. code-block:: python

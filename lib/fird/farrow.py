@@ -177,23 +177,23 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
 
     Parameters
     ----------
-    frequencies, delays : 1D array
+    frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
         Cartesian grid. Frequencies are normalized to Nyquist, delays in samples.
-    desired_values : array or callable, optional
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to ``(len(frequencies), len(delays))``.
         A callable receives frequency column and delay row arrays. The default
         is :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is
         ``base_delay``. Use ``values[:, None]`` for a
         frequency-dependent vector; a 1D array varies along delay.
-    weights : array, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
-    method : {"quadratic", "linear"}, default: "quadratic"
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
         Quadratic constraints give exact sampled complex-error minimax via
         :math:`W^2\left[\left(\operatorname{Re}E\right)^2+\left(\operatorname{Im}E\right)^2\right]\leq t`,
         where :math:`E=\frac{H}{g}-D` and :math:`g` is the coefficient gain.
         The reported objective is :math:`\sqrt{t}`.
         Linear constraints use a conservative inscribed polygon approximation.
-    projection_count : int, default: 16
+    projection_count : :class:`int`, default: 16
         Number of polygon sides for the linear method. More sides reduce the
         conservatism (worst radial factor :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, with :math:`K` equal to ``projection_count``).
 
@@ -259,7 +259,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Nonnegative upper limit in the units reported by this objective.
         """
         return FarrowResponseConstraint(
@@ -284,19 +284,19 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
 
     Parameters
     ----------
-    frequencies, delays : 1D array
+    frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
         Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
-    error_bounds : array-like
+    error_bounds : :obj:`~numpy.typing.ArrayLike`
         Nonnegative weighted amplitude bounds broadcasting to the grid shape.
-    desired_values : array-like or callable, optional
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to the grid shape. A callable receives
         frequency-column and delay-row arrays. Defaults to the fractional-delay
         response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
-    method : {"quadratic", "linear"}, default: "quadratic"
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
         Exact circular bounds or a conservative inscribed polygon approximation.
-    projection_count : int, default: 16
+    projection_count : :class:`int`, default: 16
         Number of polygon sides for the linear method, at least four.
     """
 
@@ -355,13 +355,13 @@ class FarrowLeastSquaresObjective(
 
     Parameters
     ----------
-    frequencies, delays : 1D array
+    frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
         Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
-    desired_values : array-like or callable, optional
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to the grid shape. A callable receives
         frequency-column and delay-row arrays. Defaults to the fractional-delay
         response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive squared-error weights broadcasting to the grid shape.
     """
 
@@ -382,12 +382,12 @@ class FarrowLeastSquaresObjective(
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer supplying coefficient expressions and gain normalization.
 
         Returns
         -------
-        pyomo.core.expr.numeric_expr.NumericValue
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue`
             Convex quadratic expression with weights entering once.
         """
         return pyo.quicksum(
@@ -401,7 +401,7 @@ class FarrowLeastSquaresObjective(
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative upper bound on the weighted squared-error sum.
         """
         return FarrowLeastSquaresConstraint(
@@ -419,12 +419,12 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
 
     Parameters
     ----------
-    bounds : 1D array
+    bounds : 1D :obj:`~numpy.typing.ArrayLike`
         Paired band endpoints normalized to Nyquist, e.g. ``[0.6, 1]``.
         Bands must be ordered, have positive width, and not overlap.
-    delay_bounds : pair of float, default: (-0.5, 0.5)
+    delay_bounds : :class:`tuple` of :class:`float`, default: (-0.5, 0.5)
         Delay integration interval in samples, with positive width.
-    weights : scalar or 1D array, default: 1
+    weights : :class:`~numbers.Number` or 1D :obj:`~numpy.typing.ArrayLike`, default: 1
         Nonnegative constant energy weight for each frequency band.
 
     Notes
@@ -484,12 +484,12 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
 
         Parameters
         ----------
-        designer : FarrowDesigner
+        designer : :class:`~fird.farrow.FarrowDesigner`
             Designer supplying coefficients, tap offsets, and gain normalization.
 
         Returns
         -------
-        pyomo.core.expr.numeric_expr.NumericValue
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue`
             Positive semidefinite Gram quadratic form integrated over frequency
             and delay, in weighted energy units.
         """
@@ -522,7 +522,7 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative upper bound on the weighted energy integral.
         """
         return FarrowStopbandEnergyConstraint(
@@ -534,21 +534,21 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
     r"""
     Bound the sampled sum of weighted squared complex response errors.
 
-    Impose :math:`\sum_{i,k}W_{i,k}|H(f_i,\mu_k)/g-D_{i,k}|^2\leq\mathrm{bound}`.
+    Impose :math:`\sum_{i,k}W_{i,k}\left|\frac{H\left(f_i,\mu_k\right)}{g}-D_{i,k}\right|^2\leq\mathrm{bound}`.
     Weights enter once. The bound is in squared-error units and applies to the
     whole sampled sum; it is not an individual amplitude-error bound.
 
     Parameters
     ----------
-    frequencies, delays : 1D array
+    frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
         Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
-    bound : float
+    bound : :class:`float`
         Finite nonnegative bound on the weighted squared-error sum.
-    desired_values : array-like or callable, optional
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to the grid. A callable receives frequency
         columns and delay rows. Defaults to the fractional-delay response,
         as in :class:`~fird.farrow.FarrowLeastSquaresObjective`.
-    weights : array-like, default: 1
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive squared-error weights broadcasting to the grid shape.
 
     Notes
@@ -589,20 +589,20 @@ class FarrowStopbandEnergyConstraint(FarrowConstraint):
     r"""
     Bound analytically integrated weighted Farrow stopband energy.
 
-    Impose :math:`\int\int W|H(f,\mu)/g|^2\,df\,d\mu\leq\mathrm{bound}`
+    Impose :math:`\int\int W\left|\frac{H\left(f,\mu\right)}{g}\right|^2\,df\,d\mu\leq\mathrm{bound}`
     over the supplied bands and delay interval. The target is zero. This is
     the same integral as :class:`~fird.farrow.FarrowStopbandEnergyObjective`,
     not an average or a pointwise amplitude bound.
 
     Parameters
     ----------
-    bounds : 1D array
+    bounds : 1D :obj:`~numpy.typing.ArrayLike`
         Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the weighted energy integral.
-    delay_bounds : pair of float, default: (-0.5, 0.5)
+    delay_bounds : :class:`tuple` of :class:`float`, default: (-0.5, 0.5)
         Delay integration interval in samples, with positive width.
-    weights : scalar or 1D array, default: 1
+    weights : :class:`~numbers.Number` or 1D :obj:`~numpy.typing.ArrayLike`, default: 1
         Nonnegative constant energy weight per band; at least one is positive.
 
     Notes
@@ -655,11 +655,11 @@ class FarrowFixedCoefficientConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    subfilter : int
+    subfilter : :class:`int`
         Zero-based polynomial branch index.
-    tap : int
+    tap : :class:`int`
         Zero-based local tap index, excluding tap offsets.
-    value : float
+    value : :class:`float`
         Finite physical coefficient value, exactly representable on its grid.
     """
 
@@ -700,7 +700,7 @@ class FarrowDCConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Finite DC gain relative to the designer's coefficient gain.
     """
 
@@ -789,9 +789,9 @@ class FarrowCoefficientObjective(FarrowObjective):
 
     Parameters
     ----------
-    norm : {"l1", "nonzero"}, default: "l1"
+    norm : :obj:`Literal["l1", "nonzero"] <typing.Literal>`, default: "l1"
         Sum of absolute physical coefficients or count of nonzero taps.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
     """
 
@@ -824,7 +824,7 @@ class FarrowCoefficientObjective(FarrowObjective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Nonnegative upper limit in the units reported by this objective.
         """
         return FarrowCoefficientNormConstraint(
@@ -879,9 +879,9 @@ class FarrowFilterOrderObjective(FarrowObjective):
 
     Parameters
     ----------
-    aggregation : {"total", "maximum"}, default: "total"
+    aggregation : :obj:`Literal["total", "maximum"] <typing.Literal>`, default: "total"
         Minimize the sum or the largest subfilter order.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
     """
 
@@ -917,7 +917,7 @@ class FarrowFilterOrderObjective(FarrowObjective):
 
         Parameters
         ----------
-        bound : int
+        bound : :class:`int`
             Nonnegative upper limit in filter-order units.
         """
         return FarrowFilterOrderConstraint(
@@ -938,11 +938,11 @@ class FarrowFilterOrderConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    bound : int
+    bound : :class:`int`
         Nonnegative upper bound on the total or maximum subfilter order.
-    aggregation : {"total", "maximum"}, default: "total"
+    aggregation : :obj:`Literal["total", "maximum"] <typing.Literal>`, default: "total"
         Limit the sum or the largest subfilter order.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
     """
 
@@ -976,11 +976,11 @@ class FarrowCoefficientNormConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the norm or tap count.
-    norm : {"l1", "nonzero"}, default: "l1"
+    norm : :obj:`Literal["l1", "nonzero"] <typing.Literal>`, default: "l1"
         Sum of absolute physical coefficients or count of nonzero taps.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
 
     See Also
@@ -1024,31 +1024,31 @@ class FarrowDesigner:
 
     Parameters
     ----------
-    lengths : sequence of int
+    lengths : :class:`~collections.abc.Sequence` of :class:`int`
         Number of taps in each subfilter (not orders). Polynomial order is
         ``len(lengths)-1``. Different lengths, including mixed parity, are valid.
         With :class:`~fird.farrow.FarrowFilterOrderObjective`, these lengths
         set the upper bounds on subfilter orders.
     objective : :class:`~fird.farrow.FarrowObjective`
         Peak error, sampled least squares, integrated energy, or complexity.
-    constraints : :class:`~fird.farrow.FarrowConstraint` or sequence, optional
+    constraints : :class:`~fird.farrow.FarrowConstraint` or :class:`~collections.abc.Sequence`, optional
         Hard response, coefficient, norm, tap-count, or exact DC constraints.
-    bounds : FarrowBound or FarrowComplexBound, optional
+    bounds : :class:`~fird.bound.FarrowBound` or :class:`~fird.bound.FarrowComplexBound`, optional
         Native bounds on actual coefficient values, including gain.
         Complex designs require :class:`~fird.bound.FarrowComplexBound` with
         separate component intervals.
-    tap_offsets : sequence of int, optional
+    tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Nonnegative starting tap of each branch. Defaults to zero (left aligned).
         To center lengths [9, 7, 5] on sample 4, use offsets [0, 1, 2].
-    fractional_bits : int or sequence of int or None, optional
+    fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients. An integer
         applies to all branches; a sequence allows mixed continuous/integer branches.
         For complex taps, each branch's precision applies to both components.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
         Complex taps use real and imaginary component variables, or integer
         grid indices when that branch has a fractional-bit count.
         Supports sampled response specifications and SPT digit models.
-    symmetry : {None, "alternating", "conjugate"} or sequence, optional
+    symmetry : :obj:`Literal[None, "alternating", "conjugate"] <typing.Literal>` or :class:`~collections.abc.Sequence`, optional
         Default imposes no symmetry. "alternating" means even symmetry for even
         powers and odd symmetry for odd powers. A sequence contains None,
         "even", "odd", or "conjugate" for each branch. Conjugate symmetry
@@ -1056,10 +1056,10 @@ class FarrowDesigner:
         "conjugate" applies it to every branch. Symmetry is local to each branch;
         use offsets to align centers when desired.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
-    base_delay : float, optional
+    base_delay : :class:`float`, optional
         Fixed part of the default target delay. Defaults to half the maximum
         occupied tap index. Actual target delay is :math:`\tau_0+\mu`, where :math:`\tau_0` is ``base_delay``.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive coefficient gain. Responses/objectives use :math:`\frac{H}{g}`, where :math:`g` is ``gain``; coefficient
         bounds and complexity use actual coefficients on their original grids.
 
@@ -1229,9 +1229,9 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        subfilter : int
+        subfilter : :class:`int`
             Zero-based polynomial branch index.
-        tap : int
+        tap : :class:`int`
             Zero-based local tap index, excluding tap offsets.
         """
         if self.coefficient_domain == "complex":
@@ -1244,9 +1244,9 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        subfilter : int
+        subfilter : :class:`int`
             Zero-based polynomial branch index.
-        tap : int
+        tap : :class:`int`
             Zero-based local tap index, excluding tap offsets.
         """
         real = self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
@@ -1283,7 +1283,7 @@ class FarrowDesigner:
 
         Returns
         -------
-        bool
+        :class:`bool`
             True for recognized convex linear/quadratic objectives and
             constraints, including active user additions. Unfixed discrete
             variables and unrecognized nonlinear expressions return False.
@@ -1310,24 +1310,24 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
+        solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
-        objective_scale : float, default: 1
+        objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
             Reported objective values retain their original units. Raw solver
             results, including objective bounds, use the scaled objective units.
-        constraint_scale : float, default: 1
+        constraint_scale : :class:`float`, default: 1
             Finite positive multiplier on every active constraint body and its
             endpoints during this solve. Includes auxiliary and user constraints;
             variable bounds and domains are unchanged. Both scales are temporary
             and the original expressions are restored even if the solver fails.
             See :ref:`solver-scaling` for numerical tolerance considerations.
-        log : bool, text stream, or logging.Logger, default: False
+        log : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`, default: False
             Suppress solver progress with False, stream to stdout with True,
             or send output to a writable text stream or logger (INFO level).
             Native logging options and configured output routing are restored
             after the call. Python warnings are controlled separately.
-        verbose : bool, default: False
+        verbose : :class:`bool`, default: False
             Include local DEBUG details such as individual variable fixings.
             Requires an enabled log destination; logger filters still apply.
         """
@@ -1373,7 +1373,7 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        padded : bool, default: False
+        padded : :class:`bool`, default: False
             Pad each branch with zeros to span the common physical tap axis.
         """
         result = []
@@ -1400,7 +1400,7 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        delay : float
+        delay : :class:`float`
             Finite variable delay in samples, excluding base_delay.
         """
         if not np.isfinite(delay):
@@ -1419,9 +1419,9 @@ class FarrowDesigner:
 
         Parameters
         ----------
-        frequencies : 1D array
-            Nonempty finite frequencies normalized to Nyquist, in [-1, 1].
-        delays : 1D array
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Nonempty finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        delays : 1D :obj:`~numpy.typing.ArrayLike`
             Nonempty finite variable delays in samples, excluding base_delay.
         """
         frequencies = _vector(frequencies, "frequencies")
@@ -1509,10 +1509,10 @@ class FarrowComplexityObjective(FarrowObjective):
 
     Parameters
     ----------
-    adder_weight, register_weight : float, default: 1
+    adder_weight, register_weight : :class:`float`, default: 1
         Finite nonnegative costs, with at least one positive. Zero register
         weight omits order variables; zero adder weight omits CSD variables.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all. Finite coefficient bounds are
         required. Positive adder weight additionally requires fixed-point
         precision on selected branches; mixed precision is supported.
@@ -1558,7 +1558,7 @@ class FarrowComplexityObjective(FarrowObjective):
 
         Parameters
         ----------
-        bound : float
+        bound : :class:`float`
             Finite nonnegative upper bound on the weighted hardware cost.
         """
         return FarrowComplexityConstraint(
@@ -1578,12 +1578,12 @@ class FarrowComplexityConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    bound : float
+    bound : :class:`float`
         Finite nonnegative upper bound on the weighted hardware cost.
-    adder_weight, register_weight : float, default: 1
+    adder_weight, register_weight : :class:`float`, default: 1
         Finite nonnegative costs, with at least one positive. Zero register
         weight omits order variables; zero adder weight omits CSD variables.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all. Finite bounds are required;
         positive adder weight also requires fixed-point precision.
     """
@@ -1631,9 +1631,9 @@ class FarrowSPTTermObjective(FarrowObjective):
 
     Parameters
     ----------
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
-    component : {"both", "real", "imag"}, default: "both"
+    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
         Select component digit counts. Both sums real and imaginary counts
         for complex taps and selects the real component for real taps.
         This is not a complex multiplier hardware-cost model.
@@ -1669,15 +1669,15 @@ class FarrowSPTTermConstraint(FarrowConstraint):
 
     Parameters
     ----------
-    max_terms : int, optional
+    max_terms : :class:`int`, optional
         Total budget over selected local taps, including symmetric copies.
-    per_coefficient_terms : int or sequence, optional
+    per_coefficient_terms : :class:`int` or :class:`~collections.abc.Sequence`, optional
         One limit for all selected taps, or one scalar/local-tap array per
         selected branch in selection order. At least one limit is required.
         For complex taps each selected component has this limit independently.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches. Defaults to all branches in polynomial order.
-    component : {"both", "real", "imag"}, default: "both"
+    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
         Select components included in the total budget. Both sums real and
         imaginary digits. Separate constraints can use different component limits.
 

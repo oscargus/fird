@@ -30,7 +30,7 @@ def _chirp_integral(
     dispersion: float, rates: np.ndarray, lower: float, upper: float
 ) -> np.ndarray:
     r"""
-    Integrate :math:`e^{j(K\omega^2+r\omega)}/(2\pi)` in closed form.
+    Integrate :math:`\frac{e^{j\left(K\omega^2+r\omega\right)}}{2\pi}` in closed form.
 
     Complete the square as in :ref:`ref-chromatic-dispersion2014`,
     equations (12)-(13).
@@ -39,11 +39,11 @@ def _chirp_integral(
 
     Parameters
     ----------
-    dispersion : float
+    dispersion : :class:`float`
         Quadratic phase coefficient :math:`K`.
-    rates : ndarray
+    rates : :class:`~numpy.ndarray`
         Linear phase coefficients :math:`r`, one per integral.
-    lower, upper : float
+    lower, upper : :class:`float`
         Angular-frequency integration endpoints in radians per sample.
     """
     width = upper - lower
@@ -87,14 +87,14 @@ def _complex_errors(
 
     Parameters
     ----------
-    basis : ndarray
+    basis : :class:`~numpy.ndarray`
         Complex response basis with one column per coefficient and one row
         per sample after flattening the leading dimensions.
-    components : sequence of tuple
+    components : :class:`~collections.abc.Sequence` of :class:`tuple`
         Real and imaginary solver expressions for each coefficient.
-    desired : ndarray
+    desired : :class:`~numpy.ndarray`
         Complex targets aligned with the basis samples.
-    weights : ndarray
+    weights : :class:`~numpy.ndarray`
         Sample weights aligned with the targets. Returned unchanged alongside
         each real and imaginary error pair.
     """
@@ -145,10 +145,10 @@ def _diagonal_quadratic(
 
     Parameters
     ----------
-    problem : pyomo.environ.ConcreteModel
+    problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
         Model receiving auxiliary variables and linear links in its
         ``constraints`` constraint list.
-    expression : pyomo.core.expr.numeric_expr.NumericValue
+    expression : :class:`~pyomo.core.expr.numeric_expr.NumericValue`
         Quadratic expression to factor. Nonquadratic, already diagonal, or
         nonconvex expressions are returned unchanged.
     """

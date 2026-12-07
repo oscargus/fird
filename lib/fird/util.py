@@ -20,17 +20,17 @@ def _fir_basis(
 
     Parameters
     ----------
-    indices : array-like
+    indices : :obj:`~numpy.typing.ArrayLike`
         Independent coefficient indices ordered from the center outwards.
-    frequency : float
+    frequency : :class:`float`
         Frequency normalized to Nyquist.
-    odd_order : bool
+    odd_order : :class:`bool`
         Whether the filter order is odd, giving half-sample tap offsets
         relative to the symmetry center.
-    even_symmetry : bool
+    even_symmetry : :class:`bool`
         Select the cosine basis for symmetric taps when True, or the sine
         basis for antisymmetric taps when False.
-    period : int
+    period : :class:`int`
         Spacing of designed tap positions in samples.
     """
     indices = np.asarray(indices)
@@ -51,9 +51,9 @@ def expand(a: npt.NDArray[float], m: int) -> npt.NDArray[float]:
 
     Parameters
     ----------
-    a : 1D-array
+    a : 1D :obj:`~numpy.typing.ArrayLike`
         The array to expand.
-    m : int
+    m : :class:`int`
         Expansion factor.
     """
     # Create a new array with space for the original elements and the zeros
@@ -72,9 +72,9 @@ def magnitude_response(
 
     Parameters
     ----------
-    impulse_response : array-like
+    impulse_response : :obj:`~numpy.typing.ArrayLike`
         Impulse response.
-    frequencies : array-like
+    frequencies : :obj:`~numpy.typing.ArrayLike`
         Frequency-points.
 
     Returns
@@ -96,12 +96,12 @@ def _plot_mag(
 
     Parameters
     ----------
-    a : ndarray
+    a : :class:`~numpy.ndarray`
         Response values to transform for plotting.
-    zero_phase : bool
+    zero_phase : :class:`bool`
         Retain signed zero-phase values when True and decibel plotting is
         disabled. Otherwise use the absolute response.
-    plot_db : bool
+    plot_db : :class:`bool`
         Convert the absolute response to decibels when True, regardless of
         the zero-phase setting.
     """
@@ -132,9 +132,9 @@ def _spt_count_up_to(upper: int, terms: int) -> int:
 
     Parameters
     ----------
-    upper : int
+    upper : :class:`int`
         Inclusive integer upper bound. Negative bounds give an empty set.
-    terms : int
+    terms : :class:`int`
         Maximum number of nonzero CSD digits. Negative budgets give an empty set.
     """
     if upper < 0 or terms < 0:
@@ -183,17 +183,17 @@ def coefficient_value_statistics(
 
     Parameters
     ----------
-    lower, upper : float
+    lower, upper : :class:`float`
         Finite physical endpoints :math:`l` and :math:`u`.
-    fractional_bits : int
+    fractional_bits : :class:`int`
         Nonnegative fractional precision :math:`F`.
-    max_spt_terms : int, optional
+    max_spt_terms : :class:`int`, optional
         Maximum number :math:`K` of nonzero CSD digits per value. None
         counts every fixed-point value in the interval.
 
     Returns
     -------
-    CoefficientValueStatistics
+    :class:`~fird.util.CoefficientValueStatistics`
         Counts by sign, zero membership, extrema, and the sole candidate
         when exactly one value is possible.
     """

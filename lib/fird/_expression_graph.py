@@ -14,7 +14,7 @@ def expression_graph(expression: FIRExpression) -> Digraph:
 
     Parameters
     ----------
-    expression : FIRExpression
+    expression : :class:`~fird.expression.FIRExpression`
         Root of the interconnection to draw.
     """
     graph = Digraph("FIRExpression", graph_attr={"rankdir": "LR"})

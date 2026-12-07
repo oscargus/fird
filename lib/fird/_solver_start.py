@@ -52,7 +52,7 @@ def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
 
     Parameters
     ----------
-    model : pyomo.environ.ConcreteModel
+    model : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
         Model with initialized coefficients and response-error constraints.
         Error-envelope variables in this model and descendant blocks are
         updated to accommodate the current response.

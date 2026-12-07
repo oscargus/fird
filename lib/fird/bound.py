@@ -46,15 +46,15 @@ def _plot_intervals(
 
     Parameters
     ----------
-    ax : matplotlib.axes.Axes
+    ax : :class:`~matplotlib.axes.Axes`
         Axes receiving the interval plot.
-    indices : ndarray
+    indices : :class:`~numpy.ndarray`
         Horizontal positions of coefficient intervals.
-    lower, upper : ndarray
+    lower, upper : :class:`~numpy.ndarray`
         Lower and upper interval endpoints, possibly infinite.
-    color : str
+    color : :class:`str`
         Matplotlib color for interval lines and endpoint caps.
-    **kwargs : object
+    **kwargs : :class:`object`
         Additional options forwarded to Matplotlib.
     """
     finite = np.isfinite(lower) & np.isfinite(upper)
@@ -77,9 +77,9 @@ def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None
 
     Parameters
     ----------
-    coefficient : pyomo.environ.Var
+    coefficient : :class:`~pyomo.core.base.var.Var`
         Coefficient variable whose native bounds are inspected.
-    fractional_bits : int or None
+    fractional_bits : :class:`int` or :obj:`None`
         Grid precision, or None for a continuous variable.
     """
     low, high = coefficient.bounds
@@ -113,21 +113,26 @@ class Bound:
 
     Parameters
     ----------
-    lower, upper : scalar or array-like, optional
+    lower, upper : :class:`~numbers.Number` or :obj:`~numpy.typing.ArrayLike`, optional
         Physical coefficient endpoints :math:`l_i` and :math:`u_i`, given
         as scalars or one entry per independent coefficient. Omitted,
         infinite, or NaN endpoints leave that side unbounded.
-    odd_length : bool, default: True
+    odd_length : :class:`bool`, default: True
         Whether the impulse response has an odd number of taps. If True,
         independent coefficient zero is the center tap; otherwise it is the
         first tap to the right of the midpoint.
-    even_symmetry : bool, default: True
+    even_symmetry : :class:`bool`, default: True
         Even symmetry if True, antisymmetry if False. Together with
         ``odd_length``, this determines how :meth:`~fird.bound.Bound.plot` mirrors the bounds.
         :meth:`~fird.bound.BoundSolver.to_bound` preserves both settings.
     """
 
-    __slots__ = ("_lower", "_upper", "even_symmetry", "odd_length")
+    __slots__ = {
+        "_lower": None,
+        "_upper": None,
+        "even_symmetry": "Whether the coefficient bounds have even tap symmetry.",
+        "odd_length": "Whether the complete impulse response has an odd tap count.",
+    }
 
     def __init__(
         self,
@@ -158,15 +163,15 @@ class Bound:
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to draw vertical intervals and endpoint markers.
-        whole : bool, default: True
+        whole : :class:`bool`, default: True
             Show all taps in impulse-response order. If False, show independent
             coefficients in center-out order, including the center when present.
-        num_coefficients : int, optional
+        num_coefficients : :class:`int`, optional
             Number of independent coefficients, including the center when
             present. Inferred from array endpoints; required for scalar bounds.
-        color : str, default: "C0"
+        color : :class:`str`, default: "C0"
             Color of intervals and endpoint markers.
-        **kwargs : dict
+        **kwargs : :class:`dict`
             Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
             such as ``label``, ``linewidth``, and ``alpha``.
 
@@ -225,10 +230,10 @@ class Bound:
 
         Parameters
         ----------
-        coefficients : pyomo.environ.Var
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Independent coefficient variables, using integer grid indices
             :math:`q_i` for fixed-point designs.
-        fractional_bits : int, optional
+        fractional_bits : :class:`int`, optional
             Fractional precision :math:`F`. None selects continuous values.
         """
         shape = (len(coefficients),)
@@ -276,14 +281,14 @@ class FarrowBound:
 
     Parameters
     ----------
-    lower, upper : float or sequence of array-like, optional
+    lower, upper : :class:`float` or :class:`~collections.abc.Sequence` of :obj:`~numpy.typing.ArrayLike`, optional
         Coefficient endpoints, with lower no greater than upper. None, NaN,
         and infinite entries leave that endpoint unbounded.
         Supply a scalar for all selected taps, or one scalar/local-tap array
         per selected branch, in selection order.
-    subfilters : sequence of int, optional
+    subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches in order.
-    tap_offsets : sequence of int, optional
+    tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Physical starting tap of each selected branch, in selection order.
         Defaults to zero when plotting. Solver exports preserve these offsets.
     """
@@ -326,17 +331,17 @@ class FarrowBound:
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot the bounds. Colors and default legend labels
             identify polynomial branches; call ``ax.legend()`` to show them.
-        x_offset : float, default: 0.15
+        x_offset : :class:`float`, default: 0.15
             Finite nonnegative spacing between branches in tap units. Shifts
             are centered around each physical tap. Zero aligns the branches.
-        lengths : sequence of int, optional
+        lengths : :class:`~collections.abc.Sequence` of :class:`int`, optional
             Local tap counts in selected-branch order. Inferred from array
             endpoints; required for scalar branch bounds.
-        tap_offsets : sequence of int, optional
+        tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
             Physical starting taps in selected-branch order. Overrides stored
             offsets; omitted offsets default to zero. Pass zeros for local-tap
             alignment when stored offsets are present.
-        **kwargs : dict
+        **kwargs : :class:`dict`
             Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
             such as ``linewidth`` and ``alpha``. ``color`` or ``label``
             overrides the default for every branch.
@@ -448,9 +453,9 @@ class FarrowBound:
 
         Parameters
         ----------
-        coefficients : pyomo.environ.Var
+        coefficients : :class:`~pyomo.core.base.var.Var`
             Coefficient variables indexed by branch and local tap.
-        fractional_bits : sequence of int or None
+        fractional_bits : :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`
             Precision :math:`F_p` per branch; None selects continuous values.
         """
         branches = [[] for _ in fractional_bits]
@@ -505,7 +510,7 @@ class ComplexBound:
 
     Parameters
     ----------
-    real, imag : Bound, optional
+    real, imag : :class:`~fird.bound.Bound`, optional
         Separate real and imaginary intervals in the designer's independent
         tap order. Omitted components remain unbounded. Both components use
         the designer's fractional precision; endpoints round inwards.
@@ -526,9 +531,9 @@ class ComplexBound:
 
         Parameters
         ----------
-        real, imag : pyomo.environ.Var
+        real, imag : :class:`~pyomo.core.base.var.Var`
             Independent component variables, in the same tap order.
-        fractional_bits : int, optional
+        fractional_bits : :class:`int`, optional
             Shared component precision. None selects continuous variables.
         """
         if self.real is not None:
@@ -543,7 +548,7 @@ class FarrowComplexBound:
 
     Parameters
     ----------
-    real, imag : FarrowBound, optional
+    real, imag : :class:`~fird.bound.FarrowBound`, optional
         Independent component intervals, each with its own branch selection.
         Values use physical coefficient units and branch-local tap order.
         The designer's per-branch precision applies to both components.
@@ -567,9 +572,9 @@ class FarrowComplexBound:
 
         Parameters
         ----------
-        real, imag : pyomo.environ.Var
+        real, imag : :class:`~pyomo.core.base.var.Var`
             Component variables indexed by branch and local tap.
-        fractional_bits : sequence of int or None
+        fractional_bits : :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`
             Precision of each branch, shared by both components.
         """
         if self.real is not None:
@@ -623,33 +628,33 @@ class _CoefficientBoundSolver:
 
         Parameters
         ----------
-        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
+        solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             An explicit solver name or configured instance. By default use
             SCIP for quadratic constraints and HiGHS for linear constraints,
             including integer models.
-        objective_scale : float, default: 1
+        objective_scale : :class:`float`, default: 1
             Finite positive multiplier on each endpoint objective during its solve.
             Exported coefficient bounds retain their physical units, including
             when derived from global solver bounds. Raw solver results use
             scaled objective units.
-        constraint_scale : float, default: 1
+        constraint_scale : :class:`float`, default: 1
             Finite positive multiplier on every active constraint body and its
             endpoints during each solve. Variable bounds and domains are unchanged.
             Both scales are temporary and expressions are restored on failure.
             See :ref:`solver-scaling` for numerical tolerance considerations.
-        log : bool, text stream, or logging.Logger, default: False
+        log : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`, default: False
             Suppress progress with False, stream to stdout with True, or send
             output to a writable text stream or logger (INFO level). Endpoint
             labels identify the coefficient and optimization direction.
             Supplied solver logging settings are restored after the call.
             Python warnings are controlled separately.
-        verbose : bool, default: False
+        verbose : :class:`bool`, default: False
             Include local DEBUG details such as individual variable fixings.
             Requires an enabled log destination; logger filters still apply.
 
         Returns
         -------
-        list of :class:`~pyomo.opt.results.results_.SolverResults`
+        :class:`list` of :class:`~pyomo.opt.results.results_.SolverResults`
             Two results per coefficient, minimum then maximum, in get_bounds
             order. Every coefficient is solved, including fixed coefficients.
 
@@ -796,47 +801,47 @@ class BoundSolver(_CoefficientBoundSolver):
 
     Parameters
     ----------
-    filter_order : int
+    filter_order : :class:`int`
         Nonnegative order of the FIR filter.
-    constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
+    constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : Bound or ComplexBound, optional
+    bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
-    fractional_bits : int, optional
+    fractional_bits : :class:`int`, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
-    even_symmetry : bool, optional
+    even_symmetry : :class:`bool`, optional
         Legacy symmetry selector; defaults to even symmetry when omitted.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : {"none", "even", "odd", "conjugate"}, optional
-        Tap symmetry, as in FIRDesigner. Cannot be combined with even_symmetry.
+    symmetry : :obj:`Literal["none", "even", "odd", "conjugate"] <typing.Literal>`, optional
+        Tap symmetry, as in :class:`~fird.designer.FIRDesigner`. Cannot be combined with even_symmetry.
         Independent taps use causal order; symmetric taps use center-out order.
-    phase : {None}, optional
-        Reserved for FIRDesigner signature compatibility. Magnitude-only
+    phase : :obj:`None`, optional
+        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Magnitude-only
         autocorrelation modes do not expose coefficient-bound problems and
         are rejected.
-    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
-        Reserved for FIRDesigner signature compatibility. Nondefault selections
+    magnitude_formulation : :obj:`Literal["auto", "autocorrelation", "taps"] <typing.Literal>`, default: "auto"
+        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Nondefault selections
         require a magnitude phase mode, which bound solvers reject.
-    minimum_phase_radius : float, default: 0.999999
-        Reserved for FIRDesigner signature compatibility; unused without a
+    minimum_phase_radius : :class:`float`, default: 0.999999
+        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility; unused without a
         magnitude phase mode.
-    spectral_floor : float, default: 1e-8
-        Reserved for FIRDesigner signature compatibility; unused without a
+    spectral_floor : :class:`float`, default: 1e-8
+        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility; unused without a
         magnitude phase mode.
-    cascade_filter : array-like, optional
+    cascade_filter : :obj:`~numpy.typing.ArrayLike`, optional
         Impulse response of a filter cascaded with the designed filter.
-    period : int, default: 1
+    period : :class:`int`, default: 1
         Filter period relative to the frequency specification.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive coefficient gain used to normalize response specifications.
-    unity_gain : bool, default: True
+    unity_gain : :class:`bool`, default: True
         If False, bound coefficients over the shared adaptive gain range
         [2/3, 4/3] times ``gain``. Requires fixed-point coefficients. Use the
         same setting in the final design and for bounds used in CSD/SPT
         statistics. Returned endpoints remain in actual coefficient units.
-    bigM : float, default: 100
+    bigM : :class:`float`, default: 100
         Bound on actual coefficient magnitudes used by sparsity constraints.
     """
 
@@ -915,7 +920,7 @@ class BoundSolver(_CoefficientBoundSolver):
 
         Parameters
         ----------
-        component : {"real", "imag"}, optional
+        component : :obj:`Literal["real", "imag"] <typing.Literal>`, optional
             Required for complex designs; defaults to real for real designs.
             Values use actual component units, including gain and grid scaling.
         """
@@ -928,12 +933,12 @@ class BoundSolver(_CoefficientBoundSolver):
         Padding expands endpoints to accommodate solver tolerances. Retain the
         original constraints, which encode correlations between coefficients.
         Reuse with the same coefficient order and design settings.
-        Complex designs export both components through ComplexBound. Unsymmetric
+        Complex designs export both components through :class:`~fird.bound.ComplexBound`. Unsymmetric
         real designs must use get_bounds and custom tap constraints.
 
         Parameters
         ----------
-        padding : float, default: 1e-7
+        padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
         if self.coefficient_domain == "complex":
@@ -980,24 +985,24 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
 
     Parameters
     ----------
-    lengths : sequence of int
+    lengths : :class:`~collections.abc.Sequence` of :class:`int`
         Number of local taps per polynomial branch.
-    constraints : :class:`~fird.farrow.FarrowConstraint` or sequence of :class:`~fird.farrow.FarrowConstraint`, optional
+    constraints : :class:`~fird.farrow.FarrowConstraint` or :class:`~collections.abc.Sequence` of :class:`~fird.farrow.FarrowConstraint`, optional
         Constraints defining the feasible coefficient set.
-    bounds : FarrowBound or FarrowComplexBound, optional
+    bounds : :class:`~fird.bound.FarrowBound` or :class:`~fird.bound.FarrowComplexBound`, optional
         Initial native coefficient bounds, as in :class:`~fird.farrow.FarrowDesigner`.
-    tap_offsets : sequence of int, optional
+    tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Nonnegative starting tap of each branch; defaults to zero.
-    fractional_bits : int or sequence of int or None, optional
+    fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : {None, "alternating", "conjugate"} or sequence, optional
+    symmetry : :obj:`Literal[None, "alternating", "conjugate"] <typing.Literal>` or :class:`~collections.abc.Sequence`, optional
         Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
-    base_delay : float, optional
+    base_delay : :class:`float`, optional
         Fixed target delay; defaults to half the largest occupied tap index.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive coefficient gain used to normalize response specifications.
     """
 
@@ -1050,7 +1055,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
 
         Parameters
         ----------
-        component : {"real", "imag"}, optional
+        component : :obj:`Literal["real", "imag"] <typing.Literal>`, optional
             Required for complex designs; defaults to real for real designs.
             Each branch retains its own precision, offsets are not padded.
         """
@@ -1065,12 +1070,12 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Padding expands endpoints in actual coefficient units; see
         :meth:`~fird.bound.BoundSolver.to_bound`. Reuse with the same branch layout, precision,
         symmetry, and gain, and retain the original constraints.
-        Complex designs export both component intervals in FarrowComplexBound;
+        Complex designs export both component intervals in :class:`~fird.bound.FarrowComplexBound`;
         no imaginary endpoints are discarded.
 
         Parameters
         ----------
-        padding : float, default: 1e-7
+        padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
         if self.coefficient_domain == "complex":

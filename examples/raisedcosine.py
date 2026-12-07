@@ -22,17 +22,18 @@ fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
 freqz_fir(h, ax=ax, magnitude_scale="linear", style="magnitude")
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Display the impulse response. As expected every other coefficient is close to zero and the middle coefficient is close to 0.5.
 print(h)
 fig, ax = plt.subplots()
 ax.stem(h)
-fig.show()
+plt.show()
 
 # %%
-# To make the coefficients exactly as expected, add a :class:`NyquistConstraint`
+# To make the coefficients exactly as expected, add a
+# :class:`~fird.constraint.NyquistConstraint`.
 
 from fird.constraint import NyquistConstraint  # noqa: E402
 
@@ -44,14 +45,14 @@ fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
 freqz_fir(h, ax=ax, magnitude_scale="linear", style="magnitude")
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Now, the every other coefficient is exactly zero.
 print(h)
 fig, ax = plt.subplots()
 ax.stem(h)
-fig.show()
+plt.show()
 
 # %%
 # It is also possible to design root raised cosine filters
@@ -66,7 +67,7 @@ fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
 freqz_fir(h, ax=ax, magnitude_scale="linear", style="magnitude")
 ax.legend()
-fig.show()
+plt.show()
 
 # %%
 # Here, the filter is not a Nyquist filter, but the convolution with itself should be.
@@ -76,13 +77,13 @@ ax[0].stem(h, label="Root-raised cosine")
 ax[0].legend()
 ax[1].stem(np.convolve(h, h), label="Convolved with itself")
 ax[1].legend()
-fig.show()
+plt.show()
 
 # %%
 # Quadratically minimized raised cosine error
 # -------------------------------------------
 # :class:`~fird.objective.RaisedCosineQuadraticObjective` minimizes the
-# integrated squared amplitude error over the full Nyquist interval [0, 1].
+# integrated squared amplitude error over :math:`\left[0,1\right]`.
 # The target is integrated analytically, without a frequency grid. Use the
 # same rolloff and filter order as above to compare with the minimax design.
 
@@ -99,7 +100,7 @@ freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
 ax[0].legend()
 ax[1].stem(h)
 fig.tight_layout()
-fig.show()
+plt.show()
 
 # %%
 # The same quadratic objective can be combined with a
@@ -117,7 +118,7 @@ freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
 ax[0].legend()
 ax[1].stem(h)
 fig.tight_layout()
-fig.show()
+plt.show()
 
 # %%
 # Quadratically minimized root raised cosine error
@@ -138,7 +139,7 @@ fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
 freqz_fir(h, ax=ax, magnitude_scale="linear", style="magnitude")
 ax.legend()
-fig.show()
+plt.show()
 
 fig, ax = plt.subplots(2, 1)
 ax[0].stem(h, label="Root-raised cosine (least squares)")
@@ -146,4 +147,4 @@ ax[0].legend()
 ax[1].stem(np.convolve(h, h), label="Convolved with itself")
 ax[1].legend()
 fig.tight_layout()
-fig.show()
+plt.show()

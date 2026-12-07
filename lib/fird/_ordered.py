@@ -26,11 +26,11 @@ def _conditional_equal(
     ----------
     block : pyomo.environ.Block
         Block receiving the inequalities in its ``constraints`` list.
-    left, right : pyomo.core.expr.numeric_expr.NumericValue
+    left, right : :class:`~pyomo.core.expr.numeric_expr.NumericValue`
         Expressions equated when the selector is one.
-    selected : pyomo.core.expr.numeric_expr.NumericValue
+    selected : :class:`~pyomo.core.expr.numeric_expr.NumericValue`
         Binary expression activating the equality.
-    bounds : tuple of float
+    bounds : :class:`tuple` of :class:`float`
         Lower and upper bounds on the difference of the left and right
         expressions, used to relax the equality when the selector is zero.
     """
@@ -71,13 +71,13 @@ def _outputs(
     ----------
     block : pyomo.environ.Block
         Adder-slot block with value, usage, and constraint components.
-    coefficients : pyomo.environ.Var
+    coefficients : :class:`~pyomo.core.base.var.Var`
         Bounded integer coefficient variables indexed by independent tap.
-    indicators : pyomo.environ.Var
+    indicators : :class:`~pyomo.core.base.var.Var`
         Binary nonzero-coefficient indicators with matching indices.
-    ceiling : int
+    ceiling : :class:`int`
         Inclusive upper bound on positive odd slot fundamentals.
-    config : SharingConfig
+    config : :class:`~fird.sharing.SharingConfig`
         Coefficient choices and candidate-space limits for the sharing search.
     """
     block.outputs = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)

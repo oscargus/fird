@@ -33,45 +33,46 @@ def _value_set(values: Iterable[int], name: str, maximum: int) -> tuple[int, ...
 # The AST-based hook cannot inspect the dataclass-generated constructor.
 @dataclass(frozen=True, slots=True)
 class SharingConfig:  # numpydoc ignore=PR02
-    """
+    r"""
     Immutable search settings for FIR multiplier sharing.
 
     Parameters
     ----------
-    approach : {"csd", "ordered", "hypergraph"}, default: "ordered"
+    approach : :obj:`Literal["csd", "ordered", "hypergraph"] <typing.Literal>`, default: "ordered"
         CSD digit partitions, topologically ordered adder slots (Kumm), or unordered
         directed hypergraphs with acyclic selected dependencies.
-    max_adders : int, optional
+    max_adders : :class:`int`, optional
         Maximum multiplier adders, excluding structural FIR additions. Also
         limits the number of adder slots in the ordered formulation. None
         permits one slot per non-input odd value up to the ceiling (or per
         explicit allowed value); large spaces may
         require an explicit limit to remain within max_candidates.
-    max_depth : int, optional
+    max_depth : :class:`int`, optional
         Maximum serial multiplier-adder stages. Input depth is zero; shifts
         and signs are free. Structural FIR additions are excluded.
-    max_subexpression_value : int, optional
+    max_subexpression_value : :class:`int`, optional
         Inclusive magnitude ceiling for positive odd graph fundamentals.
         For general graphs the default is the all-ones value at the largest
         coefficient's integer width. Larger explicit ceilings allow overshoot.
         For CSD sharing this limits reusable patterns, not output combinations.
-    max_subexpression_terms : int, optional
+    max_subexpression_terms : :class:`int`, optional
         Maximum CSD weight of candidate fundamentals/reusable patterns, without
         restricting how general graph nodes are constructed.
-    subexpression_values : iterable of int, optional
+    subexpression_values : :class:`~collections.abc.Iterable` of :class:`int`, optional
         Explicit allowed positive odd fundamentals/reusable patterns. Input 1
         is always available. All supplied space restrictions intersect.
-    coefficient_values : iterable of int or mapping of int to iterable, optional
+    coefficient_values : :class:`~collections.abc.Iterable` of :class:`int` or :class:`~collections.abc.Mapping` of :class:`int` to :class:`~collections.abc.Iterable`, optional
         Allowed signed integer coefficient-grid values, globally or by
         independent center-out tap index. Unspecified mapping entries retain
         their native bounds. Intersects bounds and other coefficient constraints.
-        A value q represents the physical coefficient q * 2**(-fractional_bits).
-    max_candidates : int, default: 10000
+        A grid value :math:`q` represents the physical coefficient
+        :math:`q2^{-F}`, where :math:`F` is ``fractional_bits``.
+    max_candidates : :class:`int`, default: 10000
         Maximum entries in each candidate family (values, operations, outputs,
         ordered slots/source/shift/value/digit choices, and CSD uses/depth
         choices). Exceeding it raises ValueError;
         no silent truncation is performed.
-    warn_missing_bounds : bool, default: True
+    warn_missing_bounds : :class:`bool`, default: True
         Warn when a coefficient lacks a finite native endpoint. Explicit
         coefficient sets supply inferred endpoints where possible; otherwise
         the designer's ``bigM`` supplies a finite physical magnitude limit.

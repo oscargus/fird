@@ -4,7 +4,7 @@ References
 .. _ref-scip-parameters:
 
 SCIP numerical tolerances
---------------------------------
+-------------------------
 
 - SCIP Optimization Suite contributors,
   "`List of all SCIP parameters <https://www.scipopt.org/doc/html/PARAMETERS.php>`__,"
@@ -15,7 +15,7 @@ SCIP numerical tolerances
 .. _ref-highs-options:
 
 HiGHS numerical tolerances
---------------------------------
+--------------------------
 
 - HiGHS development team,
   "`List of options <https://ergo-code.github.io/HiGHS/stable/options/definitions/>`__,"

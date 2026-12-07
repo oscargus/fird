@@ -26,18 +26,18 @@ def _piecewise_magnitude_samples(
     weights: npt.ArrayLike | None,
     points: Sequence[int] | int | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """
+    r"""
     Use the existing positive-band convention and retain shared edges.
 
     Parameters
     ----------
-    bounds : sequence of float
-        Ordered nonoverlapping band endpoint pairs in [0, 1].
-    values : array-like
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`.
+    values : :obj:`~numpy.typing.ArrayLike`
         Target values at each endpoint, or a scalar for all endpoints.
-    weights : array-like or None
+    weights : :obj:`~numpy.typing.ArrayLike` or :obj:`None`
         Weights per band, or None for unit weights.
-    points : int, sequence of int, or None
+    points : :class:`int`, :class:`~collections.abc.Sequence` of :class:`int`, or :obj:`None`
         Samples per band including endpoints, or None for 100 samples.
     """
     endpoints = np.asarray(bounds)
@@ -117,7 +117,7 @@ def _power_extrema(autocorrelation: np.ndarray) -> tuple[np.ndarray, np.ndarray]
 
     Parameters
     ----------
-    autocorrelation : ndarray
+    autocorrelation : :class:`~numpy.ndarray`
         Real nonnegative-lag autocorrelations, starting with lag zero.
     """
     polynomial = Chebyshev(np.r_[autocorrelation[0], 2 * autocorrelation[1:]])
@@ -169,25 +169,25 @@ class _MagnitudeDesign:
 
     Parameters
     ----------
-    order : int
+    order : :class:`int`
         Nonnegative order of the recovered FIR filter.
-    objective : object
+    objective : :class:`object`
         Standalone supported magnitude or power objective.
-    constraints : list
+    constraints : :class:`list`
         Sampled magnitude-mask constraints.
-    phase : {"unrestricted", "minimum"}
+    phase : :obj:`Literal["unrestricted", "minimum"] <typing.Literal>`
         Unrestricted or minimum-phase recovery mode.
-    floor : float
+    floor : :class:`float`
         Lower bound on normalized power across all frequencies.
-    fractional_bits : int or None, default: None
+    fractional_bits : :class:`int` or :obj:`None`, default: None
         Physical tap grid precision, or continuous taps when None.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive physical coefficient gain.
-    bounds : Bound or None, default: None
+    bounds : :class:`~fird.bound.Bound` or :obj:`None`, default: None
         Physical tap intervals, required and finite for the tap formulation.
-    formulation : {"autocorrelation", "taps"}, default: "autocorrelation"
+    formulation : :obj:`Literal["autocorrelation", "taps"] <typing.Literal>`, default: "autocorrelation"
         Autocorrelation recovery or linked tap optimization.
-    minimum_phase_radius : float, default: 0.999999
+    minimum_phase_radius : :class:`float`, default: 0.999999
         Maximum zero radius in the tap formulation's minimum-phase model.
     """
 
@@ -250,11 +250,11 @@ class _MagnitudeDesign:
 
         Parameters
         ----------
-        order : int
+        order : :class:`int`
             Maximum tap index.
-        bounds : Bound or None
+        bounds : :class:`~fird.bound.Bound` or :obj:`None`
             Finite physical intervals for every tap.
-        radius : float
+        radius : :class:`float`
             Maximum minimum-phase zero radius.
         """
         from fird.bound import Bound  # noqa: PLC0415

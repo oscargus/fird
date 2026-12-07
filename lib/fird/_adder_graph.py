@@ -248,9 +248,9 @@ def _operations(
 
     Parameters
     ----------
-    nodes : tuple of int
+    nodes : :class:`tuple` of :class:`int`
         Nonempty candidate set of positive odd graph fundamentals.
-    config : SharingConfig
+    config : :class:`~fird.sharing.SharingConfig`
         Candidate-space limits, including the maximum number of operations.
     """
     allowed = set(nodes)

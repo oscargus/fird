@@ -10,7 +10,7 @@ Complex taps
 
 Pass ``coefficient_domain="complex"`` to optimize continuous or fixed-point complex subfilter
 taps with the existing sampled minimax, least-squares, and response-error-bound
-classes. Frequencies may range over :math:`[-1,1]`; specify both sides when needed.
+classes. Frequencies may range over :math:`\left[-1,1\right]`; specify both sides when needed.
 ``get_subfilters()`` and ``get_impulse_response(delay)`` return complex arrays.
 ``coefficient_components(subfilter, tap)`` returns the real and imaginary Pyomo
 expressions in actual coefficient units. For complex designs use that method
@@ -42,7 +42,7 @@ a complex tap share that branch's grid:
 
 .. math::
 
-   c_{p,n}=2^{-F_p}(u_{p,n}+jv_{p,n}),\qquad u_{p,n},v_{p,n}\in\mathbb{Z}.
+   c_{p,n}=2^{-F_p}\left(u_{p,n}+jv_{p,n}\right),\qquad u_{p,n},v_{p,n}\in\mathbb{Z}.
 
 For example, ``coefficient_domain="complex", fractional_bits=[8, None, 6]``
 uses fixed-point components in branches zero and two, and continuous components
@@ -387,8 +387,7 @@ selected local taps, counting symmetry copies separately. Every selected branch
 requires fixed-point precision and finite bounds on unfixed taps; unselected
 branches can remain continuous and unbounded. Mixed precisions are supported: :math:`c_{p,n}=2^{-F_p}q_{p,n}` with :math:`q_{p,n}\in\mathbb{Z}`.
 
-:class:`FarrowSPTTermConstraint(max_terms=None, per_coefficient_terms=None,
-subfilters=None) <fird.farrow.FarrowSPTTermConstraint>` limits total and/or per-tap counts. Per-tap limits accept a
+:class:`~fird.farrow.FarrowSPTTermConstraint` limits total and/or per-tap counts. Per-tap limits accept a
 scalar for all selected taps, or a sequence with one scalar/local-tap array per
 selected branch, in selection order. For example::
 

@@ -11,7 +11,7 @@ def _curvature(expression: object) -> tuple[bool, bool, bool]:
 
     Parameters
     ----------
-    expression : object
+    expression : :class:`object`
         Real Pyomo expression to inspect without mutating its model.
     """
     repn = generate_standard_repn(expression, compute_values=True)

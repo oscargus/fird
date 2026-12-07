@@ -33,81 +33,81 @@ class FIRDesigner:
 
     Parameters
     ----------
-    filter_order : int
+    filter_order : :class:`int`
         Order of the filter to be designed. With
         :class:`~fird.objective.FilterOrderObjective`, this is the upper bound.
     objective : :class:`~fird.objective.Objective`
         The objective function to optimize for.
-    constraints : :class:`~fird.constraint.Constraint` or sequence of :class:`~fird.constraint.Constraint`, optional
+    constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         The constraints to consider during optimization.
-    bounds : Bound or ComplexBound, optional
+    bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Native bounds on independent coefficients in physical units. Finite
         endpoints also tighten sparsity links and identify mandatory nonzeros.
         Complex designs require :class:`~fird.bound.ComplexBound`, containing
         separate real and imaginary component intervals.
-    fractional_bits : int, optional
+    fractional_bits : :class:`int`, optional
         Nonnegative number of fractional bits for fixed-point coefficients.
         For complex coefficients, the same precision applies separately to
         both real and imaginary components.
         If not provided, continuous (floating-point) coefficients are used.
-    even_symmetry : bool, optional
+    even_symmetry : :class:`bool`, optional
         Legacy symmetry selector for real designs. Cannot be combined with
         ``symmetry``. Omitted values retain even symmetry for real coefficients.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
         Complex coefficients use two real component variables per independent
         tap, or two integer grid indices when fractional_bits is supplied.
-    symmetry : {"none", "even", "odd", "conjugate"}, optional
+    symmetry : :obj:`Literal["none", "even", "odd", "conjugate"] <typing.Literal>`, optional
         Tap symmetry, independent of coefficient domain. Defaults to even for
         real coefficients and none for complex coefficients. Even and odd
         symmetry apply to both components. Conjugate symmetry uses even real
         and odd imaginary components. Unsymmetric or complex
         designs require response-error or SPT objectives and constraints.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
-    phase : {"unrestricted", "minimum"}, optional
+    phase : :obj:`Literal["unrestricted", "minimum"] <typing.Literal>`, optional
         Select magnitude-only design with real coefficients, explicit
         ``symmetry="none"``, fixed gain, unit period, no cascade,
         and standalone magnitude/power specifications. Minimum phase verifies
         all zeros lie inside the unit circle. The tap formulation supports
         fixed-point grids and finite native coefficient bounds.
         Omit to preserve ordinary tap optimization. See :ref:`fir-magnitude-design`.
-    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
+    magnitude_formulation : :obj:`Literal["auto", "autocorrelation", "taps"] <typing.Literal>`, default: "auto"
         Auto selects linked tap/autocorrelation optimization when fractional
         bits or bounds are supplied, otherwise autocorrelation optimization
         followed by spectral factorization. The tap formulation requires finite
         bounds for every coefficient and uses SCIP by default. Autocorrelation
         recovery requires continuous coefficients without tap bounds.
         Nondefault selections require a phase mode.
-    minimum_phase_radius : float, default: 0.999999
+    minimum_phase_radius : :class:`float`, default: 0.999999
         Maximum zero radius for minimum-phase tap optimization. Must lie
         strictly between zero and one. A Schur recursion enforces this margin
         during optimization; final taps are also checked for strict minimum
         phase. Unused by autocorrelation recovery or unrestricted phase.
-    spectral_floor : float, default: 1e-8
+    spectral_floor : :class:`float`, default: 1e-8
         Lower bound on normalized power across all frequencies in magnitude
         modes. Must be finite and nonnegative, and strictly positive for minimum
         phase. This explicit regularization excludes exact spectral zeros.
         Unused when phase is omitted.
-    cascade_filter : 1D array, optional
+    cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
         The optional filter in cascade with the designed.
-    period : int, default: 1
+    period : :class:`int`, default: 1
         The period of the designed filter in relation to the specification.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive coefficient gain. Frequency objectives and constraints are evaluated
         using the response divided by this gain, including when a cascade filter is
         supplied. Returned coefficients retain the gain and, for fixed-point designs,
         are optimized directly on the specified fractional-bit grid. Coefficient
         bounds, :math:`\ell_1` limits, and ``bigM`` apply to the actual, unnormalized coefficients.
         For an interpolating Nyquist filter, set gain to the Nyquist factor.
-    unity_gain : bool, default: True
+    unity_gain : :class:`bool`, default: True
         Keep the supplied gain fixed. If False, optimize a shared multiplier
-        in [2/3, 4/3] around ``gain``. Requires nonnegative integer
+        in :math:`\left[\frac{2}{3},\frac{4}{3}\right]` around ``gain``. Requires nonnegative integer
         ``fractional_bits`` and a coefficient/complexity objective; response
         error objectives are currently unsupported, including in compound or
         minimax objectives. Frequency targets and tolerances are relative to
         the adapted gain. Coefficient bounds, L1 limits, and hardware counts
         still use actual coefficients. Read :attr:`gain` after solving to
         obtain the adapted gain; returned coefficients retain it.
-    bigM : float, default: 100
+    bigM : :class:`float`, default: 100
         Fallback magnitude limit for sparsity links on unbounded coefficient
         sides. Finite coefficient endpoints replace this value on their side.
         Smaller values tighten the formulation, but may exclude feasible
@@ -533,7 +533,7 @@ class FIRDesigner:
 
         Returns
         -------
-        bool
+        :class:`bool`
             True for continuous models with a convex quadratic or affine
             objective, affine equalities, and appropriately curved quadratic
             inequalities. Fixed variables are substituted. Unfixed discrete
@@ -568,7 +568,7 @@ class FIRDesigner:
 
         Parameters
         ----------
-        solver : str or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
+        solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             A Pyomo solver name or a configured solver instance. If omitted,
             use SCIP's Python interface for mixed-integer quadratic problems
             (MIQP) or nonlinear constraints, and HiGHS otherwise. Quadratic
@@ -585,25 +585,25 @@ class FIRDesigner:
                 solver.options["time_limit"] = 60
                 designer.solve(solver)
 
-        objective_scale : float, default: 1
+        objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
             Reported objective values retain their original units. Raw solver
             results, including objective bounds, use the scaled objective units.
-        constraint_scale : float, default: 1
+        constraint_scale : :class:`float`, default: 1
             Finite positive multiplier on every active constraint body and its
             endpoints during this solve. Includes auxiliary and user constraints;
             variable bounds and domains are unchanged. Both scales are temporary
             and the original expressions are restored even if the solver fails.
             See :ref:`solver-scaling` for numerical tolerance considerations.
 
-        log : bool, text stream, or logging.Logger, default: False
+        log : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`, default: False
             False suppresses solver progress; True streams it to stdout.
             A writable text stream receives the output, or a logger receives
             progress lines at INFO level. Overrides native logging settings
             for this call and restores supplied solver settings afterward.
             Python warnings are controlled separately.
 
-        verbose : bool, default: False
+        verbose : :class:`bool`, default: False
             Include local DEBUG details such as individual variable fixings.
             Requires an enabled log destination; logger filters still apply.
 
@@ -659,7 +659,7 @@ class FIRDesigner:
 
         Parameters
         ----------
-        apytypes : bool, default: False
+        apytypes : :class:`bool`, default: False
             If True, return the impulse response as an APyTypes fixed-point
             array, using APyCFixedArray for complex coefficients. Both
             components share a format wide enough to prevent overflow.
@@ -736,13 +736,13 @@ class FIRDesigner:
         return impulse_response / frac_scale
 
     def frequency_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
-        """
+        r"""
         Return the gain-normalized complex response, including period and cascade.
 
         Parameters
         ----------
-        frequencies : 1D array
-            Nonempty finite frequencies normalized to Nyquist, in [-1, 1].
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Nonempty finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
         """
         frequencies = np.asarray(frequencies, dtype=float)
         if (
@@ -781,7 +781,7 @@ class FIRDesigner:
 
         Parameters
         ----------
-        tap : int
+        tap : :class:`int`
             Zero-based tap index before zero insertion through period. Unlike
             internal independent variables, these expressions use causal order
             and include symmetry expansion and fixed-point scaling.

@@ -24,7 +24,7 @@ class FIRExpression:
 
     Notes
     -----
-    FIRView leaves support the same operations. Multiplication cascades filters;
+    :class:`~fird.joint.FIRView` leaves support the same operations. Multiplication cascades filters;
     addition and subtraction combine branches with a common input. Parallel
     branches must have equal group delay, normalization gain, and symmetry.
     Scalar multiplication changes physical taps and multiplies normalization
@@ -40,7 +40,7 @@ class FIRExpression:
 
         Returns
         -------
-        graphviz.Digraph
+        :class:`~graphviz.Digraph`
             Editable graph, suitable for display or export with ``render``.
 
         Notes
@@ -94,7 +94,7 @@ class FIRExpression:
 
         Parameters
         ----------
-        other : FIRExpression or real scalar
+        other : :class:`~fird.expression.FIRExpression` or :class:`~numbers.Real`
             Filter to cascade with this expression, or finite multiplier
             applied to its physical impulse response.
         """
@@ -112,7 +112,7 @@ class FIRExpression:
 
         Parameters
         ----------
-        other : FIRExpression or real scalar
+        other : :class:`~fird.expression.FIRExpression` or :class:`~numbers.Real`
             Filter or finite physical multiplier, handled as in ``__mul__``.
         """
         return self * other
@@ -123,7 +123,7 @@ class FIRExpression:
 
         Parameters
         ----------
-        other : FIRExpression
+        other : :class:`~fird.expression.FIRExpression`
             Parallel branch with the same structural delay, normalization
             gain, and symmetry as this expression.
         """
@@ -137,7 +137,7 @@ class FIRExpression:
 
         Parameters
         ----------
-        other : FIRExpression
+        other : :class:`~fird.expression.FIRExpression`
             Parallel branch to subtract, with the same structural delay,
             normalization gain, and symmetry as this expression.
         """
@@ -155,12 +155,12 @@ class FIRExpression:
 
         Parameters
         ----------
-        factor : int
+        factor : :class:`int`
             Positive coefficient interpolation factor; realizes H(z**factor).
 
         Returns
         -------
-        FIRExpression
+        :class:`~fird.expression.FIRExpression`
             Interpolated filter at the common signal sample rate.
         """
         return _Operation("upsample", (self,), _samples(factor, "factor", 1))
@@ -171,12 +171,12 @@ class FIRExpression:
 
         Parameters
         ----------
-        samples : int
+        samples : :class:`int`
             Nonnegative additional delay at the common signal sample rate.
 
         Returns
         -------
-        FIRExpression
+        :class:`~fird.expression.FIRExpression`
             Delayed filter with unchanged normalization gain.
         """
         return _Operation("delay", (self,), _samples(samples, "samples"))
@@ -187,13 +187,13 @@ class FIRExpression:
 
         Parameters
         ----------
-        objective : Objective
+        objective : :class:`~fird.objective.Objective`
             FIR response objective, including weighted or minimax combinations.
 
         Returns
         -------
-        Objective
-            Objective for JointFIRDesigner.
+        :class:`~fird.objective.Objective`
+            Objective for :class:`~fird.joint.JointFIRDesigner`.
         """
         from fird.joint import _BoundObjective  # noqa: PLC0415 -- joint imports expression nodes.
 
@@ -207,13 +207,13 @@ class FIRExpression:
 
         Parameters
         ----------
-        constraint : Constraint
+        constraint : :class:`~fird.constraint.Constraint`
             FIR response constraint.
 
         Returns
         -------
-        Constraint
-            Constraint for JointFIRDesigner.
+        :class:`~fird.constraint.Constraint`
+            Constraint for :class:`~fird.joint.JointFIRDesigner`.
         """
         from fird.joint import _BoundConstraint  # noqa: PLC0415 -- joint imports expression nodes.
 
@@ -270,9 +270,9 @@ class FIRDelay(FIRExpression):
 
     Parameters
     ----------
-    samples : int
+    samples : :class:`int`
         Nonnegative integer delay at the common signal sample rate.
-    gain : float, default: 1
+    gain : :class:`float`, default: 1
         Positive physical impulse amplitude and normalization gain.
     """
 
@@ -296,7 +296,7 @@ def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:
 
     Parameters
     ----------
-    roots : tuple of FIRExpression
+    roots : :class:`tuple` of :class:`~fird.expression.FIRExpression`
         Root expressions whose dependency graphs are traversed together.
     """
     visited = {}

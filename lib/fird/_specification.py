@@ -18,15 +18,15 @@ def _sample_bands(
 
     Parameters
     ----------
-    bounds : sequence of float
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered, nonoverlapping band endpoint pairs normalized to Nyquist.
         Endpoints lie in the closed interval from zero to one.
-    functions : callable or sequence of callable
+    functions : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One function for all bands, or one per band. Each receives a scalar
         frequency and returns a desired value or a pair containing the desired
         value and its nonnegative weight or deviation. Scalar outputs use one
         for the second component.
-    sample_number : int or sequence of int
+    sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`
         Number of samples per band, including both endpoints. Each count must
         be at least two; a scalar applies to all bands.
     """

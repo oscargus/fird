@@ -188,7 +188,7 @@ multiplier additions. The zero filter costs zero.
 
 Depth excludes symmetry and accumulation adders, whose counts remain in the
 total cost. Registers, pipeline placement, word widths, and cascade hardware
-are excluded by ``SharingObjective``. ``ComplexityObjective(sharing=...)``
+are excluded by :class:`~fird.objective.SharingObjective`. ``ComplexityObjective(sharing=...)``
 adds its weighted, period-scaled order/register cost.
 
 Requirements and gain
@@ -210,7 +210,7 @@ including sharing selected through total complexity. To silence it::
     objective = SharingObjective(graph=graph)
 
 The flag changes diagnostics only, not the inferred bounds or search results.
-Standard Python warning filters can also filter ``SharingBoundsWarning``.
+Standard Python warning filters can also filter :class:`~fird.sharing.SharingBoundsWarning`.
 Use :class:`~fird.bound.BoundSolver` to tighten bounds when useful, retaining
 the original response constraints. Linear specifications give MILPs;
 quadratic constraints retain their solver requirements.
@@ -265,7 +265,7 @@ limits. Use them directly or customize a copy with ``dataclasses.replace``::
 
 ``sharing=None`` selects independent CSD multipliers for complexity costs;
 ``sharing=CSD`` selects shared CSD patterns. Approach and search limits are
-configured through ``SharingConfig``.
+configured through :class:`~fird.sharing.SharingConfig`.
 
 See :ref:`sphx_glr_examples_subexpressionsharing.py` for an executable example.
 

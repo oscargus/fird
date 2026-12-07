@@ -23,9 +23,9 @@ def _variable_patterns(width: int, limit: int | None) -> Iterator[int]:
 
     Parameters
     ----------
-    width : int
+    width : :class:`int`
         Number of available binary digit positions, starting at position zero.
-    limit : int or None
+    limit : :class:`int` or :obj:`None`
         Maximum number of nonzero digits per pattern. None leaves the count
         limited only by the width and nonadjacent-digit requirement.
     """

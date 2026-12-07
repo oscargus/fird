@@ -22,10 +22,10 @@ class _Progress:
 
     Parameters
     ----------
-    destination : bool, text stream, or logging.Logger
+    destination : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`
         False suppresses messages, True writes to stdout, and a stream or
         logger receives the progress messages directly.
-    verbose : bool
+    verbose : :class:`bool`
         Whether to include debug messages alongside informational progress.
     """
 
@@ -64,7 +64,7 @@ def _record_bound_change(variable: VarData, before: tuple) -> None:
     ----------
     variable : pyomo.core.base.var.VarData
         Variable whose current bounds and fixed status are inspected.
-    before : tuple
+    before : :class:`tuple`
         Lower bound, upper bound, and fixed status before the reduction.
     """
     after = (*variable.bounds, variable.fixed)
@@ -201,12 +201,12 @@ def _solver_logging(
 
     Parameters
     ----------
-    solver : object
+    solver : :class:`object`
         Solver whose native logging options are temporarily configured.
-    log : bool, text stream, or logging.Logger
+    log : :class:`bool`, :class:`~io.TextIOBase`, or :class:`~logging.Logger`
         False suppresses progress, True writes to stdout, and a stream or
         logger receives redirected solver output and local messages.
-    verbose : bool, default: False
+    verbose : :class:`bool`, default: False
         Whether to include local debug messages.
     """
     logger_stream = None
