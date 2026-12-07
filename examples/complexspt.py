@@ -69,8 +69,20 @@ print(f"Dense-grid peak complex error: {error.max():.6g}")
 
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 axes[0].plot(dense, error, label="Complex-response error")
-axes[0].axhline(error_limit, color="k", linestyle="--", label="Design-point limit")
+axes[0].plot(
+    frequencies,
+    specification.error_bounds / specification.weights,
+    "k.",
+    label="Design-point limit",
+)
 axes[0].set(xlabel="Frequency / Nyquist", ylabel="Error magnitude")
+# Inspect the actual complex response and its admissible disk at DC.
+dc_index = np.flatnonzero(frequencies == 0).item()
+dc_response = designer.frequency_response(frequencies[dc_index : dc_index + 1])[0]
+region_ax = axes[0].inset_axes([0.63, 0.30, 0.31, 0.46])
+specification.plot_region(region_ax, dc_index, color="k", linewidth=1)
+region_ax.plot(dc_response.real, dc_response.imag, "o", markersize=4)
+region_ax.set(xlabel="Real", ylabel="Imaginary", title="Response at DC")
 indices = np.arange(len(coefficients))
 axes[1].stem(
     indices - 0.05, coefficients.real, linefmt="C0-", markerfmt="C0o", label="Real"
@@ -81,5 +93,6 @@ axes[1].stem(
 axes[1].set(xlabel="Tap index", ylabel="Coefficient")
 for ax in axes:
     ax.grid(alpha=0.3)
-    ax.legend()
+axes[0].legend(loc="center left")
+axes[1].legend()
 plt.show()

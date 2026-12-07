@@ -45,12 +45,13 @@ axins = ax.inset_axes([0.1, 0.1, 0.3, 0.5])
 freqz_fir(h31_q, ax=axins, label="Optimized", style="magnitude")
 freqz_fir(h31_rounded, ax=axins, label="Rounded", style="magnitude")
 freqz_fir(h31, ax=axins, label="Continuous", style="magnitude")
+o.plot(axins, plot_db=True, desired_line="k--")
 axins.set_xlim(0, 0.3 * np.pi)
 axins.set_ylim(-0.04, 0.04)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
-fig.show()
+plt.show()
 
 # %%
 # It is also possible to obtain the coefficients as an APyTypes fixed-point array.

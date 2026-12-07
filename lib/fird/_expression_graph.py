@@ -1,5 +1,7 @@
 """Optional Graphviz signal-flow rendering for FIR expressions."""
 
+from functools import cache
+
 from graphviz import Digraph
 
 from fird.expression import FIRDelay, FIRExpression, _Operation
@@ -10,7 +12,7 @@ _TIMES = "\N{MULTIPLICATION SIGN}"
 
 def expression_graph(expression: FIRExpression) -> Digraph:
     """
-    Build a graph with a separate signal path for each cascade occurrence.
+    Build a signal-flow graph, sharing filters driven by the same signal.
 
     Parameters
     ----------
@@ -35,16 +37,15 @@ def expression_graph(expression: FIRExpression) -> Digraph:
         graph.edge(source, target)
         return target
 
+    @cache
     def draw(expr: FIRExpression, source: str, factor: int = 1) -> str:
         if isinstance(expr, _Operation):
             first = expr.inputs[0]
             if expr.kind == "cascade":
                 return draw(expr.inputs[1], draw(first, source, factor), factor)
             if expr.kind in ("add", "subtract"):
-                split = node("", shape="point", width="0.06")
-                graph.edge(source, split)
-                left = draw(first, split, factor)
-                right = draw(expr.inputs[1], split, factor)
+                left = draw(first, source, factor)
+                right = draw(expr.inputs[1], source, factor)
                 total = node("+", shape="circle", width="0.35", fixedsize="true")
                 graph.edge(left, total)
                 if expr.kind == "subtract":
@@ -57,19 +58,21 @@ def expression_graph(expression: FIRExpression) -> Digraph:
             if expr.kind == "delay":
                 return draw(
                     first,
-                    block(source, f"z^({_MINUS}{factor * int(expr.argument)})"),
+                    block(
+                        source, f"<z<SUP>{_MINUS}{factor * int(expr.argument)}</SUP>>"
+                    ),
                     factor,
                 )
             return block(draw(first, source, factor), f"{_TIMES} {expr.argument:g}")
         if isinstance(expr, FIRDelay):
-            label = f"z^({_MINUS}{expr.samples * factor})"
+            label = f"z<SUP>{_MINUS}{expr.samples * factor}</SUP>"
             if expr.gain != 1:
-                label += f"\n{_TIMES} {expr.gain:g}"
+                label += f"<BR/>{_TIMES} {expr.gain:g}"
         else:
             index = filters.setdefault(expr, len(filters) + 1)
-            argument = "z" if factor == 1 else f"z^{factor}"
-            label = f"H{index}({argument})"
-        return block(source, label)
+            argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
+            label = f"H<SUB>{index}</SUB>({argument})"
+        return block(source, f"<{label}>")
 
     source = node("Input", shape="plaintext")
     target = draw(expression, source)

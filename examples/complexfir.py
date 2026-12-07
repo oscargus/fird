@@ -36,10 +36,12 @@ frequencies = np.r_[stopband, passband]
 desired = np.r_[np.zeros(len(stopband)), np.exp(-1j * np.pi * passband * delay)]
 weights = np.r_[np.full(len(stopband), 5.0), np.ones(len(passband))]
 
+objective = ResponseLeastSquaresObjective(frequencies, desired, weights)
+limit = ResponseErrorConstraint(stopband, 0, 0.03, method="linear")
 designer = FIRDesigner(
     filter_order,
-    ResponseLeastSquaresObjective(frequencies, desired, weights),
-    ResponseErrorConstraint(stopband, 0, 0.03, method="linear"),
+    objective,
+    limit,
     coefficient_domain="complex",
     symmetry="none",
 )
@@ -62,8 +64,14 @@ print(f"Dense-grid stopband peak magnitude: {np.max(abs(response[stop_mask])):.6
 
 fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
 axes[0].plot(validation, np.abs(response))
-axes[0].axhline(0.03, color="k", linestyle=":", label="Sampled stopband limit")
-axes[0].axvspan(0.2, 0.6, alpha=0.1, color="green", label="Passband")
+objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
+axes[0].plot(
+    stopband,
+    limit.error_bounds / limit.weights,
+    "k.",
+    markersize=2,
+    label="Sampled stopband limit",
+)
 axes[0].set(
     xlabel="Frequency / Nyquist",
     ylabel="Magnitude",

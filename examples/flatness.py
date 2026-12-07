@@ -26,6 +26,7 @@ from fird.objective import PiecewiseLinearObjective
 # a locally flatter response. No flatness error variable is introduced.
 endpoints = LinearConstraint([0, 1], [1, 0], [0, 0])
 flatness = [FlatnessConstraint(0, order=4), FlatnessConstraint(1, order=4)]
+objective = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 frequencies = np.linspace(0, 1, 2001)
 fig, axes = plt.subplots(2, 1, figsize=(8, 7), layout="constrained")
 
@@ -35,7 +36,7 @@ for label, constraints in [
 ]:
     designer = FIRDesigner(
         20,
-        PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0]),
+        objective,
         constraints,
     )
     pyo.assert_optimal_termination(designer.solve())
@@ -49,6 +50,7 @@ for label, constraints in [
         frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
     )
 
+objective.plot(axes[0], frequency_scale=1, zero_phase=True, desired_line="k--")
 axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
 axes[1].set(ylabel="Magnitude (dB)", ylim=(-120, 5))
 for ax in axes:

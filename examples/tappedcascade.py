@@ -53,8 +53,12 @@ bank = FIRCoefficients(
 p = FIRView(bank)
 stage_two = p * p
 joint_total = (
-    bypass + (FIRView(weights[1]) * p).delay(delay) + FIRView(weights[2]) * stage_two
+    bypass + p * FIRView(weights[1]).delay(delay) + stage_two * FIRView(weights[2])
 )
+joint_total  # noqa: B018 -- Show the first stage feeding both downstream paths.
+
+# %%
+# Initialize the joint design with the weights from the fixed-subfilter design.
 joint = JointFIRDesigner(
     {"total": joint_total, "subfilter": p}, joint_total.objective(error)
 )
@@ -68,7 +72,8 @@ pyo.assert_optimal_termination(result)
 # %%
 # Compare signed passband error and stopband peak on a separate dense grid.
 # These checks are not continuous-frequency guarantees. The plotted magnitude
-# includes the unconstrained transition band.
+# includes the unconstrained transition band. The dashed line marks the
+# passband target; the zero stopband target is not visible in decibels.
 frequency = np.linspace(0, 1, 4001)
 phase_correction = np.exp(2j * np.pi * frequency * delay)
 fig, ax = plt.subplots()
@@ -81,6 +86,7 @@ for label, design in [("Supplied subfilter", fixed), ("Joint design", joint)]:
     print("Outer weights:", [float(design.get_coefficients(w)[0]) for w in weights])
     ax.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
 print("Joint subfilter:", joint.get_impulse_response("subfilter"))
+error.plot(ax, frequency_scale=1, plot_db=True, desired_line="k--")
 ax.axvspan(pass_edge, stop_edge, color="0.9", zorder=0)
 ax.set(xlabel="Frequency normalized to Nyquist", ylabel="Magnitude (dB)", ylim=(-65, 3))
 ax.legend()

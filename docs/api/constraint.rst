@@ -212,6 +212,26 @@ counts. Per-coefficient limits apply independently to each selected component;
 use ``component="real"`` and ``component="imag"`` in separate constraints for
 different budgets. See :ref:`complex-spt` for equations and counting conventions.
 
+Plotting specifications
+-----------------------
+
+Magnitude masks draw lower and upper limits at the design samples. The
+piecewise mask joins samples only within each band. For complex error bounds,
+use different axes for the frequency view and the complex-plane view:
+
+.. code-block:: python
+
+   from fird.constraint import ResponseErrorConstraint
+
+   limit = ResponseErrorConstraint([-0.5, 0.5], [1j, -1j], 0.1, weights=[1, 2])
+   limit.plot(ax_frequency, component="imag", frequency_scale=1)
+   limit.plot_region(ax_complex, index=1)
+
+The second plot is a disk boundary centered at :math:`-j` with radius
+:math:`0.05`. With the linear method it is the inscribed polygon actually
+used by the solver. Least-squares constraints instead plot their objective's
+target: the bound on total squared error is not a pointwise tolerance.
+
 .. inheritance-diagram:: fird.constraint
    :parts: 1
    :top-classes: fird.constraint.Constraint

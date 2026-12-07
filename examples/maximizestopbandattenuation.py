@@ -8,6 +8,7 @@ This can be done by minimizing the approximation error in the stopband subject t
 This example shows how to do this.
 """
 
+import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 
 from fird.constraint import PiecewiseLinearConstraint
@@ -22,4 +23,7 @@ o = PiecewiseLinearObjective([0.5, 1], [0, 0])
 d = FIRDesigner(31, o, c)
 d.solve()
 h30 = d.get_impulse_response()
-freqz_fir(h30).show()
+fig = freqz_fir(h30)
+c.plot(fig.axes[0], plot_db=True, deviation_line="r--")
+o.plot(fig.axes[0], desired_line=None, plot_range=True)
+plt.show()

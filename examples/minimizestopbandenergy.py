@@ -50,7 +50,7 @@ print(
 # Plot the response in decibels and show the uniform passband ripple limits.
 fig, ax = plt.subplots(figsize=(8.5, 5))
 freqz_fir(impulse_response, ax=ax, style="magnitude")
-ax.axvspan(stopband_edge * np.pi, np.pi, color="k", alpha=0.08)
+stopband.plot(ax, desired_line=None, plot_range=True)
 ax.set_ylim(-140, 5)
 ax.set_title("Minimum stopband energy with bounded passband ripple")
 passband_ax = ax.inset_axes([0.12, 0.2, 0.48, 0.32])
@@ -65,4 +65,4 @@ passband_ax.set_xticks(
     ["0", r"$0.15\pi$", r"$0.3\pi$"],
 )
 passband_ax.tick_params(labelsize=9)
-fig.show()
+plt.show()

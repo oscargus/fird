@@ -30,9 +30,10 @@ d.solve()
 h31_10 = d.get_impulse_response()
 fig, ax = plt.subplots()
 freqz_fir(h31_10, ax=ax, style="magnitude")
+o.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-60, 5)
 fig.suptitle("Sparse filter with at most 10 non-zero coefficients")
-fig.show()
+plt.show()
 
 
 # %%
@@ -45,9 +46,10 @@ d.solve()
 h31_sparse = d.get_impulse_response()
 fig, ax = plt.subplots()
 freqz_fir(h31_sparse, ax=ax, style="magnitude")
+c.plot(ax, plot_db=True, desired_line=None, deviation_line="r--")
 ax.set_ylim(-60, 5)
 fig.suptitle("Sparse filter with at most $-40$ dB approximation error.")
-fig.show()
+plt.show()
 
 # %%
 # The impulse responses of the designed filters can be examined to see the sparsity.
@@ -59,7 +61,7 @@ ax[0].stem(h31_10)
 ax[0].set_title("Impulse response of h31_10")
 ax[1].stem(h31_sparse)
 ax[1].set_title("Impulse response of h31_sparse")
-fig.show()
+plt.show()
 
 # %%
 # It is also possible to convert between constraints and objectives. For instance, the previous design can be done by converting the constraint to an objective.
@@ -82,8 +84,9 @@ d.solve()
 h31_l1 = d.get_impulse_response()
 fig, ax = plt.subplots(2, 1, layout="constrained")
 freqz_fir(h31_l1, ax=ax[0], style="magnitude")
+c.plot(ax[0], plot_db=True, desired_line=None, deviation_line="r--")
 ax[0].set_ylim(-60, 5)
 ax[1].stem(h31_l1)
 fig.suptitle("L1-norm minimized filter with at most $-40$ dB approximation error.")
-fig.show()
+plt.show()
 print("Non-zero filter taps in h31_l1:", np.count_nonzero(h31_l1))

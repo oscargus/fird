@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from numbers import Integral
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -11,6 +11,9 @@ from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
 
 
 def _response_method(
@@ -229,6 +232,47 @@ class _FIRResponseSpecification:
             raise ValueError(f"{name} must be finite")
         return result
 
+    def _target_values(self) -> np.ndarray:
+        desired = self.desired_values
+        if callable(desired):
+            desired = self._values(desired(self.frequencies), "desired_values", complex)
+        return desired
+
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        component: Literal["real", "imag", "magnitude", "phase"] = "magnitude",
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot one component of the full complex target at the supplied samples.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        component : :obj:`Literal["real", "imag", "magnitude", "phase"] <typing.Literal>`
+            Target component. Phase is the principal angle in radians.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        target = self._target_values()
+        if component == "real":
+            values = target.real
+        elif component == "imag":
+            values = target.imag
+        elif component == "phase":
+            values = np.angle(target)
+        elif component == "magnitude":
+            values = np.abs(target)
+        else:
+            raise ValueError("component must be real, imag, magnitude, or phase")
+        ax.plot(self.frequencies * frequency_scale, values, ".", **kwargs)
+
     def _errors(self, problem: pyo.ConcreteModel) -> list[tuple]:
         if not hasattr(problem, "_fir_response"):
             raise ValueError("sampled response specifications require FIRDesigner")
@@ -259,10 +303,9 @@ class _FIRResponseSpecification:
             basis *= np.polynomial.polynomial.polyval(
                 np.exp(-1j * np.pi * self.frequencies), cascade
             )[:, None]
-        desired = self.desired_values
-        if callable(desired):
-            desired = self._values(desired(self.frequencies), "desired_values", complex)
-        return _complex_errors(basis / gain, components, desired, self.weights)
+        return _complex_errors(
+            basis / gain, components, self._target_values(), self.weights
+        )
 
 
 def _sampled_error_bounds(

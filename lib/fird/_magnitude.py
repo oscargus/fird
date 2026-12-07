@@ -17,6 +17,8 @@ from fird._solver_scaling import _solver_scaling
 from fird._specification import _sample_bands
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from fird.bound import Bound
 
 
@@ -25,7 +27,7 @@ def _piecewise_magnitude_samples(
     values: npt.ArrayLike,
     weights: npt.ArrayLike | None,
     points: Sequence[int] | int | None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     r"""
     Use the existing positive-band convention and retain shared edges.
 
@@ -58,7 +60,8 @@ def _piecewise_magnitude_samples(
     samples = _sample_bands(bounds, functions, 100 if points is None else points)
     frequencies = np.concatenate([f for f, _ in samples])
     data = np.concatenate([v for _, v in samples])
-    return frequencies, data[:, 0], data[:, 1]
+    counts = np.array([len(f) for f, _ in samples])
+    return frequencies, data[:, 0], data[:, 1], counts
 
 
 class _MagnitudeSpecification:
@@ -84,6 +87,23 @@ class _MagnitudeSpecification:
         self.weights = self._values(weights, "weights")
         if np.any(self.weights <= 0):
             raise ValueError("weights must be strictly positive")
+
+    _plot_counts: np.ndarray | None = None
+
+    def _plot_curve(
+        self, ax: "Axes", values: np.ndarray, frequency_scale: float, kwargs: dict
+    ) -> None:
+        style = "." if self._plot_counts is None else ".-"
+        splits = [] if self._plot_counts is None else self._plot_counts.cumsum()[:-1]
+        for x, y in zip(
+            np.split(self.frequencies * frequency_scale, splits),
+            np.split(values, splits),
+            strict=True,
+        ):
+            (line,) = ax.plot(x, y, style, **kwargs)
+            kwargs = {**kwargs, "label": "_nolegend_"}
+            if "c" not in kwargs:
+                kwargs["color"] = line.get_color()
 
     def _values(self, values: npt.ArrayLike | Callable, name: str) -> np.ndarray:
         values = values(self.frequencies) if callable(values) else values

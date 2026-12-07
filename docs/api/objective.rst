@@ -582,6 +582,22 @@ topologically ordered adder graphs, or unordered hypergraphs through
 to include register cost. See :doc:`sharing` for candidate-space restrictions,
 depth limits, hardware accounting, and examples.
 
+Plotting targets
+----------------
+
+Use ``objective.plot(ax, frequency_scale=1)`` to overlay a target on a response
+whose frequency axis is normalized to Nyquist. The default frequency scale
+is :math:`\pi`. Sampled magnitude and power targets are shown as points;
+piecewise targets connect points only within the same band. Set
+``plot_db=True`` for :math:`20\log_{10} A` for magnitude or :math:`10\log_{10} P`
+for power.
+
+For sampled complex targets, select ``component="real"``, ``"imag"``,
+``"magnitude"`` (the default), or ``"phase"`` (principal angle in radians).
+:class:`~fird.objective.ChromaticDispersionObjective` instead plots its analytic
+phase without wrapping. If the delay is implicit, pass ``physical_order``
+including the expansion due to the tap period.
+
 API
 ---
 

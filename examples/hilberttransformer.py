@@ -31,9 +31,10 @@ def desired_response(frequencies: np.ndarray) -> np.ndarray:
     return -1j * np.sign(frequencies) * np.exp(-1j * np.pi * frequencies * delay)
 
 
+objective = ResponseMinimaxObjective(design_frequencies, desired_response)
 designer = FIRDesigner(
     filter_order,
-    ResponseMinimaxObjective(design_frequencies, desired_response),
+    objective,
     coefficient_domain="real",
     symmetry="odd",
 )
@@ -52,7 +53,8 @@ print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 
 fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
 axes[0].plot(frequencies, np.abs(response))
-axes[0].axhline(1, color="k", linestyle=":", label="Target")
+objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
+axes[0].set_xlim(frequencies[0], frequencies[-1])
 axes[0].set(ylabel="Magnitude", title="Real FIR Hilbert transformer")
 axes[0].legend()
 axes[1].plot(

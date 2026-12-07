@@ -80,7 +80,7 @@ if peak_outside > magnitude_limit:
         "Dense-grid magnitude limit exceeded; refine the constraint grid or safety margin"
     )
 
-fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
+fig, axes = plt.subplots(4, 1, figsize=(9, 10), layout="constrained")
 axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
 axes[0].plot(
     outside_band,
@@ -94,11 +94,20 @@ axes[0].set(ylabel="Magnitude", title="Chromatic-dispersion compensation")
 axes[0].legend()
 axes[1].plot(frequencies[inside], np.abs(response[inside] - desired[inside]))
 axes[1].set(xlabel="Frequency / Nyquist", ylabel="Complex-error magnitude")
-indices = np.arange(len(coefficients))
-axes[2].plot(indices, coefficients.real, "o-", label="Real")
-axes[2].plot(indices, coefficients.imag, "s-", label="Imaginary")
-axes[2].set(xlabel="Tap index", ylabel="Coefficient")
+# Anchor the unwrapped phase at DC, where the target phase is zero.
+band_frequencies = frequencies[inside]
+phase = np.unwrap(np.angle(response[inside]))
+dc = np.argmin(abs(band_frequencies))
+phase -= 2 * np.pi * np.rint(phase[dc] / (2 * np.pi))
+axes[2].plot(band_frequencies, phase, label="Designed phase")
+objective.plot(axes[2], frequency_scale=1, linestyle="--", label="Target phase")
+axes[2].set(xlabel="Frequency / Nyquist", ylabel="Phase (rad)")
 axes[2].legend()
+indices = np.arange(len(coefficients))
+axes[3].plot(indices, coefficients.real, "o-", label="Real")
+axes[3].plot(indices, coefficients.imag, "s-", label="Imaginary")
+axes[3].set(xlabel="Tap index", ylabel="Coefficient")
+axes[3].legend()
 for ax in axes:
     ax.grid(alpha=0.3)
 plt.show()

@@ -32,7 +32,7 @@ def test_repeated_filter_in_cascade_has_separate_signal_paths() -> None:
     pytest.importorskip("graphviz")
     view = FIRView(FIRCoefficients(2))
     graph = (view * view).to_graphviz().source
-    assert graph.count('label="H1(z)"') == 2
+    assert graph.count("label=<H<SUB>1</SUB>(z)>") == 2
     assert "n0 -> n1" in graph
     assert "n1 -> n2" in graph
     assert "n2 -> n3" in graph
@@ -42,10 +42,10 @@ def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:
     pytest.importorskip("graphviz")
     view = FIRView(FIRCoefficients(4))
     graph = (FIRDelay(2) - view).to_graphviz().source
-    assert "n1 -> n2" in graph
-    assert "n1 -> n3" in graph
-    assert "n2 -> n4\n" in graph
-    assert 'n3 -> n4 [headlabel="\N{MINUS SIGN}"]' in graph
+    assert "n0 -> n1" in graph
+    assert "n0 -> n2" in graph
+    assert "n1 -> n3\n" in graph
+    assert 'n2 -> n3 [headlabel="\N{MINUS SIGN}"]' in graph
 
 
 def test_interpolation_scales_delays_and_filter_arguments() -> None:
@@ -53,9 +53,9 @@ def test_interpolation_scales_delays_and_filter_arguments() -> None:
     view = FIRView(FIRCoefficients(2), period=2, cascade_filter=[1, 1])
     expression = (2 * view.delay(2) * FIRDelay(1, gain=3)).upsample(3)
     graph = expression.to_graphviz().source
-    assert 'label="H1(z^3)"' in graph
-    assert 'label="z^(\N{MINUS SIGN}6)"' in graph
-    assert 'label="z^(\N{MINUS SIGN}3)\n\N{MULTIPLICATION SIGN} 3"' in graph
+    assert "label=<H<SUB>1</SUB>(z<SUP>3</SUP>)>" in graph
+    assert "label=<z<SUP>\N{MINUS SIGN}6</SUP>>" in graph
+    assert "label=<z<SUP>\N{MINUS SIGN}3</SUP><BR/>\N{MULTIPLICATION SIGN} 3>" in graph
     assert 'label="\N{MULTIPLICATION SIGN} 2"' in graph
     assert expression.group_delay == 16.5
 
@@ -81,8 +81,12 @@ def test_svg_rich_display_and_frm_rendering(tmp_path: Path) -> None:
     svg = expression._repr_svg_()
     root = ET.fromstring(svg)
     assert root.tag == "{http://www.w3.org/2000/svg}svg"
-    labels = [node.text for node in root.iter("{http://www.w3.org/2000/svg}text")]
-    assert labels.count("H1(z^3)") == 2
+    ns = {"s": "http://www.w3.org/2000/svg"}
+    labels = [
+        "".join(text.text for text in group.findall("s:text", ns))
+        for group in root.findall(".//s:g[@class='node']", ns)
+    ]
+    assert labels.count("H1(z3)") == 1
     assert labels.count("H2(z)") == 2
     html = expression._repr_html_()
     assert html.startswith("<svg")

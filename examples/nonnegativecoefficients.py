@@ -21,8 +21,9 @@ d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots(2, 1, layout="constrained")
 freqz_fir(h, ax=ax[0], style="magnitude")
+o.plot(ax[0], plot_db=True, plot_range=True)
 ax[1].stem(h)
-fig.show()
+plt.show()
 
 # %%
 # This given quite bad results, but for narrow-band filters it can
@@ -35,5 +36,6 @@ d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots(2, 1, layout="constrained")
 freqz_fir(h, ax=ax[0], style="magnitude")
+o.plot(ax[0], plot_db=True, plot_range=True)
 ax[1].stem(h)
-fig.show()
+plt.show()

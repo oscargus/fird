@@ -30,9 +30,11 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from fird.objective import (
+        ChromaticDispersionObjective,
         LinearObjective,
         Objective,
         PiecewiseQuadraticObjective,
+        ResponseLeastSquaresObjective,
         SharingObjective,
     )
 
@@ -133,6 +135,39 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
     equations (1.3) and (1.6).
     """
 
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        plot_db: bool = False,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot lower and upper magnitude limits at design samples.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        plot_db : :class:`bool`, default: False
+            Display decibels instead of linear units.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        for values, color, label in (
+            (self.lower, "b", "Lower magnitude"),
+            (self.upper, "r", "Upper magnitude"),
+        ):
+            options = {"label": label, **kwargs}
+            if "c" not in options:
+                options.setdefault("color", color)
+            self._plot_curve(
+                ax, _plot_mag(values, False, plot_db), frequency_scale, options
+            )
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -195,8 +230,10 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
         upper: npt.ArrayLike,
         points: Sequence[int] | int | None = None,
     ) -> None:
-        frequencies, lows, _ = _piecewise_magnitude_samples(bounds, lower, None, points)
-        _, highs, _ = _piecewise_magnitude_samples(bounds, upper, None, points)
+        frequencies, lows, _, self._plot_counts = _piecewise_magnitude_samples(
+            bounds, lower, None, points
+        )
+        _, highs, _, _ = _piecewise_magnitude_samples(bounds, upper, None, points)
         super().__init__(frequencies, lower=lows, upper=highs)
 
 
@@ -238,6 +275,34 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         self.error_bounds = self._values(error_bounds, "error_bounds", float)
         if np.any(self.error_bounds < 0):
             raise ValueError("error_bounds must be nonnegative")
+
+    def plot_region(self, ax: "Axes", index: int, **kwargs: object) -> None:
+        r"""
+        Draw the feasible normalized response at one sample in the complex plane.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes with real and imaginary response coordinates.
+        index : :class:`int`
+            Position in the supplied frequency grid.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        radius = self.error_bounds[index] / self.weights[index]
+        if self.method == "linear":
+            angles = (
+                (2 * np.arange(self.projection_count + 1) + 1)
+                * np.pi
+                / self.projection_count
+            )
+        else:
+            angles = np.linspace(0, 2 * np.pi, 257)
+        boundary = self._target_values()[index] + radius * np.exp(1j * angles)
+        if radius == 0:
+            kwargs.setdefault("marker", ".")
+        ax.plot(boundary.real, boundary.imag, **kwargs)
+        ax.set_aspect("equal", adjustable="datalim")
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -292,7 +357,7 @@ class ResponseLeastSquaresConstraint(Constraint):
     """
 
     _supports_complex_response = True
-    _objective: "Objective"
+    _objective: "ResponseLeastSquaresObjective | ChromaticDispersionObjective"
 
     def __init__(
         self,
@@ -309,6 +374,19 @@ class ResponseLeastSquaresConstraint(Constraint):
         self._objective = ResponseLeastSquaresObjective(
             frequencies, desired_values, weights
         )
+
+    def plot(self, ax: "Axes", **kwargs: object) -> None:
+        """
+        Plot the target, not the aggregate squared-error bound.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        **kwargs : :class:`dict`
+            Plot options forwarded to the corresponding least-squares objective.
+        """
+        self._objective.plot(ax, **kwargs)
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -539,6 +617,19 @@ class PiecewiseQuadraticConstraint(Constraint):
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
         self._objective = PiecewiseQuadraticObjective(bounds, desired_values, weights)
+
+    def plot(self, ax: "Axes", **kwargs: object) -> None:
+        """
+        Plot the target, not the aggregate squared-error bound.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        **kwargs : :class:`dict`
+            Plot options forwarded to the corresponding least-squares objective.
+        """
+        self._objective.plot(ax, **kwargs)
 
     def add_to_problem(
         self,

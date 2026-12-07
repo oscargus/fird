@@ -4,6 +4,7 @@ Simple lowpass filter design
 ============================
 """
 
+import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
@@ -15,11 +16,15 @@ o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 d = FIRDesigner(30, o)
 d.solve()
 h30 = d.get_impulse_response()
-freqz_fir(h30).show()
+fig = freqz_fir(h30)
+o.plot(fig.axes[0], plot_db=True, plot_range=True)
+plt.show()
 
 # %%
 # Increase the filter order to 31.
 d = FIRDesigner(31, o)
 d.solve()
 h31 = d.get_impulse_response()
-freqz_fir(h31).show()
+fig = freqz_fir(h31)
+o.plot(fig.axes[0], plot_db=True, plot_range=True)
+plt.show()

@@ -23,9 +23,10 @@ from fird.objective import PowerLeastSquaresObjective
 # signs are supported; nonnegative bounds here select a simple lowpass family.
 frequencies = np.array([0, 0.3, 0.75, 1])
 desired_power = np.array([1, 0.81, 0.09, 0.01])
+objective = PowerLeastSquaresObjective(frequencies, desired_power)
 designer = FIRDesigner(
     2,
-    PowerLeastSquaresObjective(frequencies, desired_power),
+    objective,
     symmetry="none",
     phase="minimum",
     fractional_bits=2,
@@ -47,7 +48,7 @@ print("APyTypes taps:", designer.get_impulse_response(apytypes=True))
 dense = np.linspace(0, 1, 1001)
 fig, axes = plt.subplots(2, 1, figsize=(7, 5), layout="constrained")
 axes[0].plot(dense, abs(designer.frequency_response(dense)) ** 2)
-axes[0].plot(frequencies, desired_power, "o", label="Target power")
+objective.plot(axes[0], frequency_scale=1, label="Target power")
 axes[0].set(xlabel="Frequency / Nyquist", ylabel="Power")
 axes[0].legend()
 axes[1].stem(np.arange(len(taps)), taps)

@@ -49,7 +49,7 @@ class FIRExpression:
         requires the Graphviz ``dot`` executable. SVG rich display uses this
         graph automatically in compatible IPython frontends.
 
-        Repeated leaves have the same filter label but separate signal paths.
+        The same view shares a block when its input and interpolation match.
         Coefficient interpolation changes filter arguments and delays; it does
         not represent signal-rate conversion. Layout is intended for small
         interconnections and may become crowded for large expressions.

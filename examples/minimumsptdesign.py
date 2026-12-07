@@ -93,7 +93,7 @@ axes[1].set(
     xticks=indices,
 )
 axes[1].legend(ncol=4)
-fig.show()
+plt.show()
 
 # %%
 # Only after inspecting the statistics, minimize the total term count. Limits
@@ -119,6 +119,9 @@ response = np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(h)))) @ h
 response /= designer.gain
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 axes[0].plot(frequencies, 20 * np.log10(np.maximum(np.abs(response), 1e-8)))
+specification.plot(
+    axes[0], frequency_scale=1, plot_db=True, desired_line=None, deviation_line="r--"
+)
 axes[0].set(
     xlabel="Frequency / Nyquist", ylabel="Normalized magnitude (dB)", ylim=(-80, 3)
 )
@@ -134,4 +137,4 @@ axes[1].set(
 )
 axes[1].legend()
 fig.suptitle(f"Minimum-SPT lowpass: {designer.objective_value:.0f} terms")
-fig.show()
+plt.show()

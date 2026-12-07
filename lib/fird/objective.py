@@ -387,6 +387,31 @@ class MagnitudeMinimaxObjective(
     supported. See :ref:`ref-wu1998`, equations (1.5)-(1.6).
     """
 
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        plot_db: bool = False,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot desired magnitudes at the design frequencies.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        plot_db : :class:`bool`, default: False
+            Display decibels instead of linear units.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        values = _plot_mag(self.desired_values, False, plot_db)
+        self._plot_curve(ax, values, frequency_scale, kwargs)
+
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> NumericValue:
@@ -449,6 +474,35 @@ class PowerLeastSquaresObjective(
     mode and a standalone objective. See :ref:`ref-wu1998`, equation (1.6).
     """
 
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        frequency_scale: float = np.pi,
+        plot_db: bool = False,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot desired power at the design frequencies.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        plot_db : :class:`bool`, default: False
+            Display decibels instead of linear units.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        values = self.desired_values
+        if plot_db:
+            with np.errstate(divide="ignore"):
+                values = 10 * np.log10(values)
+        kwargs.setdefault("label", "Desired power")
+        self._plot_curve(ax, values, frequency_scale, kwargs)
+
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> NumericValue:
@@ -499,9 +553,10 @@ class PiecewiseLinearMagnitudeMinimaxObjective(MagnitudeMinimaxObjective):
         weights: npt.ArrayLike | None = None,
         points: Sequence[int] | int | None = None,
     ) -> None:
-        super().__init__(
-            *_piecewise_magnitude_samples(bounds, desired_values, weights, points)
+        frequencies, targets, band_weights, self._plot_counts = (
+            _piecewise_magnitude_samples(bounds, desired_values, weights, points)
         )
+        super().__init__(frequencies, targets, band_weights)
 
 
 class PiecewiseLinearPowerLeastSquaresObjective(PowerLeastSquaresObjective):
@@ -529,9 +584,10 @@ class PiecewiseLinearPowerLeastSquaresObjective(PowerLeastSquaresObjective):
         weights: npt.ArrayLike | None = None,
         points: Sequence[int] | int | None = None,
     ) -> None:
-        super().__init__(
-            *_piecewise_magnitude_samples(bounds, desired_values, weights, points)
+        frequencies, targets, band_weights, self._plot_counts = (
+            _piecewise_magnitude_samples(bounds, desired_values, weights, points)
         )
+        super().__init__(frequencies, targets, band_weights)
 
 
 class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
@@ -769,6 +825,43 @@ class ChromaticDispersionObjective(Objective):
         self.bounds = endpoints.copy()
         self.delay = None if delay is None else float(delay)
         self.regularization = float(regularization)
+
+    def plot(
+        self,
+        ax: "Axes",
+        *,
+        physical_order: int | None = None,
+        frequency_scale: float = np.pi,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot the analytic target phase in radians over the integration band.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        physical_order : :class:`int`, optional
+            Filter order including period expansion. Required when the target delay is implicit.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        **kwargs : :class:`dict`
+            Additional Matplotlib line properties.
+        """
+        delay = self.delay
+        if delay is None:
+            if physical_order is None or physical_order < 0:
+                raise ValueError(
+                    "a nonnegative physical_order is required for implicit delay"
+                )
+            delay = physical_order / 2
+        frequencies = np.linspace(*self.bounds, 501)
+        omega = np.pi * frequencies
+        ax.plot(
+            frequencies * frequency_scale,
+            self.dispersion * omega**2 - delay * omega,
+            **kwargs,
+        )
 
     def _quadratic_terms(self, positions: np.ndarray) -> tuple:
         lower, upper = self.bounds * np.pi

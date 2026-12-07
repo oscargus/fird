@@ -90,6 +90,8 @@ ax.legend(loc="lower right")
 passband_ax = ax.inset_axes([0.38, 0.62, 0.56, 0.30])
 for line in ax.lines:
     passband_ax.plot(line.get_xdata(), line.get_ydata(), color=line.get_color())
+stopband.plot(ax, desired_line=None, plot_range=True)
+passband.plot(passband_ax, plot_db=True, deviation_line="r--")
 passband_ax.set_xlim(0, 0.06 * np.pi)
 passband_ax.set_ylim(-0.2, 0.2)
 passband_ax.set_xticks(

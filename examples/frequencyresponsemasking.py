@@ -49,9 +49,9 @@ complement = FIRDelay(36) - interpolated
 total = interpolated * ma + complement * mc
 
 # %%
-# The two paths share the input and meet at the output summer. Repeated
-# :math:`H_1(z^3)` blocks use the same prototype coefficients. The lower path
-# subtracts that response from the delayed input before applying its mask.
+# The output of :math:`H_1\left(z^3\right)` feeds both paths. One mask filters
+# it directly; the other filters the difference between the delayed input and
+# the prototype output. The two masked signals meet at the output summer.
 total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 
 # %%
@@ -98,6 +98,7 @@ freqz_fir(
     style="magnitude",
     label="Joint FRM design",
 )
+spec.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-70, 5)
 ax.legend()
 plt.show()

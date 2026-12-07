@@ -22,17 +22,15 @@ from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 # transition. Weights multiply amplitude error. The positive power floor
 # :math:`10^{-8}` excludes exact spectral zeros and limits attenuation.
 bands = [0, 0.3, 0.55, 1]
+mask = PiecewiseLinearMagnitudeBoundsConstraint(
+    bands, lower=[0.97, 0.97, 0, 0], upper=[1.03, 1.03, 0.02, 0.02], points=[101, 151]
+)
 designer = FIRDesigner(
     16,
     PiecewiseLinearMagnitudeMinimaxObjective(
         bands, [1, 1, 0, 0], weights=[1, 5], points=[101, 151]
     ),
-    PiecewiseLinearMagnitudeBoundsConstraint(
-        bands,
-        lower=[0.97, 0.97, 0, 0],
-        upper=[1.03, 1.03, 0.02, 0.02],
-        points=[101, 151],
-    ),
+    mask,
     symmetry="none",
     phase="minimum",
 )
@@ -57,6 +55,8 @@ assert np.max(abs(response[stopband])) < 0.021
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
 axes[0].plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-8)))
+mask.plot(axes[0], frequency_scale=1, plot_db=True, markersize=2)
+axes[0].legend()
 axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude (dB)", ylim=(-90, 2))
 axes[1].plot(frequencies[passband], np.unwrap(np.angle(response[passband])))
 axes[1].set(xlabel="Frequency / Nyquist", ylabel="Passband phase (rad)")
