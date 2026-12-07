@@ -373,3 +373,13 @@ Scaling the right-hand side by :math:`\cos\left(\frac{\pi}{K}\right)`, where
 :math:`K` is the number of equally spaced angles, makes the polygon inscribed
 in the desired error circle. This guarantees the circular bound at design
 points; see :doc:`api/farrow` for the formulation and approximation factor.
+
+.. _ref-saramaki1987:
+
+Tapped cascade of identical subfilters
+--------------------------------------
+
+- T. Saramäki, "`Design of FIR Filters as a Tapped Cascaded Interconnection
+  of Identical Subfilters <https://doi.org/10.1109/TCS.1987.1086263>`__,"
+  *IEEE Transactions on Circuits and Systems*, vol. 34, no. 9,
+  pp. 1011-1029, 1987.

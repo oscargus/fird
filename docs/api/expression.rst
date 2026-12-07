@@ -193,6 +193,8 @@ The examples demonstrate:
 
 * :ref:`sphx_glr_examples_multistageinterpolation.py`: final simultaneous
   refinement after alternating stage designs.
+* :ref:`sphx_glr_examples_tappedcascade.py`: a delay-aligned tapped cascade with
+  a supplied or jointly optimized repeated subfilter.
 * :ref:`sphx_glr_examples_interpolatedfir.py`: an interpolated prototype and an
   image-suppression filter, with stage and whole-system passband constraints.
 * :ref:`sphx_glr_examples_frequencyresponsemasking.py`: two aligned masking
