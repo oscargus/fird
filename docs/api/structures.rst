@@ -22,5 +22,17 @@ compose through their totals; retain the inner structure for its bank handles.
 For a repeated stage and separate outer weights, see
 :ref:`sphx_glr_examples_tappedcascade.py`.
 
+To sharpen a known prototype around passband amplitude one and stopband
+amplitude zero, use :func:`~fird.structures.sharpened_fir`:
+
+.. code-block:: python
+
+   from fird.structures import sharpened_fir
+
+   network = sharpened_fir([0.25, 0.5, 0.25])
+
+For a designed low-pass prototype and a before-and-after comparison, see
+:ref:`sphx_glr_examples_sharpenedfir.py`.
+
 .. automodule:: fird.structures
-   :members: FIRStructure, interpolated_fir, frm, tapped_cascade
+   :members: FIRStructure, interpolated_fir, frm, tapped_cascade, sharpened_fir

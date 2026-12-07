@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import comb
 from numbers import Integral
 from types import MappingProxyType
 
@@ -198,4 +199,66 @@ def tapped_cascade(
     for item, weight in zip(chain, scalars[1:], strict=True):
         prefix = item if prefix is None else prefix * item
         total = total + prefix * _delay_by(weight, target - prefix.group_delay)
+    return parts.finish(total)
+
+
+def sharpened_fir(
+    prototype: Stage, *, passband_order: int = 1, stopband_order: int = 1
+) -> FIRStructure:
+    r"""
+    Sharpen a symmetric FIR prototype by cascading repeated uses of it.
+
+    Parameters
+    ----------
+    prototype : :class:`int`, :class:`~fird.joint.FIRCoefficients`, :class:`~fird.expression.FIRExpression`, or :obj:`~numpy.typing.ArrayLike`
+        Symmetric stage with normalized signed amplitude near one in the
+        passband and zero in the stopband. Its group delay must be integral
+        when passband_order is positive.
+    passband_order, stopband_order : :class:`int`, default: 1
+        Nonnegative numbers of vanishing derivatives of the sharpening
+        polynomial at one and zero, respectively.
+
+    Returns
+    -------
+    :class:`FIRStructure`
+        The named prototype and sharpened total, sharing the prototype's taps.
+
+    Notes
+    -----
+    For prototype amplitude :math:`A`, passband order :math:`m`, and stopband
+    order :math:`n`, the Kaiser--Hamming amplitude map
+    (:ref:`ref-kaiser-hamming1977`) is
+
+    .. math::
+
+       P(A) = A^{n+1} \sum_{k=0}^{m} \binom{n+k}{k} \left(1-A\right)^k.
+
+    The default gives :math:`3A^2-2A^3`. Both orders zero leave the
+    prototype unchanged. For degree :math:`d=m+n+1`, prototype delay
+    :math:`\tau`, and normalization gain :math:`g`, the total has delay
+    :math:`d\tau` and normalization gain :math:`g^d`.
+    """
+    m = _samples(passband_order, "passband_order")
+    n = _samples(stopband_order, "stopband_order")
+    parts = _Parts()
+    stage = parts.stage("prototype", prototype)
+    if not stage._layout()[2]:
+        raise ValueError("sharpening requires a symmetric prototype")
+    total = stage
+    for _ in range(n):
+        total = total * stage
+
+    if m:
+        delay = stage.group_delay
+        if not delay.is_integer():
+            raise ValueError("passband sharpening requires an integer group delay")
+        complement = FIRDelay(int(delay), gain=stage.normalization_gain) - stage
+        # Horner evaluation in the aligned complement. Fixed tap weights
+        # change physical amplitude without changing the branch gain.
+        factor = _FixedFIR((float(comb(n + m, m)),))
+        for k in reversed(range(m)):
+            product = factor * complement
+            bypass = FIRDelay(int(product.group_delay), gain=product.normalization_gain)
+            factor = _FixedFIR((float(comb(n + k, k)),)) * bypass + product
+        total = total * factor
     return parts.finish(total)

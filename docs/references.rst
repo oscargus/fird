@@ -383,3 +383,14 @@ Tapped cascade of identical subfilters
   of Identical Subfilters <https://doi.org/10.1109/TCS.1987.1086263>`__,"
   *IEEE Transactions on Circuits and Systems*, vol. 34, no. 9,
   pp. 1011-1029, 1987.
+
+.. _ref-kaiser-hamming1977:
+
+Sharpening a symmetric FIR filter
+---------------------------------
+
+- J. F. Kaiser and R. W. Hamming,
+  "`Sharpening the response of a symmetric nonrecursive filter by multiple
+  use of the same filter <https://doi.org/10.1109/TASSP.1977.1162980>`__,"
+  *IEEE Transactions on Acoustics, Speech, and Signal Processing*, vol. 25, no. 5,
+  pp. 415-422, 1977.

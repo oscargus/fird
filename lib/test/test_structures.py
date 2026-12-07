@@ -7,7 +7,13 @@ import pytest
 from fird.bound import Bound
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import CompoundObjective, LinearObjective
-from fird.structures import FIRStructure, frm, interpolated_fir, tapped_cascade
+from fird.structures import (
+    FIRStructure,
+    frm,
+    interpolated_fir,
+    sharpened_fir,
+    tapped_cascade,
+)
 
 
 def _response(network: FIRStructure) -> np.ndarray:
@@ -62,3 +68,42 @@ def test_incompatible_inputs() -> None:
         interpolated_fir([[1j]], spacings=[1])
     with pytest.raises(ValueError, match="one weight"):
         tapped_cascade(stage=2, weights=[0])
+
+
+@pytest.mark.parametrize(
+    ("m", "n", "coefficients"),
+    [(1, 1, [0, 0, 3, -2]), (2, 1, [0, 0, 6, -8, 3]), (0, 0, [0, 1])],
+)
+def test_sharpening_polynomial(m: int, n: int, coefficients: list[int]) -> None:
+    taps = [0.2, 0.6, 0.2]
+    network = sharpened_fir(taps, passband_order=m, stopband_order=n)
+    omega = np.linspace(0, np.pi, 151)
+    amplitude = 0.6 + 0.4 * np.cos(omega)
+    delay = m + n + 1
+    expected = np.polynomial.polynomial.polyval(amplitude, coefficients)
+    response = _response(network)
+    actual = np.exp(-1j * np.outer(omega, np.arange(len(response)) - delay)) @ response
+    np.testing.assert_allclose(actual, expected, atol=1e-14)
+    assert network.total.group_delay == delay
+
+
+def test_sharpening_shared_gain() -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=1, upper=1))
+    network = sharpened_fir(FIRView(bank, gain=2))
+    assert network.banks == {"prototype": bank}
+    assert network.total.normalization_gain == 8
+    design = JointFIRDesigner(network.filters, CompoundObjective([]))
+    pyo.assert_optimal_termination(design.solve(initial_coefficients={bank: [1]}))
+    np.testing.assert_allclose(design.get_impulse_response("total"), [4])
+
+
+def test_sharpening_restrictions() -> None:
+    with pytest.raises(ValueError, match="symmetric prototype"):
+        sharpened_fir([1, 0, -1])
+    with pytest.raises(ValueError, match="integer group delay"):
+        sharpened_fir([1, 1])
+    with pytest.raises(ValueError, match="passband_order"):
+        sharpened_fir(2, passband_order=-1)
+    np.testing.assert_array_equal(
+        _response(sharpened_fir([1, 1], passband_order=0)), [1, 2, 1]
+    )
