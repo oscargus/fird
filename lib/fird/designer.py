@@ -10,6 +10,7 @@ from pyomo.opt import OptSolver, SolverResults
 
 from fird._convexity import _is_convex
 from fird._magnitude import _MagnitudeDesign
+from fird._plot import _plot_taps
 from fird._response import _diagonal_quadratic
 from fird._solution import _solution_value
 from fird._solver_log import (
@@ -24,6 +25,8 @@ from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective, ResponseMinimaxObjective
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from fird.bound import Bound, ComplexBound
 
 
@@ -734,6 +737,40 @@ class FIRDesigner:
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
         return impulse_response / frac_scale
+
+    def plot_impulse_response(
+        self,
+        ax: "Axes",
+        *,
+        x_offset: float | None = None,
+        label: str | None = None,
+        **stem_kwargs: object,
+    ) -> None:
+        """
+        Plot the designed taps at their sample positions, before any known cascade.
+
+        Simultaneous traces are offset horizontally to keep their stems visible.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving the stem plot.
+        x_offset : :class:`float`, optional
+            Horizontal spacing in samples between adjacent traces. By default,
+            traces are centered in a narrow group around each tap.
+        label : :class:`str`, optional
+            Legend label or prefix for multiple traces.
+        **stem_kwargs
+            Style arguments for :meth:`~matplotlib.axes.Axes.stem`, such as
+            ``linefmt``, ``markerfmt``, and ``basefmt``.
+        """
+        taps = np.asarray(self.get_impulse_response())
+        _plot_taps(
+            ax,
+            [(np.arange(len(taps)) * self._period, taps, label)],
+            x_offset=x_offset,
+            **stem_kwargs,
+        )
 
     def frequency_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
         r"""

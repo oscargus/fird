@@ -57,3 +57,9 @@ plt.show()
 # It is also possible to obtain the coefficients as an APyTypes fixed-point array.
 
 d.get_impulse_response(apytypes=True)
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+d.plot_impulse_response(ax)
+ax.set_title("Optimized fixed-point taps")
+plt.show()

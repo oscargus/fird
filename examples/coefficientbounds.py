@@ -58,7 +58,14 @@ coefficient_bounds.plot(
     alpha=0.6,
     label="Feasible coefficient range",
 )
-ax.scatter(indices, coefficients, color="C1", zorder=3, label="One minimum-L1 design")
+ax.stem(
+    indices,
+    coefficients,
+    linefmt="C1-",
+    markerfmt="C1o",
+    basefmt=" ",
+    label="One minimum-L1 design",
+)
 ax.axhline(0, color="k", linewidth=0.7)
 ax.set(
     xlabel="Independent coefficient index (center outwards)",
@@ -70,11 +77,11 @@ ax.grid(axis="y", alpha=0.3)
 ax.legend(loc="upper right")
 ax = axes[1]
 coefficient_bounds.plot(ax, label="Feasible coefficient range", linewidth=4, alpha=0.6)
-ax.scatter(
-    np.arange(len(impulse_response)),
-    impulse_response,
-    color="C1",
-    zorder=3,
+designer.plot_impulse_response(
+    ax,
+    linefmt="C1-",
+    markerfmt="C1o",
+    basefmt=" ",
     label="One minimum-L1 design",
 )
 ax.axhline(0, color="k", linewidth=0.7)
@@ -87,4 +94,4 @@ ax.grid(axis="y", alpha=0.3)
 ax.legend(loc="upper right")
 fig.suptitle("Coefficient ranges for an 11-tap lowpass filter")
 fig.tight_layout()
-fig.show()
+plt.show()

@@ -28,7 +28,7 @@ plt.show()
 # Display the impulse response. As expected every other coefficient is close to zero and the middle coefficient is close to 0.5.
 print(h)
 fig, ax = plt.subplots()
-ax.stem(h)
+d.plot_impulse_response(ax)
 plt.show()
 
 # %%
@@ -51,7 +51,7 @@ plt.show()
 # Now, the every other coefficient is exactly zero.
 print(h)
 fig, ax = plt.subplots()
-ax.stem(h)
+d.plot_impulse_response(ax)
 plt.show()
 
 # %%
@@ -73,7 +73,7 @@ plt.show()
 # Here, the filter is not a Nyquist filter, but the convolution with itself should be.
 
 fig, ax = plt.subplots(2, 1)
-ax[0].stem(h, label="Root-raised cosine")
+d.plot_impulse_response(ax[0], label="Root-raised cosine")
 ax[0].legend()
 ax[1].stem(np.convolve(h, h), label="Convolved with itself")
 ax[1].legend()
@@ -98,7 +98,7 @@ fig, ax = plt.subplots(2, 1)
 o.plot(ax[0], label="Desired")
 freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
 ax[0].legend()
-ax[1].stem(h)
+d.plot_impulse_response(ax[1])
 fig.tight_layout()
 plt.show()
 
@@ -116,7 +116,7 @@ fig, ax = plt.subplots(2, 1)
 o.plot(ax[0], label="Desired")
 freqz_fir(h, ax=ax[0], magnitude_scale="linear", style="magnitude")
 ax[0].legend()
-ax[1].stem(h)
+d.plot_impulse_response(ax[1])
 fig.tight_layout()
 plt.show()
 
@@ -142,7 +142,7 @@ ax.legend()
 plt.show()
 
 fig, ax = plt.subplots(2, 1)
-ax[0].stem(h, label="Root-raised cosine (least squares)")
+d.plot_impulse_response(ax[0], label="Root-raised cosine (least squares)")
 ax[0].legend()
 ax[1].stem(np.convolve(h, h), label="Convolved with itself")
 ax[1].legend()

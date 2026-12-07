@@ -125,3 +125,9 @@ for ax, (title, initial_taps, joint_taps) in zip(
     ax.set_ylim(-70, 5)
     ax.legend()
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax, "total")
+ax.set_title("Combined masking-filter design")
+plt.show()

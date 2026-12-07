@@ -20,6 +20,7 @@ from pyomo.opt import OptSolver, SolverResults
 
 from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
 from fird._convexity import _is_convex
+from fird._plot import _plot_taps
 from fird._response import (
     _complex_errors,
     _diagonal_quadratic,
@@ -37,6 +38,8 @@ from fird._solver_scaling import _solver_scaling
 from fird._spt import SPTEntry, _spt_component, _spt_limits, _spt_terms, _term_limit
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from fird.bound import FarrowBound, FarrowComplexBound
 
 
@@ -1410,6 +1413,47 @@ class FarrowDesigner:
         for values in reversed(self.get_subfilters(padded=True)):
             result = result * delay + values
         return result
+
+    def plot_impulse_response(
+        self,
+        ax: "Axes",
+        delay: float | None = None,
+        *,
+        x_offset: float | None = None,
+        label: str | None = None,
+        **stem_kwargs: object,
+    ) -> None:
+        """
+        Plot the aligned subfilters or the impulse response at one delay.
+
+        Simultaneous traces are offset horizontally to keep their stems visible.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving the stem plot.
+        delay : :class:`float`, optional
+            Variable delay in samples, excluding the base delay. If omitted,
+            show individual polynomial branches at their physical tap offsets.
+        x_offset : :class:`float`, optional
+            Horizontal spacing in samples between adjacent traces. By default,
+            traces are centered in a narrow group around each tap.
+        label : :class:`str`, optional
+            Legend label or prefix for multiple traces.
+        **stem_kwargs
+            Style arguments for :meth:`~matplotlib.axes.Axes.stem`, such as
+            ``linefmt``, ``markerfmt``, and ``basefmt``.
+        """
+        if delay is None:
+            series = []
+            for power, taps in enumerate(self.get_subfilters()):
+                positions = np.arange(len(taps)) + self.tap_offsets[power]
+                name = f"Branch {power}"
+                series.append((positions, taps, f"{label}: {name}" if label else name))
+        else:
+            taps = self.get_impulse_response(delay)
+            series = [(np.arange(len(taps)), taps, label)]
+        _plot_taps(ax, series, x_offset=x_offset, **stem_kwargs)
 
     def frequency_response(
         self, frequencies: npt.ArrayLike, delays: npt.ArrayLike

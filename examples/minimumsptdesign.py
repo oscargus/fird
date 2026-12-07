@@ -138,3 +138,9 @@ axes[1].set(
 axes[1].legend()
 fig.suptitle(f"Minimum-SPT lowpass: {designer.objective_value:.0f} terms")
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax)
+ax.set_title("Minimum-SPT design")
+plt.show()

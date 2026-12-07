@@ -248,3 +248,9 @@ axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
 ax.indicate_inset_zoom(axins, edgecolor="black")
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+joint.plot_impulse_response(ax, "overall")
+ax.set_title("Combined interpolation stages")
+plt.show()

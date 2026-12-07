@@ -27,3 +27,9 @@ fig = freqz_fir(h30)
 c.plot(fig.axes[0], plot_db=True, deviation_line="r--")
 o.plot(fig.axes[0], desired_line=None, plot_range=True)
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+d.plot_impulse_response(ax)
+ax.set_title("Minimum stopband peak")
+plt.show()

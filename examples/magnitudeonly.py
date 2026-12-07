@@ -56,7 +56,7 @@ axes[0].set(xlabel="Frequency / Nyquist", ylabel="Normalized power")
 axes[0].legend()
 axes[1].plot(frequencies, np.unwrap(np.angle(response)))
 axes[1].set(xlabel="Frequency / Nyquist", ylabel="Phase (rad)")
-axes[2].stem(np.arange(len(taps)), taps)
+designer.plot_impulse_response(axes[2])
 axes[2].set(xlabel="Tap index", ylabel="Coefficient (gain included)")
 for ax in axes:
     ax.grid(True)

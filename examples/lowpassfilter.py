@@ -28,3 +28,9 @@ h31 = d.get_impulse_response()
 fig = freqz_fir(h31)
 o.plot(fig.axes[0], plot_db=True, plot_range=True)
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+d.plot_impulse_response(ax)
+ax.set_title("Order-31 lowpass filter")
+plt.show()

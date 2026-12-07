@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from math import isfinite
 from numbers import Integral, Real
 from types import MappingProxyType, SimpleNamespace
+from typing import TYPE_CHECKING
 from warnings import warn
 
 import numpy as np
@@ -14,6 +15,7 @@ from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._convexity import _is_convex
+from fird._plot import _plot_taps
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -47,6 +49,9 @@ from fird.objective import (
     SPTTermObjective,
 )
 from fird.util import CoefficientValueStatistics, coefficient_value_statistics
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
 
 
 class UnusedCoefficientWarning(UserWarning):
@@ -1166,6 +1171,32 @@ class JointFIRDesigner:
             ],
             dtype=float,
         )
+
+    def plot_impulse_response(
+        self, ax: "Axes", name: str, *, label: str | None = None, **stem_kwargs: object
+    ) -> None:
+        """
+        Plot the taps of a named filter view or its realized interconnection.
+
+        Stem heights retain the physical coefficient gain.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving the stem plot.
+        name : :class:`str`
+            Registered filter name. A view shows mapped taps at their sample
+            positions before its known cascade; a composite includes all operations.
+        label : :class:`str`, optional
+            Legend label.
+        **stem_kwargs
+            Style arguments for :meth:`~matplotlib.axes.Axes.stem`, such as
+            ``linefmt``, ``markerfmt``, and ``basefmt``.
+        """
+        taps = self.get_impulse_response(name)
+        node = self.filters[name]
+        period = node.period if isinstance(node, FIRView) else 1
+        _plot_taps(ax, [(np.arange(len(taps)) * period, taps, label)], **stem_kwargs)
 
     def get_coefficients(self, bank: FIRCoefficients) -> npt.NDArray[np.float64]:
         """

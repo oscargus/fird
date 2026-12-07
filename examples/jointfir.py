@@ -73,3 +73,9 @@ ax.set(
 )
 ax.legend()
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax, "D1")
+ax.set_title("Prototype before coefficient decimation")
+plt.show()

@@ -84,3 +84,9 @@ ax.axvspan(pass_edge, stop_edge, color="0.9", zorder=0)
 ax.set(xlabel="Frequency normalized to Nyquist", ylabel="Magnitude (dB)", ylim=(-65, 3))
 ax.legend()
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+joint.plot_impulse_response(ax, "total")
+ax.set_title("Jointly designed tapped cascade")
+plt.show()

@@ -66,3 +66,9 @@ passband_ax.set_xticks(
 )
 passband_ax.tick_params(labelsize=9)
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax)
+ax.set_title("Minimum stopband energy")
+plt.show()

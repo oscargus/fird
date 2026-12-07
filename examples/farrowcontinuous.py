@@ -83,7 +83,7 @@ error_ax.set(
 for ax in (delay_ax, error_ax):
     ax.grid(alpha=0.3)
     ax.legend(loc="best")
-fig.show()
+plt.show()
 
 # %%
 # Continuous coefficients and a continuously adjustable delay do not imply
@@ -95,3 +95,11 @@ fine_errors = np.abs(
     designer.frequency_response(frequencies, fine_delays) - fine_target
 )
 print(f"\nDense-grid peak complex error: {np.max(fine_errors):.6g}")
+
+# %%
+fig, axes = plt.subplots(2, 1, sharex=True, layout="constrained")
+designer.plot_impulse_response(axes[0])
+axes[0].legend()
+designer.plot_impulse_response(axes[1], delay=0.25)
+axes[1].set_title("Combined response at a variable delay of 0.25 samples")
+plt.show()

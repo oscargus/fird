@@ -38,3 +38,9 @@ freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magn
 o.plot(ax, label="Desired")
 ax.legend()
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+d.plot_impulse_response(ax)
+ax.set_title("Constrained design")
+plt.show()

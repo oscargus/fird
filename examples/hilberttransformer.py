@@ -67,8 +67,7 @@ axes[1].set(
     ylim=(-95, -85),
     yticks=[-95, -90, -85],
 )
-axes[2].stem(np.arange(len(coefficients)), coefficients)
-axes[2].set(xlabel="Tap index", ylabel="Coefficient")
+designer.plot_impulse_response(axes[2])
 for ax in axes:
     ax.grid(alpha=0.3)
 plt.show()

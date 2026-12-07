@@ -90,4 +90,11 @@ count_ax.set(
 )
 count_ax.legend()
 fig.tight_layout()
-fig.show()
+plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+sparse.plot_impulse_response(ax)
+ax.set_title("Minimum-tap Farrow subfilters")
+ax.legend()
+plt.show()

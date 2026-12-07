@@ -1,6 +1,7 @@
 from typing import Literal
 
 import numpy as np
+import pyomo.environ as pyo
 import pytest
 from matplotlib.figure import Figure
 
@@ -12,6 +13,7 @@ from fird.constraint import (
     ResponseErrorConstraint,
     ResponseLeastSquaresConstraint,
 )
+from fird.farrow import FarrowDesigner, FarrowLeastSquaresObjective
 from fird.objective import (
     MagnitudeMinimaxObjective,
     PiecewiseLinearMagnitudeMinimaxObjective,
@@ -111,3 +113,33 @@ def test_dispersion_and_integrated_constraints() -> None:
     )
     assert len(ax.lines) == 2
     np.testing.assert_allclose(ax.lines[-1].get_ydata(), [-0.5, -1])
+
+
+def test_complex_farrow_stems() -> None:
+    frequencies = np.array([0, 0.5, 1])
+    delays = np.array([0, 1])
+    z = np.exp(-1j * np.pi * frequencies[:, None])
+    target = (1 + 2j) + (3 - 1j) * z + delays * (2 + 4j) * z
+    designer = FarrowDesigner(
+        [2, 1],
+        FarrowLeastSquaresObjective(frequencies, delays, target),
+        coefficient_domain="complex",
+        tap_offsets=[0, 1],
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    ax, combined = Figure().subplots(2)
+    designer.plot_impulse_response(ax, x_offset=0.1)
+    assert len(ax.containers) == 4
+    for stems, positions, values in zip(
+        ax.containers,
+        [[-0.15, 0.85], [-0.05, 0.95], [1.05], [1.15]],
+        [[1, 3], [2, -1], [2], [4]],
+        strict=True,
+    ):
+        np.testing.assert_allclose(stems.markerline.get_xdata(), positions)
+        np.testing.assert_allclose(stems.markerline.get_ydata(), values, atol=1e-5)
+
+    designer.plot_impulse_response(combined, delay=0.5)
+    real, imag = combined.containers
+    np.testing.assert_allclose(real.markerline.get_ydata(), [1, 4], atol=1e-5)
+    np.testing.assert_allclose(imag.markerline.get_ydata(), [2, 1], atol=1e-5)

@@ -24,6 +24,13 @@ Identify the relevant equation numbers when an implementation follows a paper.
 - Also use links when referring to fird-classes in documentation.
 - For str-arguments, state the options in the doc-string and type as Literal.
 
+## Plotting
+
+- In example plots, use the plot function for relevant constraints and objectives.
+- Impulse responses should always use stem-plots. If both real and imaginary,
+  use a small x-offset.
+- There should be impulse response plots of the final result and maybe more.
+
 ## Documentation and gallery validation
 
 - Keep Matplotlib figure creation, plotting, formatting, and display in the

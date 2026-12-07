@@ -46,7 +46,6 @@ designer = FIRDesigner(
     symmetry="none",
 )
 pyo.assert_optimal_termination(designer.solve())
-coefficients = designer.get_impulse_response()
 print(f"Sampled weighted squared error: {designer.objective_value:.6g}")
 
 # %%
@@ -86,14 +85,7 @@ axes[1].plot(
     ),
 )
 axes[1].set(xlabel="Frequency / Nyquist", ylabel="Phase error (degrees)", ylim=(-1, 1))
-taps = np.arange(len(coefficients))
-axes[2].stem(
-    taps - 0.15, coefficients.real, linefmt="C0-", markerfmt="C0o", label="Real"
-)
-axes[2].stem(
-    taps + 0.15, coefficients.imag, linefmt="C1-", markerfmt="C1s", label="Imaginary"
-)
-axes[2].set(xlabel="Tap index", ylabel="Coefficient")
+designer.plot_impulse_response(axes[2])
 axes[2].legend()
 for ax in axes:
     ax.grid(alpha=0.3)

@@ -83,14 +83,7 @@ region_ax = axes[0].inset_axes([0.63, 0.30, 0.31, 0.46])
 specification.plot_region(region_ax, dc_index, color="k", linewidth=1)
 region_ax.plot(dc_response.real, dc_response.imag, "o", markersize=4)
 region_ax.set(xlabel="Real", ylabel="Imaginary", title="Response at DC")
-indices = np.arange(len(coefficients))
-axes[1].stem(
-    indices - 0.05, coefficients.real, linefmt="C0-", markerfmt="C0o", label="Real"
-)
-axes[1].stem(
-    indices + 0.05, coefficients.imag, linefmt="C1-", markerfmt="C1s", label="Imaginary"
-)
-axes[1].set(xlabel="Tap index", ylabel="Coefficient")
+designer.plot_impulse_response(axes[1])
 for ax in axes:
     ax.grid(alpha=0.3)
 axes[0].legend(loc="center left")

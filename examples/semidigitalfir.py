@@ -137,4 +137,10 @@ for ax in axes:
     ax.set_xlabel("Frequency normalized to Nyquist")
     ax.legend()
     ax.grid(True)
-fig.show()
+plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax)
+ax.set_title("Gain-adapted integer coefficients")
+plt.show()

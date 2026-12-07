@@ -118,3 +118,9 @@ for title, sequential_taps, joint_taps in [
     ax.set_ylim(-70, 10)
     ax.legend()
     plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax, "total")
+ax.set_title("Interpolated prototype and masking filter combined")
+plt.show()

@@ -58,3 +58,9 @@ for ax in axes:
     ax.grid(True)
     ax.legend()
 plt.show()
+
+# %%
+fig, ax = plt.subplots(layout="constrained")
+designer.plot_impulse_response(ax)
+ax.set_title("Design with endpoint flatness")
+plt.show()
