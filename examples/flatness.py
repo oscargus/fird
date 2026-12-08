@@ -33,20 +33,20 @@ passband = frequencies <= passband_edge
 fig, axes = plt.subplots(2, 1, figsize=(8, 7), layout="constrained")
 passband_ax = axes[0].inset_axes([0.57, 0.24, 0.39, 0.40])
 
+filter_order = 20
 for label, constraints in [
     ("Endpoint values only", [endpoints]),
     ("Flat through fourth derivative", [endpoints, *flatness]),
 ]:
     designer = FIRDesigner(
-        20,
+        filter_order,
         objective,
         constraints,
     )
     pyo.assert_optimal_termination(designer.solve())
-    taps = designer.get_impulse_response()
     # Remove linear phase to display the signed real amplitude.
-    positions = np.arange(len(taps)) - 20 / 2
-    amplitude = np.cos(np.pi * np.outer(frequencies, positions)) @ taps
+    response = designer.frequency_response(frequencies)
+    amplitude = (response * np.exp(1j * np.pi * frequencies * filter_order / 2)).real
     print(f"{label}: minimax error = {designer.objective_value:.6g}")
     axes[0].plot(frequencies, amplitude, label=label)
     passband_ax.plot(frequencies[passband], amplitude[passband])

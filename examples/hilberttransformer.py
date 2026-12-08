@@ -49,7 +49,7 @@ print(f"Center coefficient: {coefficients[filter_order // 2]:.6g}")
 frequencies = np.linspace(-1, 1, 4001)
 response = designer.frequency_response(frequencies)
 in_band = (np.abs(frequencies) >= 0.05) & (np.abs(frequencies) <= 0.95)
-error = np.abs(response[in_band] - desired_response(frequencies[in_band]))
+error = np.abs(response[in_band] - objective.target_response(frequencies[in_band]))
 print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 
 delay_response = np.exp(-1j * np.pi * frequencies * delay)

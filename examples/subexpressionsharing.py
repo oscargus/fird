@@ -36,7 +36,7 @@ designer = FIRDesigner(
 )
 pyo.assert_optimal_termination(designer.solve())
 h = designer.get_impulse_response()
-block = designer._problem.Sharing
+block = designer.problem.Sharing
 print(f"Shared multiplier adders: {pyo.value(block.multiplier_adders):g}")
 print(f"Structural adders: {pyo.value(block.structural_adders):g}")
 print(f"Total adders with sharing: {designer.objective_value:g}")

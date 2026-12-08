@@ -33,10 +33,17 @@ delay = filter_order / 2
 passband = np.linspace(0.2, 0.6, 121)
 stopband = np.r_[np.linspace(-1, 0.05, 161), np.linspace(0.75, 1, 61)]
 frequencies = np.r_[stopband, passband]
-desired = np.r_[np.zeros(len(stopband)), np.exp(-1j * np.pi * passband * delay)]
 weights = np.r_[np.full(len(stopband), 5.0), np.ones(len(passband))]
 
-objective = ResponseLeastSquaresObjective(frequencies, desired, weights)
+
+def desired_response(f: np.ndarray) -> np.ndarray:
+    """Return the delayed passband target and zero elsewhere."""
+    return np.where(
+        (passband[0] <= f) & (f <= passband[-1]), np.exp(-1j * np.pi * f * delay), 0
+    )
+
+
+objective = ResponseLeastSquaresObjective(frequencies, desired_response, weights)
 limit = ResponseErrorConstraint(stopband, 0, 0.03, method="linear")
 designer = FIRDesigner(
     filter_order,
@@ -55,7 +62,7 @@ validation = np.linspace(-1, 1, 8001)
 response = designer.frequency_response(validation)
 pass_mask = (validation >= 0.2) & (validation <= 0.6)
 stop_mask = (validation <= 0.05) | (validation >= 0.75)
-pass_target = np.exp(-1j * np.pi * validation[pass_mask] * delay)
+pass_target = objective.target_response(validation[pass_mask])
 print(
     f"Dense-grid passband peak error: {np.max(abs(response[pass_mask] - pass_target)):.6g}"
 )
@@ -80,7 +87,7 @@ axes[0].legend()
 axes[1].plot(
     validation[pass_mask],
     np.angle(
-        response[pass_mask] * np.exp(1j * np.pi * validation[pass_mask] * delay),
+        response[pass_mask] * pass_target.conj(),
         deg=True,
     ),
 )

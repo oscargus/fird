@@ -119,15 +119,13 @@ designer = FIRDesigner(
 )
 pyo.assert_optimal_termination(designer.solve())
 print(f"Minimum total SPT terms: {designer.objective_value:.0f}")
-h = designer.get_impulse_response()
 print(f"Adapted passband gain: {designer.gain:.6g}")
-term_counts = [round(pyo.value(value)) for value in designer._problem.SPTTerms.values()]
+term_counts = [round(pyo.value(value)) for value in designer.problem.SPTTerms.values()]
 
 # %%
 # Plot the final response on an independent grid, plus the terms used per tap.
 frequencies = np.linspace(0, 1, 2049)
-response = np.exp(-1j * np.pi * np.outer(frequencies, np.arange(len(h)))) @ h
-response /= designer.gain
+response = designer.frequency_response(frequencies)
 magnitude_db = 20 * np.log10(np.maximum(np.abs(response), 1e-8))
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 passband_ax = axes[0].inset_axes([0.10, 0.17, 0.36, 0.40])

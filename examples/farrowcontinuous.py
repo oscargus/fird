@@ -11,6 +11,7 @@ values reported below. Frequencies are normalized to Nyquist = 1.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
+from scipy.signal import group_delay
 
 from fird.designer import FarrowDesigner
 from fird.farrow import FarrowDCConstraint, FarrowMinimaxObjective
@@ -23,9 +24,10 @@ from fird.farrow import FarrowDCConstraint, FarrowMinimaxObjective
 base_delay = 4
 design_frequencies = np.linspace(0, 0.6, 41)
 design_delays = np.linspace(-0.5, 0.5, 11)
+objective = FarrowMinimaxObjective(design_frequencies, design_delays)
 designer = FarrowDesigner(
     [1, 9, 7, 7],
-    FarrowMinimaxObjective(design_frequencies, design_delays),
+    objective,
     FarrowDCConstraint(),
     tap_offsets=[4, 0, 1, 1],
     fractional_bits=None,
@@ -44,32 +46,29 @@ for power, coefficients in enumerate(designer.get_subfilters()):
 frequencies = np.linspace(0, 0.6, 801)
 delays = design_delays
 responses = designer.frequency_response(frequencies, delays)
-desired = np.exp(-1j * np.pi * frequencies[:, None] * (base_delay + delays))
+desired = objective.target_response(frequencies, delays, base_delay=base_delay)
 errors = np.abs(responses - desired)
 
-# For H(w) = sum h[n] exp(-j*w*n), group delay is
-# Re{sum n*h[n]*exp(-j*w*n) / H(w)}. This analytic derivative avoids
-# finite-difference errors at the endpoints of the plotted frequency grid.
-taps = np.arange(len(designer.get_impulse_response(0)))
-basis = np.exp(-1j * np.pi * frequencies[:, None] * taps)
 fig, (delay_ax, error_ax) = plt.subplots(
     2, 1, figsize=(9, 7), sharex=True, layout="constrained"
 )
 print("\n   mu    Target delay    Peak complex error    Max group-delay error")
 for column, delay in enumerate(delays):
     impulse_response = designer.get_impulse_response(float(delay))
-    group_delay = np.real((basis @ (taps * impulse_response)) / responses[:, column])
+    _, delay_samples = group_delay((impulse_response, [1]), w=frequencies, fs=2)
     target_delay = base_delay + delay
     print(
         f"{delay:+.2f}    {target_delay:.2f} samples"
         f"       {np.max(errors[:, column]):.6g}"
-        f"              {np.max(np.abs(group_delay - target_delay)):.6g} samples"
+        f"              {np.max(np.abs(delay_samples - target_delay)):.6g} samples"
     )
     label = rf"$\mu={delay:+.2f}$ ($\tau={target_delay:.2f}$)"
     # Opposite delays have equal error magnitudes by symmetry. Dashed lines
     # for positive delays keep both curves visible where they coincide.
     linestyle = "--" if delay > 0 else "-"
-    (line,) = delay_ax.plot(frequencies, group_delay, label=label, linestyle=linestyle)
+    (line,) = delay_ax.plot(
+        frequencies, delay_samples, label=label, linestyle=linestyle
+    )
     delay_ax.axhline(
         target_delay, color=line.get_color(), linestyle=":", linewidth=0.8, alpha=0.5
     )
@@ -90,7 +89,7 @@ plt.show()
 # a continuous-domain error bound: minimax constraints hold on the design
 # grid. Check a finer independent frequency-delay grid for intersample peaks.
 fine_delays = np.linspace(-0.5, 0.5, 101)
-fine_target = np.exp(-1j * np.pi * frequencies[:, None] * (base_delay + fine_delays))
+fine_target = objective.target_response(frequencies, fine_delays, base_delay=base_delay)
 fine_errors = np.abs(
     designer.frequency_response(frequencies, fine_delays) - fine_target
 )

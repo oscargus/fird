@@ -96,8 +96,8 @@ for power, coefficients in enumerate(sparse.get_subfilters()):
 # continuous-frequency or continuous-delay guarantee.
 fine_frequencies = np.linspace(*specification.frequency_bounds, 401)
 fine_delays = np.linspace(*specification.delay_bounds, 101)
-target = np.exp(
-    -1j * np.pi * fine_frequencies[:, None] * (accurate.base_delay + fine_delays)
+target = specification.target_response(
+    fine_frequencies, fine_delays, base_delay=accurate.base_delay
 )
 fig, (error_ax, count_ax) = plt.subplots(1, 2, figsize=(10, 4))
 for designer, label, displacement in [

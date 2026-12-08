@@ -15,7 +15,11 @@ import numpy as np
 import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
-from fird.constraint import ResponseErrorConstraint, SPTTermConstraint
+from fird.constraint import (
+    FractionalDelayConstraint,
+    ResponseErrorConstraint,
+    SPTTermConstraint,
+)
 from fird.designer import FIRDesigner
 from fird.objective import SPTTermObjective
 
@@ -27,13 +31,13 @@ from fird.objective import SPTTermObjective
 # integer variables.
 filter_order = 4
 delay = filter_order / 2
-passband = np.linspace(0.28, 0.52, 9)
 stopband = np.r_[np.linspace(-1, -0.12, 23), np.linspace(0.92, 1, 3)]
 pass_limit = 0.15
 stop_limit = 0.16
-pass_spec = ResponseErrorConstraint(
-    passband, np.exp(-1j * np.pi * passband * delay), pass_limit, method="linear"
+pass_spec = FractionalDelayConstraint(
+    (0.28, 0.52), delay, pass_limit, points=9, method="linear"
 )
+passband = pass_spec.frequencies
 stop_spec = ResponseErrorConstraint(stopband, 0, stop_limit, method="linear")
 settings = {"coefficient_domain": "complex", "symmetry": "none", "fractional_bits": 4}
 
@@ -79,7 +83,7 @@ dense = np.linspace(-1, 1, 8001)
 response = designer.frequency_response(dense)
 in_pass = (dense >= passband[0]) & (dense <= passband[-1])
 in_stop = (dense <= -0.12) | (dense >= 0.92)
-pass_target = np.exp(-1j * np.pi * dense[in_pass] * delay)
+pass_target = pass_spec.target_response(dense[in_pass])
 print(
     f"Dense-grid passband peak error: {max(abs(response[in_pass] - pass_target)):.6g}"
 )

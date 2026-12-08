@@ -64,9 +64,7 @@ print(f"Regularization penalty: {regularization_cost:.6g}")
 # A zero target in ResponseErrorConstraint bounds response magnitude directly.
 frequencies = np.linspace(-1, 1, 10001)
 response = designer.frequency_response(frequencies)
-desired = np.exp(
-    1j * dispersion * (np.pi * frequencies) ** 2 - 1j * delay * np.pi * frequencies
-)
+desired = objective.target_response(frequencies)
 inside = np.abs(frequencies) <= 0.8
 outside = np.abs(frequencies) >= 0.8
 peak_outside = np.max(np.abs(response[outside]))

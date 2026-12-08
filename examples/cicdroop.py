@@ -20,7 +20,6 @@ cascade there. Leave the middle half unconstrained.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from scipy.signal import freqz
 
 from fird.bound import Bound
 from fird.constraint import ComplexityConstraint, LinearConstraint
@@ -76,9 +75,7 @@ objective.plot(fir_ax, frequency_scale=1)
 limit.plot(fir_ax, frequency_scale=1, desired_line=None)
 pass_ax.plot(f[f <= 0.25], cic[f <= 0.25], "--", label="CIC alone")
 for budget, designer in designs.items():
-    taps = designer.get_impulse_response()
-    _, response = freqz(taps, worN=np.pi * f)
-    magnitude = np.abs(response)
+    magnitude = np.abs(designer.frequency_response(f))
     combined = cic * magnitude
     label = f"{budget}-adder budget"
     fir_ax.plot(f, magnitude, label=label)
