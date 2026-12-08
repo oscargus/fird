@@ -36,7 +36,14 @@ from fird._solver_log import (
 )
 from fird._solver_scaling import _solver_scaling
 from fird._solver_start import _initial_taps, _start_solver
-from fird._spt import SPTEntry, _spt_component, _spt_limits, _spt_terms, _term_limit
+from fird._spt import (
+    SPTEntry,
+    _seed_spt,
+    _spt_component,
+    _spt_limits,
+    _spt_terms,
+    _term_limit,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -214,7 +221,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         frequency-dependent vector; a 1D array varies along delay.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Quadratic constraints give exact sampled complex-error minimax via
         :math:`W^2\left[\left(\operatorname{Re}E\right)^2+\left(\operatorname{Im}E\right)^2\right]\leq t`,
         where :math:`E=\frac{H}{g}-D` and :math:`g` is the coefficient gain.
@@ -321,7 +328,7 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
         response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid shape.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Exact circular bounds or a conservative inscribed polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of polygon sides for the linear method, at least four.
@@ -466,7 +473,7 @@ class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
         Complex target on the grid; defaults to the fractional-delay response.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Exact circular bounds or a conservative polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of sides for the linear method.
@@ -537,7 +544,7 @@ class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
         Complex target on the grid; defaults to the fractional-delay response.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive amplitude-error weights broadcasting to the grid.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Exact circular bounds or a conservative polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of sides for the linear method.
@@ -1031,7 +1038,7 @@ class FarrowCoefficientObjective(FarrowObjective):
 
     Parameters
     ----------
-    norm : :obj:`Literal["l1", "nonzero"] <typing.Literal>`, default: "l1"
+    norm : {"l1", "nonzero"}, default: "l1"
         Sum of absolute physical coefficients or count of nonzero taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
@@ -1119,7 +1126,7 @@ class FarrowFilterOrderObjective(FarrowObjective):
 
     Parameters
     ----------
-    aggregation : :obj:`Literal["total", "maximum"] <typing.Literal>`, default: "total"
+    aggregation : {"total", "maximum"}, default: "total"
         Minimize the sum or the largest subfilter order.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
@@ -1180,7 +1187,7 @@ class FarrowFilterOrderConstraint(FarrowConstraint):
     ----------
     bound : :class:`int`
         Nonnegative upper bound on the total or maximum subfilter order.
-    aggregation : :obj:`Literal["total", "maximum"] <typing.Literal>`, default: "total"
+    aggregation : {"total", "maximum"}, default: "total"
         Limit the sum or the largest subfilter order.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
@@ -1218,7 +1225,7 @@ class FarrowCoefficientConstraint(FarrowConstraint):
     ----------
     bound : :class:`float`
         Finite nonnegative upper bound on the norm or tap count.
-    norm : :obj:`Literal["l1", "nonzero"] <typing.Literal>`, default: "l1"
+    norm : {"l1", "nonzero"}, default: "l1"
         Sum of absolute physical coefficients or count of nonzero taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
@@ -1285,11 +1292,11 @@ class FarrowDesigner:
         Fractional bits per branch. None uses continuous coefficients. An integer
         applies to all branches; a sequence allows mixed continuous/integer branches.
         For complex taps, each branch's precision applies to both components.
-    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
+    coefficient_domain : {"real", "complex"}, default: "real"
         Complex taps use real and imaginary component variables, or integer
         grid indices when that branch has a fractional-bit count.
         Supports sampled response specifications and SPT digit models.
-    symmetry : :obj:`Literal[None, "alternating", "conjugate"] <typing.Literal>` or :class:`~collections.abc.Sequence`, optional
+    symmetry : {"alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
         Default imposes no symmetry. "alternating" means even symmetry for even
         powers and odd symmetry for odd powers. A sequence contains None,
         "even", "odd", or "conjugate" for each branch. Conjugate symmetry
@@ -1621,7 +1628,9 @@ class FarrowDesigner:
             order, as returned by :meth:`get_subfilters`. Each branch is
             projected onto its symmetry and coefficient bounds. Fixed-point
             components are rounded on that branch's grid (ties to even).
-            HiGHS and SCIP receive only the taps, not an error value. Other
+            SPT digit variables are initialized from these rounded coefficients
+            when present. HiGHS and SCIP receive a partial start without an error
+            or objective value. Other
             constraints can make a hint infeasible; the solver may repair or
             ignore it without restricting the solution.
         objective_scale : :class:`float`, default: 1
@@ -1662,9 +1671,9 @@ class FarrowDesigner:
             solver = pyo.SolverFactory(solver)
         solve_options = {}
         if initial_coefficients is not None:
-            solver, solve_options = _start_solver(
-                solver, self._seed_subfilters(initial_coefficients)
-            )
+            start_ids = self._seed_subfilters(initial_coefficients)
+            _seed_spt(self.problem, start_ids)
+            solver, solve_options = _start_solver(solver, start_ids)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
@@ -1993,7 +2002,7 @@ class FarrowSPTTermObjective(FarrowObjective):
     ----------
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches, defaulting to all branches in polynomial order.
-    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
+    component : {"both", "real", "imag"}, default: "both"
         Select component digit counts. Both sums real and imaginary counts
         for complex taps and selects the real component for real taps.
         This is not a complex multiplier hardware-cost model.
@@ -2037,7 +2046,7 @@ class FarrowSPTTermConstraint(FarrowConstraint):
         For complex taps each selected component has this limit independently.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected branches. Defaults to all branches in polynomial order.
-    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
+    component : {"both", "real", "imag"}, default: "both"
         Select components included in the total budget. Both sums real and
         imaginary digits. Separate constraints can use different component limits.
 

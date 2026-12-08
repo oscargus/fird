@@ -196,7 +196,7 @@ class _MagnitudeDesign:
         Standalone supported magnitude or power objective.
     constraints : :class:`list`
         Sampled magnitude-mask constraints.
-    phase : :obj:`Literal["unrestricted", "minimum"] <typing.Literal>`
+    phase : {"unrestricted", "minimum"}
         Unrestricted or minimum-phase recovery mode.
     floor : :class:`float`
         Lower bound on normalized power across all frequencies.
@@ -206,7 +206,7 @@ class _MagnitudeDesign:
         Positive physical coefficient gain.
     bounds : :class:`~fird.bound.Bound` or :obj:`None`, default: None
         Physical tap intervals, required and finite for the tap formulation.
-    formulation : :obj:`Literal["autocorrelation", "taps"] <typing.Literal>`, default: "autocorrelation"
+    formulation : {"autocorrelation", "taps"}, default: "autocorrelation"
         Autocorrelation recovery or linked tap optimization.
     minimum_phase_radius : :class:`float`, default: 0.999999
         Maximum zero radius in the tap formulation's minimum-phase model.

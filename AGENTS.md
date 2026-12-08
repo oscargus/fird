@@ -22,7 +22,8 @@ Identify the relevant equation numbers when an implementation follows a paper.
 
 - Use links when specifying types in the documentation.
 - Also use links when referring to fird-classes in documentation.
-- For str-arguments, state the options in the doc-string and type as Literal.
+- For str-arguments, type as Literal and state the options in the
+  doc-string as strings within {}, like {"foo", "bar"}.
 
 ## Plotting
 

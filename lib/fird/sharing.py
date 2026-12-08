@@ -38,7 +38,7 @@ class SharingConfig:  # numpydoc ignore=PR02
 
     Parameters
     ----------
-    approach : :obj:`Literal["csd", "ordered", "hypergraph"] <typing.Literal>`, default: "ordered"
+    approach : {"csd", "ordered", "hypergraph"}, default: "ordered"
         CSD digit partitions, topologically ordered adder slots (Kumm), or unordered
         directed hypergraphs with acyclic selected dependencies.
     max_adders : :class:`int`, optional

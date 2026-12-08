@@ -83,9 +83,11 @@ def _spt_terms(problem: pyo.ConcreteModel, entries: Sequence[SPTEntry]) -> list:
         problem.SPTZero = pyo.Var(bounds=(0, 0))
         problem.SPTTerms = pyo.Expression(pyo.Any)
         problem._spt_widths = {}
+        problem._spt_variables = {}
     for index, var, _ in entries:
         if index in problem.SPTTerms:
             continue
+        problem._spt_variables[index] = var
         if var.fixed:
             problem.SPTTerms[index] = (
                 len(_csd_digits(round(_solution_value(var)))) + problem.SPTZero
@@ -109,6 +111,34 @@ def _spt_terms(problem: pyo.ConcreteModel, entries: Sequence[SPTEntry]) -> list:
         )
         problem.SPTTerms[index] = pyo.quicksum(occupied) + problem.SPTZero
     return [problem.SPTTerms[index] for index, _, _ in entries]
+
+
+def _seed_spt(problem: pyo.ConcreteModel, start_ids: set[int]) -> None:
+    """
+    Add signed-digit values for the seeded coefficient variables.
+
+    Parameters
+    ----------
+    problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+        Model containing the coefficient and SPT digit variables.
+    start_ids : :class:`set` of :class:`int`
+        Identities of seeded variables. Updated in place with the identities of
+        initialized SPT digit variables.
+    """
+    for index, var in getattr(problem, "_spt_variables", {}).items():
+        if id(var) not in start_ids or var.value is None:
+            continue
+        digits = _csd_digits(round(_solution_value(var)))
+        for bit in range(problem._spt_widths[index]):
+            key = _digit_key(index, bit)
+            for variables, sign in (
+                (problem.SPTPositive, 1),
+                (problem.SPTNegative, -1),
+            ):
+                digit = variables[key]
+                if not digit.fixed:
+                    digit.set_value(int(digits.get(bit) == sign))
+                    start_ids.add(id(digit))
 
 
 def _spt_limits(

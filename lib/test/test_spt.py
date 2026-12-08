@@ -1,4 +1,5 @@
 from itertools import pairwise, product
+from unittest.mock import MagicMock
 
 import numpy as np
 import pyomo.environ as pyo
@@ -108,6 +109,55 @@ def test_spt_carry_digit_and_global_budget() -> None:
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.objective_value == pytest.approx(1)
     assert designer.get_impulse_response()[0] in (2, 4)
+
+
+@pytest.mark.parametrize("farrow", [False, True])
+def test_fixed_point_warm_start_seeds_spt_digits(
+    monkeypatch: pytest.MonkeyPatch, farrow: bool
+) -> None:
+    if farrow:
+        designer = FarrowDesigner(
+            [2],
+            FarrowSPTTermObjective(),
+            bounds=FarrowBound(lower=-4, upper=4),
+            fractional_bits=1,
+        )
+        model = designer.problem
+        initial = [[3.5, -1.5]]
+        module = "fird.farrow"
+    else:
+        designer = FIRDesigner(
+            1,
+            SPTTermObjective(),
+            bounds=Bound(lower=-4, upper=4),
+            fractional_bits=1,
+            symmetry="none",
+        )
+        model = designer._problem
+        initial = [3.5, -1.5]
+        module = "fird.designer"
+    submitted = set()
+
+    def capture(solver: object, ids: set[int]) -> tuple[object, dict]:
+        submitted.update(ids)
+        return solver, {}
+
+    monkeypatch.setattr(f"{module}._start_solver", capture)
+    designer.solve(MagicMock(), initial_coefficients=initial)
+    for index, coefficient in model._spt_variables.items():
+        assert id(coefficient) in submitted
+        signed = []
+        for bit in range(model._spt_widths[index]):
+            key = (*index, bit) if isinstance(index, tuple) else (index, bit)
+            positive = model.SPTPositive[key]
+            negative = model.SPTNegative[key]
+            assert id(positive) in submitted
+            assert id(negative) in submitted
+            signed.append(pyo.value(positive) - pyo.value(negative))
+        assert (
+            sum(digit * 2**bit for bit, digit in enumerate(signed)) == coefficient.value
+        )
+        assert all(not a or not b for a, b in pairwise(signed))
 
 
 @pytest.mark.parametrize("limits", [1, [1, 1]])

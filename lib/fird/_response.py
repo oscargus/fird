@@ -255,7 +255,7 @@ class _FIRResponseSpecification:
             Destination axes.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
-        component : :obj:`Literal["real", "imag", "magnitude", "phase"] <typing.Literal>`
+        component : {"real", "imag", "magnitude", "phase"}
             Target component. Phase is the principal angle in radians.
         **kwargs : :class:`dict`
             Additional Matplotlib line properties.

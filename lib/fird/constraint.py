@@ -252,7 +252,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         Finite nonnegative weighted amplitude bounds broadcasting to the grid.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive amplitude-error weights.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Exact circular bounds or a conservative inscribed polygon.
     projection_count : :class:`int`, default: 16
         Number of polygon sides, at least four.
@@ -295,7 +295,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             Destination axes.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
-        component : :obj:`Literal["real", "imag", "magnitude", "phase", "magnitude_bounds"] <typing.Literal>`
+        component : {"real", "imag", "magnitude", "phase", "magnitude_bounds"}
             Plot the real part, imaginary part, magnitude (default), or phase
             in radians of the target. "magnitude_bounds" instead plots the
             minimum and maximum magnitudes of each sampled error disk. These
@@ -1580,7 +1580,7 @@ class SharingConstraint(Constraint):
     ----------
     bound : :class:`int`
         Nonnegative upper bound on the total adder count.
-    graph : :class:`~fird.sharing.SharingConfig`, optional
+    config : :class:`~fird.sharing.SharingConfig`, optional
         Sharing method, candidate spaces, and depth settings, as in
         :class:`~fird.objective.SharingObjective`. Defaults to ordered graphs.
 
@@ -1592,11 +1592,11 @@ class SharingConstraint(Constraint):
 
     _need_Linf = True
 
-    def __init__(self, bound: int, *, graph: SharingConfig | None = None) -> None:
+    def __init__(self, bound: int, *, config: SharingConfig | None = None) -> None:
         self.bound = _term_limit(bound)
-        if graph is not None and not isinstance(graph, SharingConfig):
-            raise TypeError("graph must be a SharingConfig or None")
-        self.graph = SharingConfig() if graph is None else graph
+        if config is not None and not isinstance(config, SharingConfig):
+            raise TypeError("config must be a SharingConfig or None")
+        self.config = SharingConfig() if config is None else config
 
     def add_to_problem(
         self,
@@ -1633,7 +1633,7 @@ class SharingConstraint(Constraint):
             Linf_coefficients,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
-            config=self.graph,
+            config=self.config,
         )
         problem.constraints.add(cost <= self.bound)
 
@@ -1641,7 +1641,7 @@ class SharingConstraint(Constraint):
         """Return an objective preserving the complete sharing configuration."""
         from fird.objective import SharingObjective  # noqa: PLC0415 -- avoids an import cycle
 
-        return SharingObjective(graph=self.graph)
+        return SharingObjective(config=self.config)
 
 
 class SPTTermConstraint(Constraint):
@@ -1658,7 +1658,7 @@ class SPTTermConstraint(Constraint):
         independent tap order. At least one type of limit must be supplied.
         For complex taps the limit applies separately to each selected component,
         not to the sum of components in one tap.
-    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
+    component : {"both", "real", "imag"}, default: "both"
         Select components included in the total budget. Both sums real and
         imaginary digits. Use separate constraints for different component limits.
 

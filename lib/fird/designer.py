@@ -21,6 +21,7 @@ from fird._solver_log import (
 )
 from fird._solver_scaling import _solver_scaling
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
+from fird._spt import _seed_spt
 from fird.constraint import Constraint
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective, ResponseMinimaxObjective
@@ -57,24 +58,24 @@ class FIRDesigner:
     even_symmetry : :class:`bool`, optional
         Legacy symmetry selector for real designs. Cannot be combined with
         ``symmetry``. Omitted values retain even symmetry for real coefficients.
-    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
+    coefficient_domain : {"real", "complex"}, default: "real"
         Complex coefficients use two real component variables per independent
         tap, or two integer grid indices when fractional_bits is supplied.
-    symmetry : :obj:`Literal["none", "even", "odd", "conjugate"] <typing.Literal>`, optional
+    symmetry : {"none", "even", "odd", "conjugate"}, optional
         Tap symmetry, independent of coefficient domain. Defaults to even for
         real coefficients and none for complex coefficients. Even and odd
         symmetry apply to both components. Conjugate symmetry uses even real
         and odd imaginary components. Unsymmetric or complex
         designs require response-error or SPT objectives and constraints.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
-    phase : :obj:`Literal["unrestricted", "minimum"] <typing.Literal>`, optional
+    phase : {"unrestricted", "minimum"}, optional
         Select magnitude-only design with real coefficients, explicit
         ``symmetry="none"``, fixed gain, unit period, no cascade,
         and standalone magnitude/power specifications. Minimum phase verifies
         all zeros lie inside the unit circle. The tap formulation supports
         fixed-point grids and finite native coefficient bounds.
         Omit to preserve ordinary tap optimization. See :ref:`fir-magnitude-design`.
-    magnitude_formulation : :obj:`Literal["auto", "autocorrelation", "taps"] <typing.Literal>`, default: "auto"
+    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
         Auto selects linked tap/autocorrelation optimization when fractional
         bits or bounds are supplied, otherwise autocorrelation optimization
         followed by spectral factorization. The tap formulation requires finite
@@ -595,8 +596,9 @@ class FIRDesigner:
             :meth:`get_impulse_response`. Mirrored pairs are averaged according
             to the design symmetry. Fixed-point components are rounded to the
             nearest grid value (ties to even), respecting fixed taps and bounds.
-            HiGHS and SCIP receive a partial start without an error or objective
-            value. Solvers may complete, repair, or ignore the hint; it does not
+            SPT digit variables are initialized from these rounded coefficients
+            when present. HiGHS and SCIP receive a partial start without an error
+            or objective value. Solvers may complete, repair, or ignore the hint; it does not
             constrain the optimized coefficients.
         objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
@@ -675,6 +677,7 @@ class FIRDesigner:
                     self._imag_coefficients, taps.imag, self._fractional_bits
                 )
                 start_ids.update(id(v) for v in self._imag_coefficients.values())
+            _seed_spt(self._problem, start_ids)
             solver, solve_options = _start_solver(solver, start_ids)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self._problem, progress)

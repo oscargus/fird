@@ -811,17 +811,17 @@ class BoundSolver(_CoefficientBoundSolver):
         Nonnegative fractional-bit count. None uses continuous coefficients.
     even_symmetry : :class:`bool`, optional
         Legacy symmetry selector; defaults to even symmetry when omitted.
-    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
+    coefficient_domain : {"real", "complex"}, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : :obj:`Literal["none", "even", "odd", "conjugate"] <typing.Literal>`, optional
+    symmetry : {"none", "even", "odd", "conjugate"}, optional
         Tap symmetry, as in :class:`~fird.designer.FIRDesigner`. Cannot be combined with even_symmetry.
         Independent taps use causal order; symmetric taps use center-out order.
     phase : :obj:`None`, optional
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Magnitude-only
         autocorrelation modes do not expose coefficient-bound problems and
         are rejected.
-    magnitude_formulation : :obj:`Literal["auto", "autocorrelation", "taps"] <typing.Literal>`, default: "auto"
+    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Nondefault selections
         require a magnitude phase mode, which bound solvers reject.
     minimum_phase_radius : :class:`float`, default: 0.999999
@@ -920,7 +920,7 @@ class BoundSolver(_CoefficientBoundSolver):
 
         Parameters
         ----------
-        component : :obj:`Literal["real", "imag"] <typing.Literal>`, optional
+        component : {"real", "imag"}, optional
             Required for complex designs; defaults to real for real designs.
             Values use actual component units, including gain and grid scaling.
         """
@@ -998,10 +998,10 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         :class:`~fird.farrow.FarrowDesigner`.
     fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients.
-    coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
+    coefficient_domain : {"real", "complex"}, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : :obj:`Literal[None, "alternating", "conjugate"] <typing.Literal>` or :class:`~collections.abc.Sequence`, optional
+    symmetry : {"alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
         Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : :class:`float`, optional
         Fixed target delay; defaults to half the largest occupied tap index.
@@ -1086,7 +1086,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
 
         Parameters
         ----------
-        component : :obj:`Literal["real", "imag"] <typing.Literal>`, optional
+        component : {"real", "imag"}, optional
             Required for complex designs; defaults to real for real designs.
             Each branch retains its own precision, offsets are not padded.
         """

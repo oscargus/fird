@@ -668,7 +668,7 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
         receiving the frequency grid.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive amplitude-error weights broadcasting to the grid.
-    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+    method : {"quadratic", "linear"}, default: "quadratic"
         Exact circular error bounds, or a conservative inscribed polygon.
     projection_count : :class:`int`, default: 16
         Number of polygon sides, at least four.
@@ -2545,7 +2545,7 @@ class SharingObjective(Objective):
 
     Parameters
     ----------
-    graph : :class:`~fird.sharing.SharingConfig`, optional
+    config : :class:`~fird.sharing.SharingConfig`, optional
         Immutable approach, candidate-space, and depth settings. Defaults to
         ``SharingConfig()`` (topologically ordered adder graphs). See the sharing
         documentation for the CSD and unordered hypergraph alternatives.
@@ -2565,10 +2565,10 @@ class SharingObjective(Objective):
     _need_Linf = True
     _supports_adaptive_gain = True
 
-    def __init__(self, *, graph: SharingConfig | None = None) -> None:
-        if graph is not None and not isinstance(graph, SharingConfig):
-            raise TypeError("graph must be a SharingConfig or None")
-        self.graph = SharingConfig() if graph is None else graph
+    def __init__(self, *, config: SharingConfig | None = None) -> None:
+        if config is not None and not isinstance(config, SharingConfig):
+            raise TypeError("config must be a SharingConfig or None")
+        self.config = SharingConfig() if config is None else config
 
     def expression(
         self,
@@ -2611,7 +2611,7 @@ class SharingObjective(Objective):
             Linf_coefficients,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
-            config=self.graph,
+            config=self.config,
         )
 
     def to_constraint(self, bound: int) -> "SharingConstraint":
@@ -2625,7 +2625,7 @@ class SharingObjective(Objective):
         """
         from fird.constraint import SharingConstraint  # noqa: PLC0415 -- avoids an import cycle
 
-        return SharingConstraint(bound, graph=self.graph)
+        return SharingConstraint(bound, config=self.config)
 
 
 class SPTTermObjective(Objective):
@@ -2648,7 +2648,7 @@ class SPTTermObjective(Objective):
 
     Parameters
     ----------
-    component : :obj:`Literal["both", "real", "imag"] <typing.Literal>`, default: "both"
+    component : {"both", "real", "imag"}, default: "both"
         Select component digit counts for complex taps. Both sums the real
         and imaginary counts; for real taps it selects the real component.
         These counts are not a complex multiplier hardware-cost model.
