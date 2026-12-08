@@ -14,6 +14,7 @@ from scipy.signal import minimum_phase
 from fird._response import _diagonal_quadratic
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
+from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._specification import _sample_bands
 
 if TYPE_CHECKING:
@@ -342,11 +343,14 @@ class _MagnitudeDesign:
         progress: _Progress,
         objective_scale: float,
         constraint_scale: float,
+        solve_options: dict,
     ) -> SolverResults:
         model = self.model
         for _ in range(100):
             with _solver_scaling(model, objective_scale, constraint_scale):
-                result = solver.solve(model, tee=progress.enabled, load_solutions=False)
+                result = solver.solve(
+                    model, tee=progress.enabled, load_solutions=False, **solve_options
+                )
                 # Repeated changes to nearly active bisection masks can leave
                 # HiGHS with an ill-conditioned reusable simplex basis. Retry
                 # from a fresh instance without changing the configured solver.
@@ -356,7 +360,10 @@ class _MagnitudeDesign:
                 ):
                     solver.set_instance(model)
                     result = solver.solve(
-                        model, tee=progress.enabled, load_solutions=False
+                        model,
+                        tee=progress.enabled,
+                        load_solutions=False,
+                        **solve_options,
                     )
             if not pyo.check_optimal_termination(result):
                 return result
@@ -399,6 +406,8 @@ class _MagnitudeDesign:
         constraint_scale: float,
         log: LogDestination,
         verbose: bool,
+        *,
+        initial_coefficients: npt.ArrayLike | None = None,
     ) -> SolverResults:
         self.taps = self.value = None
         if solver is None:
@@ -417,11 +426,25 @@ class _MagnitudeDesign:
             self.model.objective.set_value(
                 _diagonal_quadratic(self.model, self.model.objective.expr)
             )
+        solve_options = {}
+        if initial_coefficients is not None:
+            taps = _initial_taps(initial_coefficients, len(self.model.Autocorrelation))
+            if self.formulation == "taps":
+                variables = self.model.Coefficients
+                _seed_component(variables, taps, self.fractional_bits)
+            else:
+                variables = self.model.Autocorrelation
+                normalized = taps / self.gain
+                correlation = np.correlate(normalized, normalized, mode="full")
+                _seed_component(variables, correlation[len(taps) - 1 :], None)
+            solver, solve_options = _start_solver(
+                solver, {id(v) for v in variables.values()}
+            )
         with _solver_logging(solver, log, verbose) as progress:
 
             def feasible() -> SolverResults:
                 return self._feasible(
-                    solver, progress, objective_scale, constraint_scale
+                    solver, progress, objective_scale, constraint_scale, solve_options
                 )
 
             if self.minimax:

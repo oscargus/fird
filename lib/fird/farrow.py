@@ -35,6 +35,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _solver_scaling
+from fird._solver_start import _initial_taps, _start_solver
 from fird._spt import SPTEntry, _spt_component, _spt_limits, _spt_terms, _term_limit
 
 if TYPE_CHECKING:
@@ -1295,10 +1296,73 @@ class FarrowDesigner:
         """
         return _is_convex(self.problem)
 
+    def _seed_subfilters(self, branches: Sequence[npt.ArrayLike]) -> set[int]:
+        if len(branches) != len(self.lengths):
+            raise ValueError(
+                "initial_coefficients must contain one array per subfilter"
+            )
+        complex_taps = self.coefficient_domain == "complex"
+        taps = [
+            _initial_taps(values, length, complex_taps=complex_taps)
+            for values, length in zip(branches, self.lengths, strict=True)
+        ]
+        start_ids = set()
+        for p, branch in enumerate(taps):
+            kind = self.symmetry[p]
+            components = [
+                (self.problem.coefficients, branch.real, -1 if kind == "odd" else 1)
+            ]
+            if complex_taps:
+                components.append(
+                    (
+                        self.problem.coefficients_imag,
+                        branch.imag,
+                        -1 if kind in ("odd", "conjugate") else 1,
+                    )
+                )
+            for variables, component, sign in components:
+                values = component
+                branch_vars = [variables[p, n] for n in range(len(branch))]
+                lower = np.array(
+                    [
+                        v.value if v.fixed else v.lb if v.has_lb() else -np.inf
+                        for v in branch_vars
+                    ]
+                )
+                upper = np.array(
+                    [
+                        v.value if v.fixed else v.ub if v.has_ub() else np.inf
+                        for v in branch_vars
+                    ]
+                )
+                if kind is not None:
+                    values = 0.5 * values + sign * 0.5 * values[::-1]
+                    # Respect the bounds of both copies, including fixed taps.
+                    mirror_lo, mirror_hi = (
+                        (lower, upper) if sign > 0 else (-upper, -lower)
+                    )
+                    lower = np.maximum(lower, mirror_lo[::-1])
+                    upper = np.minimum(upper, mirror_hi[::-1])
+                native = values * self._scales[p]
+                if self.fractional_bits[p] is not None:
+                    native = np.rint(native)
+                    lower, upper = np.ceil(lower), np.floor(upper)
+                for var, value, valid in zip(
+                    branch_vars,
+                    np.clip(native, lower, upper),
+                    lower <= upper,
+                    strict=True,
+                ):
+                    if valid and not var.fixed:
+                        var.set_value(value)
+                        start_ids.add(id(var))
+        return start_ids
+
     def solve(
         self,
         solver: str | OptSolver | None = None,
         *,
+        initial_coefficients: Sequence[npt.ArrayLike] | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
         log: LogDestination = False,
@@ -1315,6 +1379,14 @@ class FarrowDesigner:
         ----------
         solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
+        initial_coefficients : :class:`~collections.abc.Sequence` of :obj:`~numpy.typing.ArrayLike`, optional
+            Unpadded subfilters in physical units and increasing polynomial
+            order, as returned by :meth:`get_subfilters`. Each branch is
+            projected onto its symmetry and coefficient bounds. Fixed-point
+            components are rounded on that branch's grid (ties to even).
+            HiGHS and SCIP receive only the taps, not an error value. Other
+            constraints can make a hint infeasible; the solver may repair or
+            ignore it without restricting the solution.
         objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
             Reported objective values retain their original units. Raw solver
@@ -1351,11 +1423,18 @@ class FarrowDesigner:
             solver = "scip_direct" if quadratic_constraints or is_miqp else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
+        solve_options = {}
+        if initial_coefficients is not None:
+            solver, solve_options = _start_solver(
+                solver, self._seed_subfilters(initial_coefficients)
+            )
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
             with _solver_scaling(self.problem, objective_scale, constraint_scale):
-                result = solver.solve(self.problem, tee=progress.enabled)
+                result = solver.solve(
+                    self.problem, tee=progress.enabled, **solve_options
+                )
             progress.info(
                 "Farrow solve finished: %s", result.solver.termination_condition
             )

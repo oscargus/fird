@@ -92,7 +92,10 @@ sparse = FarrowDesigner(
     symmetry="alternating",
     fractional_bits=5,
 )
-pyo.assert_optimal_termination(sparse.solve(solver))
+# Seed only the subfilter taps; the fixed-point design rounds each branch.
+pyo.assert_optimal_termination(
+    sparse.solve(solver, initial_coefficients=accurate.get_subfilters())
+)
 print(f"Sparse design nonzero taps: {sparse.objective_value:.0f}")
 print(f"Sparse design sampled error bound: {error_bound:.6g}")
 

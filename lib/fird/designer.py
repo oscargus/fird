@@ -20,6 +20,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _solver_scaling
+from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird.constraint import Constraint
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective, ResponseMinimaxObjective
@@ -561,6 +562,7 @@ class FIRDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        initial_coefficients: npt.ArrayLike | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
         log: LogDestination = False,
@@ -588,6 +590,14 @@ class FIRDesigner:
                 solver.options["time_limit"] = 60
                 designer.solve(solver)
 
+        initial_coefficients : :obj:`~numpy.typing.ArrayLike`, optional
+            Full causal taps in physical units, as returned by
+            :meth:`get_impulse_response`. Mirrored pairs are averaged according
+            to the design symmetry. Fixed-point components are rounded to the
+            nearest grid value (ties to even), respecting fixed taps and bounds.
+            HiGHS and SCIP receive a partial start without an error or objective
+            value. Solvers may complete, repair, or ignore the hint; it does not
+            constrain the optimized coefficients.
         objective_scale : :class:`float`, default: 1
             Finite positive multiplier on the complete objective during this solve.
             Reported objective values retain their original units. Raw solver
@@ -617,7 +627,12 @@ class FIRDesigner:
         """
         if self._magnitude is not None:
             return self._magnitude.solve(
-                solver, objective_scale, constraint_scale, log, verbose
+                solver,
+                objective_scale,
+                constraint_scale,
+                log,
+                verbose,
+                initial_coefficients=initial_coefficients,
             )
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed
@@ -639,11 +654,35 @@ class FIRDesigner:
             solver = "scip_direct" if is_miqp or nonlinear_constraints else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
+        solve_options = {}
+        if initial_coefficients is not None:
+            taps = _initial_taps(
+                initial_coefficients,
+                len(self._problem._fir_response[0]),
+                complex_taps=self._imag_coefficients is not None,
+            )
+            if self._symmetry != "none":
+                mirror = taps[::-1]
+                if self._symmetry == "conjugate":
+                    mirror = mirror.conj()
+                elif self._symmetry == "odd":
+                    mirror = -mirror
+                taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
+            _seed_component(self._coefficients, taps.real, self._fractional_bits)
+            start_ids = {id(v) for v in self._coefficients.values()}
+            if self._imag_coefficients is not None:
+                _seed_component(
+                    self._imag_coefficients, taps.imag, self._fractional_bits
+                )
+                start_ids.update(id(v) for v in self._imag_coefficients.values())
+            solver, solve_options = _start_solver(solver, start_ids)
         with _solver_logging(solver, log, verbose) as progress:
             _model_progress(self._problem, progress)
             progress.info("Solving FIR model with %s", _solver_name(solver))
             with _solver_scaling(self._problem, objective_scale, constraint_scale):
-                result = solver.solve(self._problem, tee=progress.enabled)
+                result = solver.solve(
+                    self._problem, tee=progress.enabled, **solve_options
+                )
             progress.info("FIR solve finished: %s", result.solver.termination_condition)
             return result
 

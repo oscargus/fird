@@ -82,7 +82,7 @@ def test_joint_integer_optimization_beats_rounding_continuous_taps() -> None:
     for tap in range(2):
         for component in designer.coefficient_components(tap):
             designer.problem.constraints.add(pyo.inequality(-1, component, 1))
-    _solve(designer)
+    pyo.assert_optimal_termination(designer.solve(initial_coefficients=continuous_taps))
     assert designer.objective_value == pytest.approx(costs.min(), abs=2e-6)
     result = designer.get_impulse_response()
     np.testing.assert_allclose(result.real * 2, np.rint(result.real * 2), atol=1e-6)

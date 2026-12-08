@@ -1,3 +1,4 @@
+import highspy
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -228,3 +229,36 @@ def test_antisymmetric_response(
     else:
         with pytest.raises(ValueError, match="requires fixed-point"):
             designer.get_impulse_response(apytypes=True)
+
+
+def test_partial_fixed_point_start(monkeypatch: pytest.MonkeyPatch) -> None:
+
+    calls = []
+    original = highspy.Highs.setSolution
+
+    def record(
+        self: highspy.Highs, count: int, indices: np.ndarray, values: np.ndarray
+    ) -> highspy.HighsStatus:
+        calls.append(values.copy())
+        return original(self, count, indices, values)
+
+    monkeypatch.setattr(highspy.Highs, "setSolution", record)
+    designer = FIRDesigner(
+        2,
+        LinearObjective([0], [1], [1]),
+        fractional_bits=2,
+        bounds=Bound(lower=-0.5, upper=0.5),
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    # The previous error value must not be sent. Average the outer pair,
+    # round to grid units and clip the center to its bound.
+    pyo.assert_optimal_termination(designer.solve(initial_coefficients=[0.1, 1, 0.3]))
+    np.testing.assert_array_equal(calls, [[2, 1]])
+    assert designer.objective_value == pytest.approx(0)
+
+
+@pytest.mark.parametrize("invalid", [[0, 0], [np.nan], [1j]])
+def test_invalid_initial_coefficients(invalid: list) -> None:
+    designer = FIRDesigner(0, LinearObjective([0], [1], [1]))
+    with pytest.raises(ValueError, match="initial_coefficients"):
+        designer.solve(initial_coefficients=invalid)

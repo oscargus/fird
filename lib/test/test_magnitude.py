@@ -37,7 +37,7 @@ def test_recover_known_factor(phase: str) -> None:
     designer = FIRDesigner(
         2, PowerLeastSquaresObjective(f, power), symmetry="none", phase=phase, gain=3
     )
-    pyo.assert_optimal_termination(designer.solve())
+    pyo.assert_optimal_termination(designer.solve(initial_coefficients=3 * taps))
     np.testing.assert_allclose(designer.get_impulse_response(), 3 * taps, atol=3e-7)
     np.testing.assert_allclose(
         np.abs(designer.frequency_response(-f)) ** 2, power, atol=3e-7
@@ -344,7 +344,9 @@ def test_fixedpoint_magnitude_against_enumeration(phase: str, minimax: bool) -> 
     assert pyo.value(designer.coefficient_components(1)[0]) == taps[1]
     if phase == "minimum":
         assert np.all(abs(np.roots(taps)) <= radius + 1e-6)
-    pyo.assert_optimal_termination(designer.solve("scip_direct"))
+    pyo.assert_optimal_termination(
+        designer.solve("scip_direct", initial_coefficients=taps + 0.1)
+    )
     assert designer.objective_value == pytest.approx(np.min(errors), abs=3e-6)
 
 

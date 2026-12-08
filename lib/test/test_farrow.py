@@ -508,3 +508,46 @@ def test_reusing_specifications_does_not_change_models() -> None:
     _set_coefficients(second, [[0, 0, 2, 0, 0], [0, 0, 0]])
     for designer in (first, second):
         np.testing.assert_allclose(designer.frequency_response([0], [-0.5, 0, 0.5]), 1)
+
+
+def test_mixed_grid_partial_start() -> None:
+    designer = FarrowDesigner(
+        [3, 2],
+        FarrowMinimaxObjective([0], [0, 1], method="linear"),
+        coefficient_domain="complex",
+        symmetry=["conjugate", "odd"],
+        fractional_bits=[2, None],
+        tap_offsets=[1, 0],
+        gain=2,
+    )
+    model = designer.problem
+    model.coefficients[0, 2].setub(2)
+    model.coefficients_imag[0, 0].fix(1)
+    solver = Mock()
+    solver.warm_start_capable.return_value = True
+    designer.solve(
+        solver, initial_coefficients=[[1 + 2j, 0.375 + 3j, 1 - 2j], [0.3j, 0.1j]]
+    )
+    first, second = designer.get_subfilters()
+    np.testing.assert_allclose(first, [0.5 + 0.25j, 0.5, 0.5 - 0.25j])
+    np.testing.assert_allclose(second, [0.1j, -0.1j])
+    assert solver.solve.call_args.kwargs["warmstart"]
+    with pytest.raises(ValueError, match="one array"):
+        designer.solve(initial_coefficients=[first])
+    with pytest.raises(ValueError, match="finite numeric taps"):
+        designer.solve(initial_coefficients=[np.zeros(3), [np.nan, 0]])
+    np.testing.assert_array_equal(designer.get_subfilters()[0], first)
+
+
+def test_continuous_subfilters_seed_fixed_point_with_reused_solver() -> None:
+    objective = FarrowMinimaxObjective([0], [0, 1], [[0.2, 0.8]], method="linear")
+    solver = pyo.SolverFactory("highs")
+    continuous = FarrowDesigner([1, 1], objective)
+    pyo.assert_optimal_termination(continuous.solve(solver))
+    fixed = FarrowDesigner([1, 1], objective, fractional_bits=[2, 3])
+    pyo.assert_optimal_termination(
+        fixed.solve(solver, initial_coefficients=continuous.get_subfilters())
+    )
+    warm_cost = fixed.objective_value
+    pyo.assert_optimal_termination(fixed.solve())
+    assert fixed.objective_value == pytest.approx(warm_cost)

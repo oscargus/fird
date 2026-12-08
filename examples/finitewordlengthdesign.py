@@ -8,6 +8,7 @@ It is almost always better to design filters taking the finite wordlength of the
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
@@ -17,15 +18,17 @@ from fird.objective import PiecewiseLinearObjective
 # First, design a filter minimizing the approximation error using a filter order of 31 and continuous coefficients as reference.
 o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 d = FIRDesigner(31, o)
-d.solve()
+pyo.assert_optimal_termination(d.solve())
 h31 = d.get_impulse_response()
 
 # %%
-# Redesign the filter using ten fractional bits for the coefficients.
+# Use the continuous taps as a partial start. The designer rounds them to
+# the ten-fractional-bit grid; the solver supplies the error variable and
+# can improve the taps rather than treating them as fixed.
 
 fractional_bits = 10
 d = FIRDesigner(31, o, fractional_bits=fractional_bits)
-d.solve()
+pyo.assert_optimal_termination(d.solve(initial_coefficients=h31))
 h31_q = d.get_impulse_response()
 
 # %%

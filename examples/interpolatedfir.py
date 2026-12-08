@@ -12,7 +12,7 @@ import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
 from fird.bound import Bound
-from fird.constraint import PiecewiseLinearConstraint
+from fird.constraint import LinearConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
@@ -26,22 +26,27 @@ mask_order = 10
 
 prototype_cost = PiecewiseLinearObjective([0.3, 1], [0, 0], points=61)
 prototype_passband = PiecewiseLinearConstraint([0, 0.18], [1, 1], [0.01], points=31)
-prototype_design = FIRDesigner(prototype_order, prototype_cost, prototype_passband)
-prototype_design.solve()
+unity_dc = LinearConstraint([0], [1], [0])
+prototype_design = FIRDesigner(
+    prototype_order, prototype_cost, [prototype_passband, unity_dc]
+)
+pyo.assert_optimal_termination(prototype_design.solve())
 hp = prototype_design.get_impulse_response()
 expanded = np.zeros(factor * (len(hp) - 1) + 1)
 expanded[::factor] = hp
 
 stopband = PiecewiseLinearObjective([0.1, 1], [0, 0], points=101)
 passband = PiecewiseLinearConstraint([0, 0.06], [1, 1], [0.02], points=41)
-mask_design = FIRDesigner(mask_order, stopband, passband, cascade_filter=expanded)
-mask_design.solve()
+mask_design = FIRDesigner(
+    mask_order, stopband, [passband, unity_dc], cascade_filter=expanded
+)
+pyo.assert_optimal_termination(mask_design.solve())
 hm = mask_design.get_impulse_response()
 initial_response = np.convolve(expanded, hm)
 
 # %%
-# Both filters now vary. The prototype retains its own passband requirement;
-# the complete cascade must satisfy the final passband requirement as well.
+# Both filters now vary. Keep each stage at unity DC gain so they cannot
+# trade gain while leaving the cascade unchanged.
 prototype = FIRCoefficients(prototype_order, bounds=Bound(lower=-1, upper=1))
 mask = FIRCoefficients(mask_order, bounds=Bound(lower=-1, upper=1))
 p, m = FIRView(prototype), FIRView(mask)
@@ -57,7 +62,7 @@ total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 designer = JointFIRDesigner(
     {"prototype": p, "mask": m, "total": total},
     total.objective(stopband),
-    [total.constraint(passband)],
+    [p.constraint(unity_dc), m.constraint(unity_dc), total.constraint(passband)],
 )
 solver = pyo.SolverFactory("scip_direct")
 solver.options["limits/time"] = 10
