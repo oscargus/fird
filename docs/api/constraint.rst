@@ -109,6 +109,10 @@ convenience wrapper for the target
 :meth:`~fird.constraint.FractionalDelayConstraint.to_objective` method returns
 a matching :class:`~fird.objective.FractionalDelayObjective`.
 
+:class:`~fird.constraint.DifferentiatorConstraint` bounds the weighted
+complex error for the same derivative target as
+:class:`~fird.objective.DifferentiatorObjective`.
+
 :class:`~fird.constraint.FlatnessConstraint` imposes exact zero derivatives
 of the signed zero-phase amplitude at a frequency normalized to Nyquist.
 For example, ``FlatnessConstraint(0, order=4)`` sets derivatives one through

@@ -145,6 +145,10 @@ spaced ``points``. For an order-:math:`N` centered FIR with fractional offset
 :meth:`~fird.objective.FractionalDelayObjective.to_constraint` method returns a
 matching :class:`~fird.constraint.FractionalDelayConstraint`.
 
+:class:`~fird.objective.DifferentiatorObjective` minimizes the sampled peak
+complex error for an integer or fractional derivative. See
+:ref:`sphx_glr_examples_differentiators.py` for three designs.
+
 Chromatic-dispersion compensation
 ---------------------------------
 

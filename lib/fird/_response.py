@@ -66,6 +66,29 @@ def _fractional_delay_samples(
     return frequencies, desired
 
 
+def _differentiator_samples(
+    frequency_range: npt.ArrayLike, delay: float, points: int, order: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Sample the principal-branch derivative with the specified delay.
+
+    Parameters
+    ----------
+    frequency_range : :obj:`~numpy.typing.ArrayLike`
+        Increasing Nyquist-normalized band endpoints.
+    delay : :class:`float`
+        Target delay in samples.
+    points : :class:`int`
+        Sample count including both endpoints.
+    order : :class:`float`
+        Nonnegative derivative order.
+    """
+    if not np.isfinite(order) or order < 0:
+        raise ValueError("order must be finite and nonnegative")
+    frequencies, phase = _fractional_delay_samples(frequency_range, delay, points)
+    return frequencies, (1j * np.pi * frequencies) ** order * phase
+
+
 def _chirp_integral(
     dispersion: float, rates: np.ndarray, lower: float, upper: float
 ) -> np.ndarray:
