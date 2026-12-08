@@ -1,6 +1,6 @@
 """Joint linear-phase FIR design with shared coefficient banks and tap maps."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Integral, Real
@@ -621,6 +621,58 @@ def _convolve(a: list, b: list) -> list:
     ]
 
 
+def _compile_operation(
+    node: FIRExpression, read: Callable[[FIRExpression], list]
+) -> list:
+    if isinstance(node, (_FixedFIR, FIRDelay)):
+        return list(node.taps) if isinstance(node, _FixedFIR) else [node.gain]
+
+    a = read(node.inputs[0])
+    if node.kind == "cascade":
+        return _convolve(a, read(node.inputs[1]))
+    if node.kind in ("add", "subtract"):
+        b = read(node.inputs[1])
+        size = max(len(a), len(b))
+        a = _center_pad(a, size)
+        b = _center_pad(b, size)
+        sign = 1 if node.kind == "add" else -1
+        return [x + sign * y for x, y in zip(a, b, strict=True)]
+    if node.kind == "upsample":
+        factor = int(node.argument)
+        return [
+            a[i // factor] if i % factor == 0 else 0
+            for i in range((len(a) - 1) * factor + 1)
+        ]
+    if node.kind == "scale":
+        return [node.argument * tap for tap in a]
+    return a
+
+
+def _stage_taps(stage: FIRExpression, designer: "JointFIRDesigner | None") -> list:
+    """
+    Compile causal physical taps, resolving leaves in their owning model.
+
+    Parameters
+    ----------
+    stage : :class:`~fird.expression.FIRExpression`
+        Stage to compile at its local sample rate.
+    designer : :class:`JointFIRDesigner` or None
+        Owner of any tunable view leaves.
+    """
+    cores = {}
+    for node in _nodes((stage,)):
+        if isinstance(node, FIRView):
+            if designer is None or node not in designer.problem._joint_contexts:
+                raise ValueError(
+                    "A tunable FIRView must belong to the supplied designer."
+                )
+            cores[node] = designer._core_taps(node)
+        else:
+            cores[node] = _compile_operation(node, cores.__getitem__)
+    _, offset, _, _ = stage._layout()
+    return [0] * offset + cores[stage]
+
+
 def _check_expression_spec(spec: Objective | Constraint) -> None:
     if isinstance(spec, (CompoundObjective, MinimaxObjective)):
         for child in _children(spec):
@@ -651,8 +703,9 @@ class JointFIRDesigner:
     filters : :class:`~collections.abc.Mapping` of :class:`str` to :class:`~fird.expression.FIRExpression`
         Nonempty named views or filter interconnections. Reusing an expression
         under two names is allowed. Subexpressions share their model blocks.
-    objective : :class:`~fird.objective.Objective`
+    objective : :class:`~fird.objective.Objective`, optional
         Bound view/bank objectives, or their weighted sums and minimax combinations.
+        Omit for a feasibility model.
     constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Constraints bound through a view or coefficient bank.
     bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
@@ -673,7 +726,7 @@ class JointFIRDesigner:
     def __init__(
         self,
         filters: Mapping[str, FIRExpression],
-        objective: Objective,
+        objective: Objective | None = None,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
         bounds: Mapping[FIRCoefficients, Bound] | None = None,
@@ -690,7 +743,7 @@ class JointFIRDesigner:
             raise TypeError(
                 "filters must map nonempty strings to FIRExpression objects"
             )
-        if not isinstance(objective, Objective):
+        if objective is not None and not isinstance(objective, Objective):
             raise TypeError("objective must be an Objective")
         if not isfinite(bigM) or bigM <= 0:
             raise ValueError("bigM must be finite and positive")
@@ -713,7 +766,8 @@ class JointFIRDesigner:
             else:
                 raise TypeError("joint objectives must be bound to a view or bank")
 
-        collect(objective)
+        if objective is not None:
+            collect(objective)
         if any(not isinstance(spec, _BoundConstraint) for spec in constraints):
             raise TypeError("joint constraints must be bound to a view or bank")
         bindings.extend(constraints)
@@ -835,7 +889,8 @@ class JointFIRDesigner:
         # Keep fully fixed feasibility models nonempty for solver interfaces.
         model.FeasibilityZero = pyo.Var(bounds=(0, 0))
         model.objective = pyo.Objective(
-            expr=objective.expression(model, None) + model.FeasibilityZero
+            expr=(objective.expression(model, None) if objective is not None else 0)
+            + model.FeasibilityZero
         )
         for constraint in constraints:
             constraint.add_to_problem(model, None)
@@ -862,28 +917,8 @@ class JointFIRDesigner:
         return taps
 
     def _expression_taps(self, node: FIRExpression, *, realized: bool = False) -> list:
-        if isinstance(node, (_FixedFIR, FIRDelay)):
-            return list(node.taps) if isinstance(node, _FixedFIR) else [node.gain]
         read = self._realized_core if realized else self._core_taps
-        a = read(node.inputs[0])
-        if node.kind == "cascade":
-            return _convolve(a, read(node.inputs[1]))
-        if node.kind in ("add", "subtract"):
-            b = read(node.inputs[1])
-            size = max(len(a), len(b))
-            a = _center_pad(a, size)
-            b = _center_pad(b, size)
-            sign = 1 if node.kind == "add" else -1
-            return [x + sign * y for x, y in zip(a, b, strict=True)]
-        if node.kind == "upsample":
-            factor = int(node.argument)
-            return [
-                a[i // factor] if i % factor == 0 else 0
-                for i in range((len(a) - 1) * factor + 1)
-            ]
-        if node.kind == "scale":
-            return [node.argument * tap for tap in a]
-        return a
+        return _compile_operation(node, read)
 
     def _realized_core(self, node: FIRExpression) -> list:
         if node in self._constant_taps:

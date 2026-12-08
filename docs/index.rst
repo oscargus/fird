@@ -66,6 +66,9 @@ Supported features
   for supported frequency specifications.
 - Joint optimization of :doc:`FIR interconnections <api/expression>`, including
   cascades and aligned parallel branches, with coefficient warm starts.
+- :doc:`Multirate FIR signal paths <api/multirate>` with internal sample-rate changes,
+  rational sample-rate conversion, polyphase matrices, alias and image transfers,
+  and exact alias-cancellation and reconstruction constraints for equal-rate endpoints.
 - Plotting of FIR frequency objectives and constraints in Matplotlib figures.
 - Export of fixed-point FIR coefficients as NumPy arrays or
   `APyTypes <https://apytypes.org/>`__ fixed-point arrays.
@@ -136,8 +139,7 @@ Not yet supported
   stopband response.
 - Joint coefficient selection and subexpression sharing across Farrow
   subfilters, extending the sharing methods available for FIR designs.
-- Explicit multirate signal-flow models with alias-cancellation and
-  perfect-reconstruction constraints for analysis/synthesis filter banks.
+- Automatic solver selection and hardware-cost modeling for bilinear multirate designs.
 
 Outside the current scope
 ^^^^^^^^^^^^^^^^^^^^^^^^^

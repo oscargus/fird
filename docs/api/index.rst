@@ -11,6 +11,7 @@ API
     designer.rst
     joint.rst
     expression.rst
+    multirate.rst
     structures.rst
     farrow.rst
     objective.rst

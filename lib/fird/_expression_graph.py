@@ -1,10 +1,15 @@
 """Optional Graphviz signal-flow rendering for FIR expressions."""
 
+from collections.abc import Callable
 from functools import cache
+from typing import TYPE_CHECKING
 
 from graphviz import Digraph
 
 from fird.expression import FIRDelay, FIRExpression, _Operation
+
+if TYPE_CHECKING:
+    from fird.multirate import _Flow
 
 _MINUS = "\N{MINUS SIGN}"
 _TIMES = "\N{MULTIPLICATION SIGN}"
@@ -20,6 +25,14 @@ def expression_graph(expression: FIRExpression) -> Digraph:
         Root of the interconnection to draw.
     """
     graph = Digraph("FIRExpression", graph_attr={"rankdir": "LR"})
+    node, draw = _blocks(graph)
+    source = node("Input", shape="plaintext")
+    target = draw(expression, source)
+    graph.edge(target, node("Output", shape="plaintext"))
+    return graph
+
+
+def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
     graph.attr("node", shape="box", fontname="sans-serif")
     graph.attr("edge", fontname="sans-serif")
     filters = {}
@@ -74,7 +87,31 @@ def expression_graph(expression: FIRExpression) -> Digraph:
             label = f"H<SUB>{index}</SUB>({argument})"
         return block(source, f"<{label}>")
 
-    source = node("Input", shape="plaintext")
-    target = draw(expression, source)
-    graph.edge(target, node("Output", shape="plaintext"))
+    return node, draw
+
+
+def multirate_graph(output: "_Flow") -> Digraph:
+    """
+    Draw shared signal paths and expand embedded single-rate FIR stages.
+
+    Parameters
+    ----------
+    output : _Flow
+        Output node of the multirate path to draw.
+    """
+    graph = Digraph("MultirateSignal", graph_attr={"rankdir": "LR"})
+    node, draw_stage = _blocks(graph)
+
+    @cache
+    def draw(flow: "_Flow") -> str:
+        if isinstance(flow.operation, FIRExpression):
+            return draw_stage(flow.operation, draw(flow.inputs[0]))
+        target = node(
+            flow.operation, shape="circle" if flow.operation == "+" else "box"
+        )
+        for source in flow.inputs:
+            graph.edge(draw(source), target, label=str(source.rate))
+        return target
+
+    graph.edge(draw(output), node("Output", shape="plaintext"), label=str(output.rate))
     return graph

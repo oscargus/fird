@@ -394,3 +394,14 @@ Sharpening a symmetric FIR filter
   use of the same filter <https://doi.org/10.1109/TASSP.1977.1162980>`__,"
   *IEEE Transactions on Acoustics, Speech, and Signal Processing*, vol. 25, no. 5,
   pp. 415-422, 1977.
+
+.. _ref-johansson-hermanowicz2013:
+
+Two-rate variable fractional-delay FIR structures
+-------------------------------------------------
+
+- H. Johansson and E. Hermanowicz,
+  "`Two-Rate Based Low-Complexity Variable Fractional-Delay FIR Filter Structures
+  <https://doi.org/10.1109/TCSI.2012.2215697>`__,"
+  *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 60,
+  no. 1, pp. 136-149, 2013.

@@ -18,7 +18,36 @@ def _samples(value: int, name: str, minimum: int = 0) -> int:
     return int(value)
 
 
-class FIRExpression:
+class _GraphDisplay:
+    def to_graphviz(self) -> "Digraph":
+        raise NotImplementedError
+
+    def _repr_svg_(self) -> str | None:
+        """Return SVG for rich display, or None when Graphviz is unavailable."""
+        try:
+            graph = self.to_graphviz()
+        except ModuleNotFoundError as error:
+            if error.name != "graphviz":
+                raise
+            return None
+
+        from graphviz import ExecutableNotFound  # noqa: PLC0415
+
+        try:
+            return graph.pipe(format="svg", encoding="utf-8")
+        except ExecutableNotFound:
+            return None
+
+    def _repr_html_(self) -> str | None:
+        """Return inline SVG for HTML frontends, including Sphinx Gallery."""
+        svg = self._repr_svg_()
+        if svg is None:
+            return None
+        # HTML embeds the SVG element without the XML declaration or doctype.
+        return svg[svg.index("<svg") :]
+
+
+class FIRExpression(_GraphDisplay):
     """
     Immutable linear-phase FIR interconnection expression.
 
@@ -57,30 +86,6 @@ class FIRExpression:
         from fird._expression_graph import expression_graph  # noqa: PLC0415
 
         return expression_graph(self)
-
-    def _repr_svg_(self) -> str | None:
-        """Return SVG for rich display, or None when Graphviz is unavailable."""
-        try:
-            graph = self.to_graphviz()
-        except ModuleNotFoundError as error:
-            if error.name != "graphviz":
-                raise
-            return None
-
-        from graphviz import ExecutableNotFound  # noqa: PLC0415
-
-        try:
-            return graph.pipe(format="svg", encoding="utf-8")
-        except ExecutableNotFound:
-            return None
-
-    def _repr_html_(self) -> str | None:
-        """Return inline SVG for HTML frontends, including Sphinx Gallery."""
-        svg = self._repr_svg_()
-        if svg is None:
-            return None
-        # HTML embeds the SVG element without the XML declaration or doctype.
-        return svg[svg.index("<svg") :]
 
     @property
     def group_delay(self) -> float:
