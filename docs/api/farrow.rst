@@ -68,15 +68,16 @@ Frequency is normalized to Nyquist, and delays are in samples. ``lengths``
 specifies the number of taps in each branch, so the polynomial order is
 ``len(lengths)-1``. Branches may have different lengths and parity.
 ``tap_offsets`` specifies integer starting positions on the physical tap axis.
-The default offsets are zero, meaning left alignment. For example, lengths
-``[9, 7, 5]`` with offsets ``[0, 1, 2]`` share a center at sample four.
+By default, :math:`o_p=\left\lfloor\frac{\max_q L_q-L_p}{2}\right\rfloor`.
+For example, lengths ``[9, 7, 5]`` get offsets ``[0, 1, 2]`` and share a
+center at sample four. If the length difference is odd, the shorter branch
+is centered half a sample earlier. Pass explicit zeros for left alignment.
 
 The default desired response is :math:`D\left(f,\mu\right)=\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``. The
 default ``base_delay`` is half the largest occupied tap index. Thus the delay
 grid supplies the variable part, not the complete filter delay. Symmetry is
 optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
-polynomial branches, respectively. Centers are determined by lengths and
-offsets, so choosing physically aligned centers is the caller's responsibility.
+polynomial branches, respectively. Symmetry is local to each branch.
 
 Basic use
 ---------
@@ -203,7 +204,8 @@ ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 :class:`FarrowCoefficientObjective("l1") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|` over selected branches.
 :class:`FarrowCoefficientObjective("nonzero") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\mathbf{1}_{c_{p,n}\ne0}` using
 binary indicators. The latter requires finite coefficient bounds on the selected
-branches. It counts symmetric copies separately, so it is not a hardware-specific
+branches. A mirrored pair shares one indicator but contributes two taps when
+active; an unpaired center contributes one. This is not a hardware-specific
 multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 ``to_constraint(bound)``; the corresponding explicit constraint is
 :class:`~fird.farrow.FarrowCoefficientNormConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,

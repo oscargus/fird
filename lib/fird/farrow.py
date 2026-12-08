@@ -732,6 +732,11 @@ class FarrowDCConstraint(FarrowConstraint):
             )
 
 
+def _indicator_taps(designer: "FarrowDesigner", p: int) -> range:
+    length = designer.lengths[p]
+    return range(length // 2 if designer.symmetry[p] is not None else 0, length)
+
+
 def _complexity_terms(
     designer: "FarrowDesigner",
     norm: Literal["l1", "nonzero"],
@@ -757,27 +762,33 @@ def _complexity_terms(
         # Create indicators lazily per selected branch, so unrelated branches
         # do not require coefficient bounds.
         model.nonzero_coefficients = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
+    terms = []
     for p in selected:
-        for n in range(designer.lengths[p]):
-            if (p, n) in model.nonzero_coefficients:
-                continue
-            var = model.coefficients[p, n]
-            if var.lb is None or var.ub is None:
-                raise ValueError(
-                    "nonzero complexity requires finite coefficient bounds on selected subfilters"
-                )
+        for n in _indicator_taps(designer, p):
+            mirror = (
+                designer.lengths[p] - 1 - n if designer.symmetry[p] is not None else n
+            )
+            taps = (n,) if n == mirror else (n, mirror)
+            fresh = (p, n) not in model.nonzero_coefficients
             indicator = model.nonzero_coefficients[p, n]
-            if var.lb > 0 or var.ub < 0:
-                indicator.fix(1)
-            elif var.lb == var.ub == 0:
+            terms.append(len(taps) * indicator)
+            if not fresh:
+                continue
+            if designer.symmetry[p] == "odd" and n == mirror:
                 indicator.fix(0)
-            model.constraints.add(var >= var.lb * indicator)
-            model.constraints.add(var <= var.ub * indicator)
-    return [
-        model.nonzero_coefficients[p, n]
-        for p in selected
-        for n in range(designer.lengths[p])
-    ]
+            for tap in taps:
+                var = model.coefficients[p, tap]
+                if var.lb is None or var.ub is None:
+                    raise ValueError(
+                        "nonzero complexity requires finite coefficient bounds on selected subfilters"
+                    )
+                if var.lb > 0 or var.ub < 0:
+                    indicator.fix(1)
+                elif var.lb == var.ub == 0:
+                    indicator.fix(0)
+                model.constraints.add(var >= var.lb * indicator)
+                model.constraints.add(var <= var.ub * indicator)
+    return terms
 
 
 class FarrowCoefficientObjective(FarrowObjective):
@@ -851,7 +862,7 @@ def _filter_orders(
             continue
         order = model.subfilter_orders[p]
         order.setub(designer.lengths[p] - 1)
-        for n in range(designer.lengths[p]):
+        for n in _indicator_taps(designer, p):
             weight = (
                 n
                 if designer.symmetry[p] is None
@@ -1042,8 +1053,9 @@ class FarrowDesigner:
         Complex designs require :class:`~fird.bound.FarrowComplexBound` with
         separate component intervals.
     tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
-        Nonnegative starting tap of each branch. Defaults to zero (left aligned).
-        To center lengths [9, 7, 5] on sample 4, use offsets [0, 1, 2].
+        Nonnegative starting tap of each branch. Defaults to half the difference
+        from the longest branch length, rounded down to a whole sample.
+        For lengths [9, 7, 5] this gives [0, 1, 2]. Pass zeros for left alignment.
     fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients. An integer
         applies to all branches; a sequence allows mixed continuous/integer branches.
@@ -1099,11 +1111,11 @@ class FarrowDesigner:
         if not self.lengths:
             raise ValueError("lengths must contain at least one subfilter")
         count = len(self.lengths)
-        self.tap_offsets = (
-            tuple(0 for _ in self.lengths)
-            if tap_offsets is None
-            else tuple(_integer(n, "tap offset") for n in tap_offsets)
-        )
+        if tap_offsets is None:
+            longest = max(self.lengths)
+            self.tap_offsets = tuple((longest - length) // 2 for length in self.lengths)
+        else:
+            self.tap_offsets = tuple(_integer(n, "tap offset") for n in tap_offsets)
         if len(self.tap_offsets) != count:
             raise ValueError("tap_offsets must have one entry per subfilter")
         if fractional_bits is None or isinstance(fractional_bits, Integral):
@@ -1601,7 +1613,7 @@ def _farrow_complexity(
         for p in selected:
             length = designer.lengths[p]
             symmetric = designer.symmetry[p] is not None
-            taps = list(range(length // 2 if symmetric else 0, length))
+            taps = _indicator_taps(designer, p)
             cost += adder_weight * _adder_cost(
                 model,
                 p,

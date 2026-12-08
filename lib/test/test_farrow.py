@@ -551,3 +551,39 @@ def test_continuous_subfilters_seed_fixed_point_with_reused_solver() -> None:
     warm_cost = fixed.objective_value
     pyo.assert_optimal_termination(fixed.solve())
     assert fixed.objective_value == pytest.approx(warm_cost)
+
+
+@pytest.mark.parametrize("symmetry", ["odd", "even", "conjugate", None])
+@pytest.mark.parametrize("length", [4, 5])
+def test_mirrored_sparsity_indicators(symmetry: str | None, length: int) -> None:
+    objective = FarrowCoefficientObjective("nonzero")
+    designer = FarrowDesigner(
+        [length],
+        objective,
+        objective.to_constraint(length),
+        symmetry=[symmetry],
+        bounds=FarrowBound(lower=-1, upper=1),
+    )
+    indicators = designer.problem.nonzero_coefficients
+    start = length // 2 if symmetry is not None else 0
+    assert set(indicators) == {(0, n) for n in range(start, length)}
+    designer.problem.coefficients[0, 0].fix(1)
+    center_active = length % 2 and symmetry != "odd"
+    if center_active:
+        designer.problem.coefficients[0, length // 2].fix(1)
+    pyo.assert_optimal_termination(designer.solve())
+    expected = (1 if symmetry is None else 2) + center_active
+    assert designer.objective_value == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("offsets", "expected"), [(None, (1, 0, 2)), ([0, 0, 0], (0, 0, 0))]
+)
+def test_default_offsets_center_on_longest_branch(
+    offsets: list[int] | None, expected: tuple[int, ...]
+) -> None:
+    designer = FarrowDesigner(
+        [5, 8, 4], FarrowMinimaxObjective([0], [0]), tap_offsets=offsets
+    )
+    assert designer.tap_offsets == expected
+    assert designer.base_delay == 3.5

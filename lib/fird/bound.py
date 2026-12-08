@@ -655,8 +655,8 @@ class _CoefficientBoundSolver:
         Returns
         -------
         :class:`list` of :class:`~pyomo.opt.results.results_.SolverResults`
-            Two results per coefficient, minimum then maximum, in get_bounds
-            order. Every coefficient is solved, including fixed coefficients.
+            Minimum then maximum for each coefficient component optimized.
+            Farrow results omit endpoints inferred from branch symmetry.
 
         Raises
         ------
@@ -979,7 +979,9 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
     Parameters follow :class:`~fird.farrow.FarrowDesigner` without an objective: ``lengths`` and
     ``constraints``, plus bounds, tap_offsets, fractional_bits, symmetry, base_delay,
     and gain. All branch coefficients are bounded, including symmetric copies.
-    There are two solves per local real tap, or four per complex tap. All real
+    Only one component of each mirrored tap pair needs endpoint solves per
+    real or imaginary part. Antisymmetric center components have zero bounds.
+    All real
     component endpoints precede all imaginary endpoints. The default solver is SCIP for quadratic
     response bounds and HiGHS for linear specifications, including MILP.
 
@@ -992,7 +994,8 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
     bounds : :class:`~fird.bound.FarrowBound` or :class:`~fird.bound.FarrowComplexBound`, optional
         Initial native coefficient bounds, as in :class:`~fird.farrow.FarrowDesigner`.
     tap_offsets : :class:`~collections.abc.Sequence` of :class:`int`, optional
-        Nonnegative starting tap of each branch; defaults to zero.
+        Nonnegative branch starts; omitted offsets center the branches as in
+        :class:`~fird.farrow.FarrowDesigner`.
     fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients.
     coefficient_domain : :obj:`Literal["real", "complex"] <typing.Literal>`, default: "real"
@@ -1036,16 +1039,44 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         self.lengths = designer.lengths
         self.tap_offsets = designer.tap_offsets
         self.coefficient_domain = coefficient_domain
-        coefficients = list(designer.problem.coefficients.values())
-        scales = [designer._scales[p] for p, _ in designer.problem.coefficients]
+        components = [designer.problem.coefficients]
         if coefficient_domain == "complex":
-            coefficients += list(designer.problem.coefficients_imag.values())
-            scales *= 2
-        super().__init__(
-            designer.problem,
-            coefficients,
-            scales,
-        )
+            components.append(designer.problem.coefficients_imag)
+        coefficients, scales = [], []
+        indices, signs = [], []
+        for variables in components:
+            for p, (length, kind) in enumerate(
+                zip(self.lengths, designer.symmetry, strict=True)
+            ):
+                odd = kind == "odd" or (
+                    kind == "conjugate" and variables is not components[0]
+                )
+                start = len(coefficients)
+                for n in range(length):
+                    mirror = length - 1 - n if kind is not None else n
+                    if n == mirror and odd:
+                        indices.append(-1)  # Appended zero in _bounds.
+                        signs.append(1)
+                        continue
+                    if n <= mirror:
+                        coefficients.append(variables[p, n])
+                        scales.append(designer._scales[p])
+                    indices.append(start + min(n, mirror))
+                    signs.append(-1 if odd and n > mirror else 1)
+        if not coefficients:
+            # Even an entirely structural-zero layout can have infeasible constraints.
+            coefficients.append(designer.problem.coefficients[0, 0])
+            scales.append(designer._scales[0])
+        self._endpoint_indices = np.asarray(indices)
+        self._endpoint_signs = np.asarray(signs)
+        super().__init__(designer.problem, coefficients, scales)
+
+    def _bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        lower, upper = super()._bounds()
+        lo = np.append(lower, 0.0)[self._endpoint_indices]
+        hi = np.append(upper, 0.0)[self._endpoint_indices]
+        negate = self._endpoint_signs < 0
+        return np.where(negate, -hi, lo), np.where(negate, -lo, hi)
 
     def get_bounds(
         self, *, component: Literal["real", "imag"] | None = None

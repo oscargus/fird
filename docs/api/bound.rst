@@ -119,8 +119,13 @@ symmetry copies, and preserve unequal lengths and mixed branch precisions.
 Offsets do not add padded entries. See :ref:`fir-complex-symmetry` for the
 distinction between ordinary and conjugate symmetry.
 
-There are four endpoint solves per represented complex tap, including fixed
-components. The ``results`` list contains all real-component minimum/maximum
+For FIR, there are four endpoint solves per represented complex tap, including
+fixed components. For Farrow, only the first tap of each mirrored pair needs
+optimization: an even mirror copies its interval, and an odd mirror maps
+:math:`\left[l,u\right]` to :math:`\left[-u,-l\right]`. An antisymmetric
+center has zero bounds without an endpoint solve. If every component is such
+a center, one minimum/maximum pair is retained to check feasibility.
+The ``results`` list contains all solved real-component minimum/maximum
 pairs first, followed by all imaginary-component pairs in the same tap order.
 Every endpoint uses the same feasible set; a failure clears the complete bounds,
 so neither component can be read from an incomplete solve. Values are physical
@@ -255,7 +260,7 @@ endpoints do not describe the correlations between coefficients, so arbitrary
 points in the coefficient box need not satisfy the original specification.
 Sampled response constraints still apply only at the design samples.
 
-``solve()`` performs two solves per coefficient and returns the results in
+``solve()`` performs two solves per optimized coefficient component and returns the results in
 minimum/maximum order. Linear models, including MILP, select HiGHS; quadratic
 constraints select SCIP. Pass a solver name or configured Pyomo solver to
 override this choice. Every solve must terminate optimally. Infeasibility,

@@ -126,7 +126,7 @@ def test_farrow_complex_branch_symmetry_and_offsets() -> None:
     for (p, _), var in solver.problem.coefficients_imag.items():
         var.setlb(-1 if p == 0 else -4)
         var.setub(1 if p == 0 else 4)
-    assert len(solver.solve()) == 20
+    assert len(solver.solve()) == 10
     real_lower, real_upper = solver.get_bounds(component="real")
     imag_lower, imag_upper = solver.get_bounds(component="imag")
     for p, length in enumerate([3, 2]):

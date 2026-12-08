@@ -235,10 +235,24 @@ def test_farrow_symmetry_and_per_tap_bounds() -> None:
         base_delay=1.5,
         bounds=FarrowBound(lower=-1, upper=1),
     )
-    bound_solver.solve()
+    # Constraints on the non-representative taps still affect the endpoints.
+    for p in (0, 1):
+        bound_solver.problem.coefficients[p, 2].setlb(1)  # 0.25 in physical units
+    assert len(bound_solver.solve()) == 6
     lower, upper = bound_solver.get_bounds()
-    np.testing.assert_allclose(lower, [[-1, -1, -1], [-1, 0, -1]])
-    np.testing.assert_allclose(upper, [[1, 1, 1], [1, 0, 1]])
+    np.testing.assert_allclose(lower, [[0.25, -1, 0.25], [-1, 0, 0.25]])
+    np.testing.assert_allclose(upper, [[1, 1, 1], [-0.25, 0, 1]])
+
+
+def test_farrow_structural_zero_bounds_check_feasibility() -> None:
+    solver = FarrowBoundSolver([1], symmetry=["odd"])
+    solver.solve()
+    np.testing.assert_array_equal(solver.get_bounds(), [[[0]], [[0]]])
+    solver.problem.coefficients[0, 0].setlb(1)
+    with pytest.raises(RuntimeError, match="Could not solve"):
+        solver.solve()
+    with pytest.raises(RuntimeError, match="successfully"):
+        solver.get_bounds()
 
 
 def test_farrow_selected_branch_array_bounds() -> None:
