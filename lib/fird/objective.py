@@ -16,19 +16,28 @@ from fird._adder_graph import _fir_sharing_adders
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
 from fird._magnitude import (
-    _MagnitudeSpecification,
+    _MagnitudeTarget,
     _piecewise_magnitude_samples,
     _power_rows,
 )
 from fird._response import (
     _chirp_integral,
+    _DelayTarget,
+    _DerivativeTarget,
     _differentiator_samples,
     _FIRResponseSpecification,
     _fractional_delay_samples,
     _response_method,
     _sampled_error_bounds,
 )
-from fird._specification import ResponseFunction, _sample_bands
+from fird._specification import (
+    ResponseFunction,
+    _BandTarget,
+    _frequency_grid,
+    _FunctionTarget,
+    _sample_bands,
+    _SampledAmplitudeTarget,
+)
 from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
@@ -364,9 +373,7 @@ class MinimaxObjective(Objective):
 
 
 # The AST-based hook cannot resolve the inherited constructor's parameters.
-class MagnitudeMinimaxObjective(
-    _MagnitudeSpecification, Objective
-):  # numpydoc ignore=PR02
+class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore=PR02
     r"""
     Minimize sampled weighted magnitude error without specifying phase.
 
@@ -455,9 +462,7 @@ class MagnitudeMinimaxObjective(
         )
 
 
-class PowerLeastSquaresObjective(
-    _MagnitudeSpecification, Objective
-):  # numpydoc ignore=PR02
+class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignore=PR02
     r"""
     Minimize sampled weighted squared power-response error.
 
@@ -756,7 +761,7 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
         )
 
 
-class FractionalDelayObjective(ResponseMinimaxObjective):
+class FractionalDelayObjective(_DelayTarget, ResponseMinimaxObjective):
     r"""
     Minimize sampled peak error to a causal fractional-delay response.
 
@@ -841,7 +846,7 @@ class FractionalDelayObjective(ResponseMinimaxObjective):
         )
 
 
-class DifferentiatorObjective(ResponseMinimaxObjective):
+class DifferentiatorObjective(_DerivativeTarget, ResponseMinimaxObjective):
     r"""
     Minimize sampled peak error to a delayed differentiator response.
 
@@ -976,6 +981,34 @@ class ChromaticDispersionObjective(Objective):
     """
 
     _supports_complex_response = True
+
+    def target_response(
+        self, frequencies: npt.ArrayLike, *, physical_order: int | None = None
+    ) -> np.ndarray:
+        """
+        Evaluate the ideal unit-magnitude dispersion response.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+        physical_order : :class:`int`, optional
+            Physical filter order when the delay is implicit.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        delay = self.delay
+        if delay is None:
+            if physical_order is None or physical_order < 0:
+                raise ValueError(
+                    "a nonnegative physical_order is required for implicit delay"
+                )
+            delay = physical_order / 2
+        omega = np.pi * _frequency_grid(frequencies)
+        return np.exp(1j * (self.dispersion * omega**2 - delay * omega))
 
     def __init__(
         self,
@@ -1182,7 +1215,7 @@ class ChromaticDispersionObjective(Objective):
         )
 
 
-class LinearObjective(Objective):
+class LinearObjective(_SampledAmplitudeTarget, Objective):
     r"""
     Minimize sampled weighted peak signed-amplitude error.
 
@@ -1408,7 +1441,7 @@ def _exponential_moments(
     return moments * (halfwidth * np.exp(1j * rates * midpoint))
 
 
-class PiecewiseQuadraticObjective(Objective):
+class PiecewiseQuadraticObjective(_BandTarget, Objective):
     r"""
     Minimize analytically integrated weighted squared response error.
 
@@ -1893,6 +1926,13 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
                 desired.extend([self._function(lower), self._function(upper)])
         super().__init__(bounds, desired)
 
+    def _band_values(
+        self, grid: np.ndarray, bounds: Sequence, desired: Sequence
+    ) -> np.ndarray:
+        if desired[0] == desired[1]:
+            return np.full_like(grid, desired[0])
+        return np.array([self._function(f) for f in grid])
+
     def _target_integrals(
         self,
         rates: npt.NDArray[np.float64],
@@ -2018,7 +2058,7 @@ class RootRaisedCosineQuadraticObjective(RaisedCosineQuadraticObjective):
         self._initialize_cosine(rolloff, sps, root=True)
 
 
-class PiecewiseLinearObjective(LinearObjective):
+class PiecewiseLinearObjective(_BandTarget, LinearObjective):
     r"""
     Minimize sampled weighted peak error against piecewise-linear targets.
 
@@ -2159,7 +2199,7 @@ class PiecewiseLinearObjective(LinearObjective):
                 ax.axvspan(*b, color="k", alpha=0.1)
 
 
-class FunctionLinearObjective(LinearObjective):
+class FunctionLinearObjective(_FunctionTarget, LinearObjective):
     """
     Minimize sampled weighted peak error using a callable band specification.
 

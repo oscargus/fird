@@ -25,7 +25,6 @@ filter_order = 20
 delay = filter_order / 2
 band = (-0.8, 0.8)
 frequencies = np.linspace(*band, 2001)
-omega = np.pi * frequencies
 fig, rows = plt.subplots(3, 3, figsize=(12, 8), layout="constrained")
 for (order, symmetry), axes in zip(
     [(1, "odd"), (2, "even"), (0.5, "none")], rows, strict=True
@@ -34,7 +33,7 @@ for (order, symmetry), axes in zip(
     designer = FIRDesigner(filter_order, objective, symmetry=symmetry)
     pyo.assert_optimal_termination(designer.solve())
     response = designer.frequency_response(frequencies)
-    target = (1j * omega) ** order * np.exp(-1j * omega * delay)
+    target = objective.target_response(frequencies)
 
     objective.plot(axes[0], frequency_scale=1, linestyle="--", label="Target")
     axes[0].plot(frequencies, abs(response), label="Designed", alpha=0.75)

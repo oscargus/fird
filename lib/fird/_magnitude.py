@@ -15,7 +15,7 @@ from fird._response import _diagonal_quadratic
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
-from fird._specification import _sample_bands
+from fird._specification import _frequency_grid, _sample_bands, _sample_indices
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -84,6 +84,7 @@ class _MagnitudeSpecification:
             raise ValueError(
                 "frequencies must be a nonempty finite 1D array in [-1, 1]"
             )
+        self._target_function = desired_values if callable(desired_values) else None
         self.desired_values = self._values(desired_values, "desired_values")
         self.weights = self._values(weights, "weights")
         if np.any(self.weights <= 0):
@@ -106,14 +107,54 @@ class _MagnitudeSpecification:
             if "c" not in kwargs:
                 kwargs["color"] = line.get_color()
 
-    def _values(self, values: npt.ArrayLike | Callable, name: str) -> np.ndarray:
+    def _values(
+        self, values: npt.ArrayLike | Callable, name: str, shape: tuple | None = None
+    ) -> np.ndarray:
         values = values(self.frequencies) if callable(values) else values
         if np.iscomplexobj(values):
             raise ValueError(f"{name} must be real")
-        values = np.array(np.broadcast_to(values, self.frequencies.shape), dtype=float)
+        values = np.array(
+            np.broadcast_to(values, self.frequencies.shape if shape is None else shape),
+            dtype=float,
+        )
         if not np.all(np.isfinite(values)) or np.any(values < 0):
             raise ValueError(f"{name} must be finite and nonnegative")
         return values
+
+
+class _MagnitudeTarget(_MagnitudeSpecification):
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Return target magnitudes or powers in the native units of this objective.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        grid = _frequency_grid(frequencies)
+        if np.array_equal(grid, self.frequencies):
+            return self.desired_values.copy()
+        if self._plot_counts is not None:
+            result = np.full(grid.shape, np.nan)
+            start = 0
+            for count in self._plot_counts:
+                band = slice(start, start + count)
+                f = self.frequencies[band]
+                inside = (grid >= f[0]) & (grid <= f[-1])
+                result[inside] = np.interp(grid[inside], f, self.desired_values[band])
+                start += count
+            return result
+        if self._target_function is not None:
+            return self._values(
+                self._target_function(grid), "desired_values", grid.shape
+            )
+        return self.desired_values[_sample_indices(grid, self.frequencies)]
 
 
 def _power_rows(problem: pyo.ConcreteModel, frequencies: np.ndarray) -> list:

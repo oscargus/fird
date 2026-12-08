@@ -12,6 +12,8 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
+from fird._specification import _frequency_grid, _sample_indices
+
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
@@ -86,7 +88,13 @@ def _differentiator_samples(
     if not np.isfinite(order) or order < 0:
         raise ValueError("order must be finite and nonnegative")
     frequencies, phase = _fractional_delay_samples(frequency_range, delay, points)
-    return frequencies, (1j * np.pi * frequencies) ** order * phase
+    return frequencies, _differentiator_target(frequencies, order, phase)
+
+
+def _differentiator_target(
+    frequencies: np.ndarray, order: float, phase: np.ndarray
+) -> np.ndarray:
+    return (1j * np.pi * frequencies) ** order * phase
 
 
 def _chirp_integral(
@@ -253,6 +261,45 @@ def _diagonal_quadratic(
     )
 
 
+class _DelayTarget:
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Evaluate the ideal causal delay response.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        return np.exp(-1j * np.pi * _frequency_grid(frequencies) * self.delay)
+
+
+class _DerivativeTarget:
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Evaluate the ideal delayed differentiator.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        grid = _frequency_grid(frequencies)
+        return _differentiator_target(
+            grid, self.order, np.exp(-1j * np.pi * grid * self.delay)
+        )
+
+
 class _FIRResponseSpecification:
     _supports_complex_response = True
 
@@ -291,6 +338,30 @@ class _FIRResponseSpecification:
         if not np.all(np.isfinite(result)):
             raise ValueError(f"{name} must be finite")
         return result
+
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Evaluate a callable target or look up specified design samples.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        grid = _frequency_grid(frequencies)
+        if callable(self.desired_values):
+            values = np.broadcast_to(
+                np.asarray(self.desired_values(grid), dtype=complex), grid.shape
+            )
+            if not np.all(np.isfinite(values)):
+                raise ValueError("desired_values must be finite")
+            return values.copy()
+        return self.desired_values[_sample_indices(grid, self.frequencies)]
 
     def _target_values(self) -> np.ndarray:
         desired = self.desired_values

@@ -36,6 +36,7 @@ from fird._solver_log import (
 )
 from fird._solver_scaling import _solver_scaling
 from fird._solver_start import _initial_taps, _start_solver
+from fird._specification import _frequency_grid, _sample_indices
 from fird._spt import (
     SPTEntry,
     _seed_spt,
@@ -169,14 +170,52 @@ class _ResponseSpecification:
             raise ValueError(f"{name} must be finite")
         return result
 
-    def _errors(self, designer: "FarrowDesigner") -> list[tuple]:
-        f = self.frequencies[:, None]
-        mu = self.delays[None, :]
+    def target_response(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        *,
+        base_delay: float | None = None,
+    ) -> np.ndarray:
+        """
+        Evaluate the complex target on a Cartesian frequency-delay grid.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+        delays : 1D :obj:`~numpy.typing.ArrayLike`
+            Fractional delays in samples.
+        base_delay : :class:`float`, optional
+            Designer base delay, required for the implicit delay target.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Complex targets with one frequency per row and one delay per column.
+        """
+        f = _frequency_grid(frequencies)
+        mu = _vector(delays, "delays")
         desired = self.desired_values
         if desired is None:
-            desired = np.exp(-1j * np.pi * f * (designer.base_delay + mu))
-        elif callable(desired):
-            desired = self._values(desired(f, mu), "desired_values", dtype=complex)
+            if base_delay is None or not np.isfinite(base_delay):
+                raise ValueError("the default target requires a finite base_delay")
+            return np.exp(-1j * np.pi * f[:, None] * (base_delay + mu))
+        if callable(desired):
+            values = np.asarray(desired(f[:, None], mu[None, :]), dtype=complex)
+            if not np.all(np.isfinite(values)):
+                raise ValueError("desired_values must be finite")
+            return np.broadcast_to(values, (f.size, mu.size)).copy()
+        return desired[
+            np.ix_(
+                _sample_indices(f, self.frequencies), _sample_indices(mu, self.delays)
+            )
+        ]
+
+    def _errors(self, designer: "FarrowDesigner") -> list[tuple]:
+        desired = self.target_response(
+            self.frequencies, self.delays, base_delay=designer.base_delay
+        )
         basis = designer._basis(self.frequencies, self.delays)
         components = list(designer._normalized_coefficient_components())
         return _complex_errors(basis, components, np.asarray(desired), self.weights)
@@ -796,6 +835,34 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
     """
 
     _supports_complex_coefficients = True
+
+    def target_response(
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        *,
+        base_delay: float | None = None,
+    ) -> np.ndarray:
+        """
+        Evaluate the complex target on a Cartesian frequency-delay grid.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+        delays : 1D :obj:`~numpy.typing.ArrayLike`
+            Fractional delays in samples.
+        base_delay : :class:`float`, optional
+            Designer base delay, required for the implicit delay target.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Complex targets with one frequency per row and one delay per column.
+        """
+        return self._objective.target_response(
+            frequencies, delays, base_delay=base_delay
+        )
 
     def __init__(
         self,

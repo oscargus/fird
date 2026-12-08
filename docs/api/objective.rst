@@ -7,6 +7,24 @@ combinations. This preserves specification weights and reported objective units.
 The solve-time ``constraint_scale`` similarly scales active constraint equations.
 See :ref:`solver-scaling`.
 
+Reading the desired response
+----------------------------
+
+Call ``target_response(frequencies)`` on a response objective or its matching
+response-error constraint to obtain the target, without solving or plotting.
+The result uses the specification's native units: signed zero-phase amplitude,
+magnitude, power, or complex response. It excludes weights and error limits.
+Specifications that only bound coefficients, hardware costs, or a magnitude
+interval do not have a unique response target.
+
+Analytic targets such as :class:`~fird.objective.DifferentiatorObjective` can
+be evaluated on an independent grid. Explicit sample arrays support lookup at
+design samples, not interpolation. Piecewise linear targets interpolate within
+each band and return NaN in gaps. At a shared edge, a bandwise lookup uses the
+later band. For :class:`~fird.farrow.FarrowMinimaxObjective`, pass frequencies
+and delays separately; for its default delay target also supply the designer's
+``base_delay``. The result has one row per frequency and one column per delay.
+
 Sampled signed-amplitude objectives
 -----------------------------------
 

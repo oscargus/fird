@@ -33,11 +33,6 @@ fractional_delay = 0.25
 delay = filter_order / 2 + fractional_delay
 
 
-def desired_response(frequencies: np.ndarray) -> np.ndarray:
-    """Return the ideal causal fractional-delay response."""
-    return np.exp(-1j * np.pi * frequencies * delay)
-
-
 objective = FractionalDelayObjective(frequency_range, delay, points=frequency_points)
 constraint = FractionalDelayConstraint(
     frequency_range, delay, error_bound=0.02, points=frequency_points
@@ -56,7 +51,7 @@ print(f"Sampled peak complex error: {designer.objective_value:.6g}")
 # exactly at Nyquist.
 frequencies = np.linspace(*frequency_range, 4001)
 response = designer.frequency_response(frequencies)
-target = desired_response(frequencies)
+target = objective.target_response(frequencies)
 error = np.abs(response - target)
 print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 

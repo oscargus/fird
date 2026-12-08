@@ -17,6 +17,8 @@ from fird._magnitude import (
     _power_rows,
 )
 from fird._response import (
+    _DelayTarget,
+    _DerivativeTarget,
     _diagonal_quadratic,
     _differentiator_samples,
     _FIRResponseSpecification,
@@ -24,7 +26,13 @@ from fird._response import (
     _response_method,
     _sampled_error_bounds,
 )
-from fird._specification import ResponseFunction, _sample_bands
+from fird._specification import (
+    ResponseFunction,
+    _BandTarget,
+    _FunctionTarget,
+    _sample_bands,
+    _SampledAmplitudeTarget,
+)
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
@@ -389,7 +397,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         )
 
 
-class FractionalDelayConstraint(ResponseErrorConstraint):
+class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
     r"""
     Bound sampled error to a causal fractional-delay response.
 
@@ -469,7 +477,7 @@ class FractionalDelayConstraint(ResponseErrorConstraint):
         )
 
 
-class DifferentiatorConstraint(ResponseErrorConstraint):
+class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
     r"""
     Bound sampled error to a delayed differentiator response.
 
@@ -571,6 +579,22 @@ class ResponseLeastSquaresConstraint(Constraint):
     _supports_complex_response = True
     _objective: "ResponseLeastSquaresObjective | ChromaticDispersionObjective"
 
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Return the desired response, not the aggregate error bound.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        return self._objective.target_response(frequencies)
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -647,6 +671,28 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
     regularization : :class:`float`, default: 0
         Nonnegative normalized full-tap energy penalty, included in the bound.
     """
+
+    def target_response(
+        self, frequencies: npt.ArrayLike, *, physical_order: int | None = None
+    ) -> np.ndarray:
+        """
+        Return the desired response, not the aggregate error bound.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+        physical_order : :class:`int`, optional
+            Physical filter order when the delay is implicit.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        return self._objective.target_response(
+            frequencies, physical_order=physical_order
+        )
 
     def __init__(
         self,
@@ -816,6 +862,22 @@ class PiecewiseQuadraticConstraint(Constraint):
     gain multiplier squared. This can produce a nonconvex quadratic constraint.
     """
 
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Return the desired response, not the aggregate error bound.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        return self._objective.target_response(frequencies)
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -913,7 +975,7 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
         self._objective = FunctionQuadraticObjective(bounds, function, sample_number)
 
 
-class LinearConstraint(Constraint):
+class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     r"""
     Bound sampled signed zero-phase amplitude.
 
@@ -1107,7 +1169,7 @@ class LinearConstraint(Constraint):
             )
 
 
-class PiecewiseLinearConstraint(LinearConstraint):
+class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
     r"""
     Bound sampled signed amplitude around piecewise-linear band targets.
 
@@ -1310,7 +1372,7 @@ class PiecewiseFunctionConstraint(LinearConstraint):
             LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(ax, **kwargs)
 
 
-class FunctionLinearConstraint(LinearConstraint):
+class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
     """
     Bound sampled signed amplitude using one callable across all bands.
 
