@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from fird.bound import FarrowBound, FarrowBoundSolver
-from fird.farrow import FarrowDCConstraint, FarrowResponseConstraint
+from fird.farrow import FarrowDCConstraint, FarrowMinimaxConstraint
 
 # %%
 # Align the branch centers at tap two. The response constraint's linear
@@ -21,7 +21,7 @@ solver = FarrowBoundSolver(
     [5, 3, 3],
     [
         FarrowDCConstraint(),
-        FarrowResponseConstraint(
+        FarrowMinimaxConstraint(
             [0, 0.3, 0.6],
             [-0.5, 0, 0.5],
             0.25,

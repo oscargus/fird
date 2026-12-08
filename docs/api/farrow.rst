@@ -79,6 +79,19 @@ grid supplies the variable part, not the complete filter delay. Symmetry is
 optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
 polynomial branches, respectively. Symmetry is local to each branch.
 
+Uniform sampled grids can be specified directly with
+:class:`~fird.farrow.FarrowUniformMinimaxObjective` and
+:class:`~fird.farrow.FarrowUniformMinimaxConstraint`. For example,
+``FarrowUniformMinimaxObjective(0.6, frequency_points=45, delay_points=11)``
+samples frequencies from zero to 0.6 and delays from -0.5 to 0.5. Use
+``delay_bounds=0.25`` for a symmetric quarter-sample range, or pass two
+endpoints to either axis for an asymmetric interval.
+Assign to ``frequency_points``, ``delay_points``, ``frequency_bounds``, or
+``delay_bounds`` to change the grid before constructing the next designer.
+Resizing an axis preserves constant sample data but rejects arrays that vary
+along that axis rather than silently interpolating them. Existing solver models
+are not rebuilt by editing a specification.
+
 Basic use
 ---------
 
@@ -144,10 +157,12 @@ each design point. Increasing ``projection_count`` reduces conservatism;
 the worst radial factor is :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, where :math:`K` is ``projection_count``. This formulation is
 an LP, or a MILP for integer coefficients.
 
-:class:`~fird.farrow.FarrowResponseConstraint` imposes a hard error bound with the same two
+:class:`~fird.farrow.FarrowMinimaxConstraint` imposes a hard error bound with the same two
 methods. Its bounds have amplitude units and apply after weighting. Multiple
 instances can describe different bands or delay regions. Convert a minimax
 objective into a hard bound with ``objective.to_constraint(bound)``.
+The uniform objective returns a uniform constraint whose grid can be edited
+independently.
 
 :class:`~fird.farrow.FarrowLeastSquaresObjective` minimizes the sampled sum :math:`\sum_{i,k}W_{i,k}\left|E_{i,k}\right|^2`.
 Here energy weights enter once; it is a sum rather than an integral.
@@ -208,7 +223,7 @@ branches. A mirrored pair shares one indicator but contributes two taps when
 active; an unpaired center contributes one. This is not a hardware-specific
 multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 ``to_constraint(bound)``; the corresponding explicit constraint is
-:class:`~fird.farrow.FarrowCoefficientNormConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
+:class:`~fird.farrow.FarrowCoefficientConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
 whereas the nonzero objective counts taps directly.
 
 :class:`~fird.farrow.FarrowFilterOrderObjective` minimizes subfilter orders.
@@ -298,6 +313,9 @@ Objectives
    :members:
    :show-inheritance:
 
+.. autoclass:: fird.farrow.FarrowUniformMinimaxObjective
+   :show-inheritance:
+
 .. autoclass:: fird.farrow.FarrowMinimaxObjective
    :members:
    :show-inheritance:
@@ -329,12 +347,12 @@ Objectives
 Constraints
 ^^^^^^^^^^^
 
-.. inheritance-diagram:: fird.farrow.FarrowResponseConstraint
+.. inheritance-diagram:: fird.farrow.FarrowMinimaxConstraint
    fird.farrow.FarrowLeastSquaresConstraint
    fird.farrow.FarrowStopbandEnergyConstraint
    fird.farrow.FarrowFixedCoefficientConstraint
    fird.farrow.FarrowDCConstraint
-   fird.farrow.FarrowCoefficientNormConstraint
+   fird.farrow.FarrowCoefficientConstraint
    fird.farrow.FarrowFilterOrderConstraint
    fird.farrow.FarrowComplexityConstraint
    fird.farrow.FarrowSPTTermConstraint
@@ -345,7 +363,10 @@ Constraints
    :members:
    :show-inheritance:
 
-.. autoclass:: fird.farrow.FarrowResponseConstraint
+.. autoclass:: fird.farrow.FarrowUniformMinimaxConstraint
+   :show-inheritance:
+
+.. autoclass:: fird.farrow.FarrowMinimaxConstraint
    :members:
    :show-inheritance:
 
@@ -365,7 +386,7 @@ Constraints
    :members:
    :show-inheritance:
 
-.. autoclass:: fird.farrow.FarrowCoefficientNormConstraint
+.. autoclass:: fird.farrow.FarrowCoefficientConstraint
    :members:
    :show-inheritance:
 
@@ -395,14 +416,14 @@ selected branch, in selection order. For example::
 
     from fird.bound import FarrowBound
     from fird.farrow import (
-        FarrowDesigner, FarrowResponseConstraint,
+        FarrowDesigner, FarrowMinimaxConstraint,
         FarrowSPTTermObjective, FarrowSPTTermConstraint,
     )
 
     designer = FarrowDesigner(
         [5, 3], FarrowSPTTermObjective(),
         [
-            FarrowResponseConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.2),
+            FarrowMinimaxConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.2),
             FarrowSPTTermConstraint(
                 max_terms=12, per_coefficient_terms=[2, [1, 2, 1]]
             ),

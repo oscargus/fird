@@ -19,17 +19,17 @@ from fird.designer import FarrowDesigner
 from fird.farrow import (
     FarrowCoefficientObjective,
     FarrowDCConstraint,
-    FarrowMinimaxObjective,
+    FarrowUniformMinimaxObjective,
 )
 
 # %%
-# Five polynomial branches, centered by default on sample 5. Branch :math:`p` multiplies :math:`\mu^p`.
+# Five polynomial branches, centered by default on sample 6. Branch :math:`p` multiplies :math:`\mu^p`.
 # Alternating symmetry reduces the independent coefficients. The total delay
-# is :math:`5+\mu` samples, with :math:`\mu\in\left[-0.5,0.5\right]`. Frequencies use Nyquist = 1.
+# is :math:`6+\mu` samples, with :math:`\mu\in\left[-0.5,0.5\right]`. Frequencies are normalized to Nyquist.
 lengths = [1, 13, 13, 13, 5]
-frequencies = np.linspace(0, 0.6, 45)
-delays = np.linspace(-0.5, 0.5, 11)
-specification = FarrowMinimaxObjective(frequencies, delays, method="linear")
+specification = FarrowUniformMinimaxObjective(
+    0.6, frequency_points=45, delay_points=11, method="linear"
+)
 
 # %%
 # Minimize peak error with exact DC gain but no coefficient bounds or
@@ -81,9 +81,7 @@ sparse = FarrowDesigner(
 )
 # Seed only the subfilter taps; the fixed-point design rounds each branch.
 pyo.assert_optimal_termination(
-    sparse.solve(
-        initial_coefficients=accurate.get_subfilters(), constraint_scale=100, log=True
-    )
+    sparse.solve(initial_coefficients=accurate.get_subfilters(), constraint_scale=100)
 )
 print(f"Sparse design nonzero taps: {sparse.objective_value:.0f}")
 print(f"Sparse design sampled error bound: {error_bound:.6g}")
@@ -96,8 +94,8 @@ for power, coefficients in enumerate(sparse.get_subfilters()):
 # Validate on a finer independent grid. The optimization bounds apply only at
 # design points; this check measures intersample peaks rather than assuming a
 # continuous-frequency or continuous-delay guarantee.
-fine_frequencies = np.linspace(0, 0.6, 401)
-fine_delays = np.linspace(-0.5, 0.5, 101)
+fine_frequencies = np.linspace(*specification.frequency_bounds, 401)
+fine_delays = np.linspace(*specification.delay_bounds, 101)
 target = np.exp(
     -1j * np.pi * fine_frequencies[:, None] * (accurate.base_delay + fine_delays)
 )
@@ -127,15 +125,14 @@ fig.tight_layout()
 plt.show()
 
 # %%
-# Compare group delay at the eleven constraint delays. Each horizontal grid
-# line marks an ideal total delay :math:`11+\mu`. Use the combined impulse
-# response so the subfilter tap offsets are included. Note that the fixed-point
-# solution may break the bounds here, due to the linearization. If that is a problem,
-# one can increase the number of angles or change to ``method="quadratic"`` for
-# the constraint.
+# Compare group delay at the constraint delays. Each horizontal grid line
+# marks an ideal total delay :math:`6+\mu`. Use the combined impulse response
+# so the subfilter tap offsets are included. The constraint limits sampled
+# complex-response error, not group-delay error.
 fig, axes = plt.subplots(
     1, 2, sharex=True, sharey=True, figsize=(10, 5), layout="constrained"
 )
+delays = specification.delays
 colors = plt.cm.viridis(np.linspace(0, 1, len(delays)))
 for ax, designer, title in zip(
     axes,

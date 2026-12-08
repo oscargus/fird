@@ -195,14 +195,14 @@ Farrow example::
     from fird.bound import FarrowBound, FarrowBoundSolver
     from fird.farrow import (
         FarrowDCConstraint,
-        FarrowResponseConstraint,
+        FarrowMinimaxConstraint,
     )
 
     bound_solver = FarrowBoundSolver(
         [5, 3, 3],
         [
             FarrowDCConstraint(),
-            FarrowResponseConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.25),
+            FarrowMinimaxConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.25),
         ],
         bounds=FarrowBound(lower=-2, upper=2),
         tap_offsets=[0, 1, 1], symmetry="alternating",

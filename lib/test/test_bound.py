@@ -17,7 +17,7 @@ from fird.farrow import (
     FarrowCoefficientObjective,
     FarrowDCConstraint,
     FarrowLeastSquaresObjective,
-    FarrowResponseConstraint,
+    FarrowMinimaxConstraint,
 )
 from fird.objective import L1CoefficientsObjective, MaxNonzeroCoefficientsObjective
 
@@ -219,7 +219,7 @@ def test_farrow_quadratic_bound_solver_and_gain() -> None:
         pytest.skip("No SCIP solver available")
     # |c/gain-1| <= .1 implies 1.8 <= c <= 2.2.
     bound_solver = FarrowBoundSolver(
-        [1], FarrowResponseConstraint([0], [0], 0.1), gain=2
+        [1], FarrowMinimaxConstraint([0], [0], 0.1), gain=2
     )
     assert len(bound_solver.solve()) == 2
     lower, upper = bound_solver.get_bounds()

@@ -57,6 +57,29 @@ def _vector(values: npt.ArrayLike, name: str) -> npt.NDArray[np.float64]:
     return result.copy()
 
 
+def _uniform_bounds(bounds: npt.ArrayLike, *, delay: bool) -> tuple[float, float]:
+    name = "delay" if delay else "frequency"
+    endpoints = np.atleast_1d(np.asarray(bounds))
+    if (
+        endpoints.shape not in ((1,), (2,))
+        or endpoints.dtype.kind not in "iuf"
+        or not np.all(np.isfinite(endpoints))
+    ):
+        raise ValueError(f"{name}_bounds must contain one or two finite real values")
+    if endpoints.size == 2:
+        lower, upper = endpoints
+    elif delay:
+        upper = float(endpoints[0])
+        lower = -upper
+    else:
+        lower, upper = sorted((0.0, endpoints[0]))
+    if lower > upper:
+        raise ValueError(f"{name}_bounds must specify an increasing interval")
+    if not delay and (lower < -1 or upper > 1):
+        raise ValueError("frequency_bounds must be within [-1, 1]")
+    return float(lower), float(upper)
+
+
 class FarrowConstraint(ABC):
     """Base for constraints on a Farrow design, separate from FIR constraints."""
 
@@ -257,7 +280,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         value = super().value(designer)
         return float(np.sqrt(max(0, value))) if self.method == "quadratic" else value
 
-    def to_constraint(self, bound: float) -> "FarrowResponseConstraint":
+    def to_constraint(self, bound: float) -> "FarrowMinimaxConstraint":
         """
         Bound the same weighted amplitude error by *bound*.
 
@@ -266,7 +289,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         bound : :class:`float`
             Nonnegative upper limit in the units reported by this objective.
         """
-        return FarrowResponseConstraint(
+        return FarrowMinimaxConstraint(
             self.frequencies,
             self.delays,
             bound,
@@ -277,7 +300,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         )
 
 
-class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
+class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
     r"""
     Bound weighted complex error on a frequency-delay grid.
 
@@ -338,6 +361,210 @@ class FarrowResponseConstraint(_ResponseSpecification, FarrowConstraint):
             self.error_bounds.ravel(),
             self.method,
             self.projection_count,
+        )
+
+
+class _UniformGrid:
+    def _init_grid(
+        self,
+        frequency_bounds: npt.ArrayLike,
+        delay_bounds: npt.ArrayLike,
+        frequency_points: int,
+        delay_points: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        self._frequency_bounds = _uniform_bounds(frequency_bounds, delay=False)
+        self._delay_bounds = _uniform_bounds(delay_bounds, delay=True)
+        return (
+            np.linspace(
+                *self.frequency_bounds,
+                _integer(frequency_points, "frequency_points", 1),
+            ),
+            np.linspace(*self.delay_bounds, _integer(delay_points, "delay_points", 1)),
+        )
+
+    def _set_axis(self, bounds: npt.ArrayLike, points: int, *, delay: bool) -> None:
+        endpoints = _uniform_bounds(bounds, delay=delay)
+        name = "delay_points" if delay else "frequency_points"
+        grid = np.linspace(*endpoints, _integer(points, name, 1))
+        axis = int(delay)
+        shape = [self.frequencies.size, self.delays.size]
+        if grid.size != shape[axis]:
+            shape[axis] = grid.size
+            updates = {}
+            for name in ("weights", "desired_values", "error_bounds"):
+                values = getattr(self, name, None)
+                if values is None or callable(values):
+                    continue
+                first = np.take(values, [0], axis=axis)
+                if not np.all(values == first):
+                    raise ValueError(
+                        f"cannot resize the grid: {name} varies along this axis"
+                    )
+                updates[name] = np.broadcast_to(first, shape).copy()
+            for name, values in updates.items():
+                setattr(self, name, values)
+        if delay:
+            self._delay_bounds = endpoints
+            self.delays = grid
+        else:
+            self._frequency_bounds = endpoints
+            self.frequencies = grid
+
+    @property
+    def frequency_bounds(self) -> tuple[float, float]:
+        """Normalized endpoints of the sampled frequency interval."""
+        return self._frequency_bounds
+
+    @frequency_bounds.setter
+    def frequency_bounds(self, value: npt.ArrayLike) -> None:
+        self._set_axis(value, self.frequency_points, delay=False)
+
+    @property
+    def delay_bounds(self) -> tuple[float, float]:
+        """Return the endpoints of the sampled delay interval, in samples."""
+        return self._delay_bounds
+
+    @delay_bounds.setter
+    def delay_bounds(self, value: npt.ArrayLike) -> None:
+        self._set_axis(value, self.delay_points, delay=True)
+
+    @property
+    def frequency_points(self) -> int:
+        """Number of frequency samples."""
+        return self.frequencies.size
+
+    @frequency_points.setter
+    def frequency_points(self, value: int) -> None:
+        self._set_axis(self.frequency_bounds, value, delay=False)
+
+    @property
+    def delay_points(self) -> int:
+        """Number of delay samples."""
+        return self.delays.size
+
+    @delay_points.setter
+    def delay_points(self, value: int) -> None:
+        self._set_axis(self.delay_bounds, value, delay=True)
+
+
+class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
+    r"""
+    Construct the objective on a uniformly spaced frequency-delay grid.
+
+    Parameters
+    ----------
+    frequency_bounds : :obj:`~numpy.typing.ArrayLike`
+        One normalized frequency and zero, or an ordered pair of endpoints
+        in :math:`\left[-1,1\right]`.
+    frequency_points, delay_points : :class:`int`
+        Number of samples on each axis, including both endpoints. A count
+        of one selects the lower endpoint.
+    delay_bounds : :obj:`~numpy.typing.ArrayLike`, default: 0.5
+        A nonnegative half-width :math:`b` for :math:`\left[-b,b\right]`
+        or an ordered pair of delay endpoints in samples.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+        Complex target on the grid; defaults to the fractional-delay response.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive amplitude-error weights broadcasting to the grid.
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+        Exact circular bounds or a conservative polygon approximation.
+    projection_count : :class:`int`, default: 16
+        Number of sides for the linear method.
+    """
+
+    def __init__(
+        self,
+        frequency_bounds: npt.ArrayLike,
+        *,
+        frequency_points: int,
+        delay_points: int,
+        delay_bounds: npt.ArrayLike = 0.5,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+        method: Literal["quadratic", "linear"] = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(
+            *self._init_grid(
+                frequency_bounds, delay_bounds, frequency_points, delay_points
+            ),
+            desired_values,
+            weights,
+            method=method,
+            projection_count=projection_count,
+        )
+
+    def to_constraint(self, bound: float) -> "FarrowUniformMinimaxConstraint":
+        """
+        Bound the same weighted amplitude error on an independently editable grid.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Nonnegative upper limit in the units reported by this objective.
+        """
+        return FarrowUniformMinimaxConstraint(
+            self.frequency_bounds,
+            bound,
+            frequency_points=self.frequency_points,
+            delay_bounds=self.delay_bounds,
+            delay_points=self.delay_points,
+            desired_values=self.desired_values,
+            weights=self.weights,
+            method=self.method,
+            projection_count=self.projection_count,
+        )
+
+
+class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
+    r"""
+    Construct the constraint on a uniformly spaced frequency-delay grid.
+
+    Parameters
+    ----------
+    frequency_bounds : :obj:`~numpy.typing.ArrayLike`
+        One normalized frequency and zero, or an ordered pair of endpoints
+        in :math:`\left[-1,1\right]`.
+    error_bounds : :obj:`~numpy.typing.ArrayLike`
+        Nonnegative weighted amplitude bounds broadcasting to the grid.
+    frequency_points, delay_points : :class:`int`
+        Number of samples on each axis, including both endpoints. A count
+        of one selects the lower endpoint.
+    delay_bounds : :obj:`~numpy.typing.ArrayLike`, default: 0.5
+        A nonnegative half-width :math:`b` for :math:`\left[-b,b\right]`
+        or an ordered pair of delay endpoints in samples.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+        Complex target on the grid; defaults to the fractional-delay response.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive amplitude-error weights broadcasting to the grid.
+    method : :obj:`Literal["quadratic", "linear"] <typing.Literal>`, default: "quadratic"
+        Exact circular bounds or a conservative polygon approximation.
+    projection_count : :class:`int`, default: 16
+        Number of sides for the linear method.
+    """
+
+    def __init__(
+        self,
+        frequency_bounds: npt.ArrayLike,
+        error_bounds: npt.ArrayLike,
+        *,
+        frequency_points: int,
+        delay_points: int,
+        delay_bounds: npt.ArrayLike = 0.5,
+        desired_values: npt.ArrayLike | Callable | None = None,
+        weights: npt.ArrayLike = 1,
+        method: Literal["quadratic", "linear"] = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        super().__init__(
+            *self._init_grid(
+                frequency_bounds, delay_bounds, frequency_points, delay_points
+            ),
+            error_bounds,
+            desired_values,
+            weights,
+            method=method,
+            projection_count=projection_count,
         )
 
 
@@ -833,7 +1060,7 @@ class FarrowCoefficientObjective(FarrowObjective):
             expr=pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
         )
 
-    def to_constraint(self, bound: float) -> "FarrowCoefficientNormConstraint":
+    def to_constraint(self, bound: float) -> "FarrowCoefficientConstraint":
         """
         Limit the same norm or tap count.
 
@@ -842,9 +1069,7 @@ class FarrowCoefficientObjective(FarrowObjective):
         bound : :class:`float`
             Nonnegative upper limit in the units reported by this objective.
         """
-        return FarrowCoefficientNormConstraint(
-            bound, self.norm, subfilters=self.subfilters
-        )
+        return FarrowCoefficientConstraint(bound, self.norm, subfilters=self.subfilters)
 
 
 def _filter_orders(
@@ -983,7 +1208,7 @@ class FarrowFilterOrderConstraint(FarrowConstraint):
                 designer.problem.constraints.add(order <= self.bound)
 
 
-class FarrowCoefficientNormConstraint(FarrowConstraint):
+class FarrowCoefficientConstraint(FarrowConstraint):
     r"""
     Limit the sum of absolute coefficients or the nonzero tap count.
 

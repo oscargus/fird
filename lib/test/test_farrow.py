@@ -7,14 +7,16 @@ import pytest
 from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
-    FarrowCoefficientNormConstraint,
+    FarrowCoefficientConstraint,
     FarrowCoefficientObjective,
     FarrowDCConstraint,
     FarrowFixedCoefficientConstraint,
     FarrowLeastSquaresObjective,
+    FarrowMinimaxConstraint,
     FarrowMinimaxObjective,
-    FarrowResponseConstraint,
     FarrowStopbandEnergyObjective,
+    FarrowUniformMinimaxConstraint,
+    FarrowUniformMinimaxObjective,
 )
 
 
@@ -248,7 +250,7 @@ def test_complexity_objective_with_hard_error_bound(norm: str, scip: str) -> Non
         [3],
         FarrowCoefficientObjective(norm),
         [
-            FarrowResponseConstraint(
+            FarrowMinimaxConstraint(
                 [0, 0.25, 0.5, 1],
                 [0],
                 0.05,
@@ -289,7 +291,7 @@ def test_energy_minimization_with_passband_bound(scip: str) -> None:
         [7, 5, 3],
         FarrowStopbandEnergyObjective([0.75, 1]),
         [
-            FarrowResponseConstraint(np.linspace(0, 0.3, 11), [-0.5, 0, 0.5], 0.08),
+            FarrowMinimaxConstraint(np.linspace(0, 0.3, 11), [-0.5, 0, 0.5], 0.08),
             FarrowDCConstraint(),
         ],
         tap_offsets=[0, 1, 2],
@@ -310,7 +312,7 @@ def test_energy_minimization_with_passband_bound(scip: str) -> None:
         (FarrowLeastSquaresObjective([0], [0]), None, 3, "scip_direct"),
         (
             FarrowCoefficientObjective(),
-            FarrowResponseConstraint([0], [0], 0.1),
+            FarrowMinimaxConstraint([0], [0], 0.1),
             None,
             "scip_direct",
         ),
@@ -422,9 +424,9 @@ def test_invalid_constraints_and_grid_values() -> None:
     with pytest.raises(TypeError, match="FarrowConstraint"):
         FarrowDesigner([1], objective, [object()])
     with pytest.raises(ValueError, match="nonnegative"):
-        FarrowResponseConstraint([0], [0], -1)
+        FarrowMinimaxConstraint([0], [0], -1)
     with pytest.raises(ValueError, match="norm"):
-        FarrowCoefficientNormConstraint(2, "bad")
+        FarrowCoefficientConstraint(2, "bad")
 
 
 @pytest.mark.parametrize("method", ["quadratic", "linear"])
@@ -446,7 +448,7 @@ def test_linear_polygon_is_conservative(projection_count: int) -> None:
     designer = FarrowDesigner(
         [2],
         FarrowCoefficientObjective(),
-        FarrowResponseConstraint(
+        FarrowMinimaxConstraint(
             [0.5],
             [0],
             1,
@@ -587,3 +589,76 @@ def test_default_offsets_center_on_longest_branch(
     )
     assert designer.tap_offsets == expected
     assert designer.base_delay == 3.5
+
+
+@pytest.mark.parametrize(
+    ("frequency_bounds", "delay_bounds", "frequency_endpoints", "delay_endpoints"),
+    [
+        (0.6, [0.2], [0, 0.6], [-0.2, 0.2]),
+        ([-0.8], 0, [-0.8, 0], [0, 0]),
+        ([-0.7, 0.2], [-0.1, 0.4], [-0.7, 0.2], [-0.1, 0.4]),
+    ],
+)
+def test_farrow_uniform_specifications(
+    frequency_bounds: object,
+    delay_bounds: object,
+    frequency_endpoints: list,
+    delay_endpoints: list,
+) -> None:
+    options = {
+        "delay_bounds": delay_bounds,
+        "frequency_points": 5,
+        "delay_points": 3,
+        "method": "linear",
+        "projection_count": 8,
+        "weights": [1, 2, 3],
+    }
+    objective = FarrowUniformMinimaxObjective(frequency_bounds, **options)
+    constraint = FarrowUniformMinimaxConstraint(frequency_bounds, 0.2, **options)
+    converted = objective.to_constraint(0.2)
+    assert isinstance(converted, FarrowUniformMinimaxConstraint)
+    for spec in (objective, constraint, converted):
+        np.testing.assert_allclose(
+            spec.frequencies, np.linspace(*frequency_endpoints, 5)
+        )
+        np.testing.assert_allclose(spec.delays, np.linspace(*delay_endpoints, 3))
+        assert spec.method == "linear"
+        assert spec.projection_count == 8
+    converted.frequency_points = 7
+    assert objective.frequency_points == 5
+    default = FarrowUniformMinimaxObjective(1, frequency_points=2, delay_points=3)
+    np.testing.assert_array_equal(default.delays, [-0.5, 0, 0.5])
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"delay_bounds": -1},
+        {"frequency_bounds": [0.5, 0.1]},
+        {"frequency_bounds": [0, 2]},
+        {"delay_bounds": [0, 1, 2]},
+        {"delay_bounds": np.nan},
+        {"frequency_points": 0},
+        {"delay_points": 1.5},
+    ],
+)
+def test_invalid_farrow_uniform_grid(overrides: dict) -> None:
+    options = {"frequency_bounds": 0.5, "frequency_points": 3, "delay_points": 3}
+    with pytest.raises(ValueError, match=next(iter(overrides))):
+        FarrowUniformMinimaxObjective(**(options | overrides))
+
+
+def test_edit_uniform_farrow_grid() -> None:
+    constraint = FarrowUniformMinimaxConstraint(
+        0.6, 0.1, frequency_points=1, delay_points=3, weights=[1, 2, 1]
+    )
+    constraint.frequency_points = 5
+    np.testing.assert_allclose(constraint.frequencies, np.linspace(0, 0.6, 5))
+    constraint.frequency_bounds = [-0.5, 0.75]
+    constraint.delay_bounds = 0.25
+    np.testing.assert_allclose(constraint.delays, [-0.25, 0, 0.25])
+    np.testing.assert_allclose(constraint.frequencies, np.linspace(-0.5, 0.75, 5))
+    assert constraint.error_bounds.shape == (5, 3)
+    with pytest.raises(ValueError, match="weights varies"):
+        constraint.delay_points = 7
+    assert constraint.delay_points == 3
