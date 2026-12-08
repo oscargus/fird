@@ -29,6 +29,43 @@ def _response_method(
         raise ValueError("projection_count must be an integer >= 4")
 
 
+def _fractional_delay_samples(
+    frequency_range: npt.ArrayLike, delay: float, points: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Return samples and the ideal causal fractional-delay response.
+
+    Parameters
+    ----------
+    frequency_range : :obj:`~numpy.typing.ArrayLike`
+        Increasing pair of Nyquist-normalized frequency endpoints.
+    delay : :class:`float`
+        Finite total target delay in samples.
+    points : :class:`int`
+        Number of uniformly spaced frequencies, including both endpoints.
+        Must be at least two.
+    """
+    endpoints = np.asarray(frequency_range, dtype=float)
+    if (
+        endpoints.shape != (2,)
+        or not np.all(np.isfinite(endpoints))
+        or np.any(np.abs(endpoints) > 1)
+        or endpoints[0] >= endpoints[1]
+    ):
+        raise ValueError("frequency_range must be an increasing finite pair in [-1, 1]")
+    if not np.isfinite(delay):
+        raise ValueError("delay must be finite")
+    if (
+        isinstance(points, (bool, np.bool_))
+        or not isinstance(points, (int, np.integer))
+        or points < 2
+    ):
+        raise ValueError("points must be an integer >= 2")
+    frequencies = np.linspace(*endpoints, int(points))
+    desired = np.exp(-1j * np.pi * frequencies * float(delay))
+    return frequencies, desired
+
+
 def _chirp_integral(
     dispersion: float, rates: np.ndarray, lower: float, upper: float
 ) -> np.ndarray:

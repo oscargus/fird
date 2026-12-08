@@ -137,6 +137,14 @@ throughout; ``projection_count`` controls its angular resolution.
 See :ref:`finite-angle complex approximation <ref-complex1987>`.
 All sampled specifications require independent checks between design points.
 
+:class:`~fird.objective.FractionalDelayObjective` is a convenience wrapper for
+the common target :math:`D(f)=\exp\left[-j\pi f\tau\right]`. Pass an increasing
+``frequency_range``, total ``delay`` in samples, and the number of uniformly
+spaced ``points``. For an order-:math:`N` centered FIR with fractional offset
+:math:`\mu`, use ``delay=N / 2 + mu``. Its
+:meth:`~fird.objective.FractionalDelayObjective.to_constraint` method returns a
+matching :class:`~fird.constraint.FractionalDelayConstraint`.
+
 Chromatic-dispersion compensation
 ---------------------------------
 

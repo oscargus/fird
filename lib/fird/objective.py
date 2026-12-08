@@ -23,6 +23,7 @@ from fird._magnitude import (
 from fird._response import (
     _chirp_integral,
     _FIRResponseSpecification,
+    _fractional_delay_samples,
     _response_method,
     _sampled_error_bounds,
 )
@@ -747,6 +748,91 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
             self.desired_values,
             bound,
             self.weights,
+            method=self.method,
+            projection_count=self.projection_count,
+        )
+
+
+class FractionalDelayObjective(ResponseMinimaxObjective):
+    r"""
+    Minimize sampled peak error to a causal fractional-delay response.
+
+    The objective samples the ideal complex response on a uniform frequency
+    grid and minimizes the maximum weighted circular error.
+
+    Parameters
+    ----------
+    frequency_range : 1D :obj:`~numpy.typing.ArrayLike`
+        Increasing frequency endpoints normalized to Nyquist, in
+        :math:`\left[-1,1\right]`.
+    delay : :class:`float`
+        Total causal delay in samples. This may be non-integer.
+    points : :class:`int`, default: 100
+        Number of uniformly spaced samples, including both endpoints.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive amplitude-error weights, broadcast to the sample grid.
+    method : {"quadratic", "linear"}, default: "quadratic"
+        Exact circular error constraints, or a conservative inscribed polygon.
+    projection_count : :class:`int`, default: 16
+        Number of polygon sides when ``method="linear"``.
+
+    See Also
+    --------
+    :class:`~fird.constraint.FractionalDelayConstraint`
+        Bound the same sampled response error.
+
+    Notes
+    -----
+    The target is :math:`D(f)=\exp\left[-j\pi f\tau\right]`. For an order
+    :math:`N` centered FIR with fractional offset :math:`\mu`, pass
+    ``delay=N / 2 + mu``. The specification is sampled; check a separate
+    dense grid for peaks between samples.
+
+    Examples
+    --------
+    ``FractionalDelayObjective((-0.9, 0.9), 10.25, points=181)``
+    """
+
+    def __init__(
+        self,
+        frequency_range: npt.ArrayLike,
+        delay: float,
+        *,
+        points: int = 100,
+        weights: npt.ArrayLike = 1,
+        method: Literal["quadratic", "linear"] = "quadratic",
+        projection_count: int = 16,
+    ) -> None:
+        frequencies, desired = _fractional_delay_samples(frequency_range, delay, points)
+        super().__init__(
+            frequencies,
+            desired,
+            weights,
+            method=method,
+            projection_count=projection_count,
+        )
+        self.frequency_range = frequencies[[0, -1]].copy()
+        self.delay = float(delay)
+        self.points = int(points)
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Convert to a matching :class:`~fird.constraint.FractionalDelayConstraint`.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative limit on weighted complex-error magnitude
+            at each design frequency, in amplitude units.
+        """
+        from fird.constraint import FractionalDelayConstraint  # noqa: PLC0415
+
+        return FractionalDelayConstraint(
+            self.frequency_range,
+            self.delay,
+            bound,
+            points=self.points,
+            weights=self.weights.copy(),
             method=self.method,
             projection_count=self.projection_count,
         )

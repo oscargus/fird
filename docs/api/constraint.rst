@@ -100,6 +100,15 @@ bounds the analytic chromatic-dispersion error integral, including any
 coefficient-energy regularization. Objective/constraint conversion preserves
 the target, weights, method, and applicable integration parameters.
 
+:class:`~fird.constraint.FractionalDelayConstraint` is the corresponding
+convenience wrapper for the target
+:math:`D(f)=\exp\left[-j\pi f\tau\right]`. Pass ``frequency_range``, total
+``delay`` in samples, ``error_bound``, and the number of uniformly spaced
+``points``. For an order-:math:`N` centered FIR with fractional offset
+:math:`\mu`, use ``delay=N / 2 + mu``. Its
+:meth:`~fird.constraint.FractionalDelayConstraint.to_objective` method returns
+a matching :class:`~fird.objective.FractionalDelayObjective`.
+
 :class:`~fird.constraint.FlatnessConstraint` imposes exact zero derivatives
 of the signed zero-phase amplitude at a frequency normalized to Nyquist.
 For example, ``FlatnessConstraint(0, order=4)`` sets derivatives one through
