@@ -4,7 +4,7 @@ Minimum-SPT design and possible-value counts
 ============================================
 
 Compute fixed-point coefficient bounds for a lowpass specification. Display
-possible-value statistics before minimizing signed-power-of-two (SPT) terms.
+possible values and statistics before minimizing signed-power-of-two (SPT) terms.
 Nonadjacent signed digits give a canonical signed-digit (CSD) representation.
 A per-coefficient budget can reduce the possible values before optimization.
 """
@@ -36,7 +36,8 @@ specification = PiecewiseLinearConstraint(
 bound_solver = BoundSolver(
     filter_order, specification, fractional_bits=fractional_bits, unity_gain=unity_gain
 )
-bound_solver.solve()
+for result in bound_solver.solve():
+    pyo.assert_optimal_termination(result)
 bounds = bound_solver.to_bound()
 lower, upper = bound_solver.get_bounds()
 
@@ -64,11 +65,20 @@ for tap, (all_values, limited) in enumerate(
 
 indices = np.arange(len(lower))
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
-bounds.plot(axes[0], whole=False, linewidth=4)
-axes[0].axhline(0, color="0.5", linewidth=0.8)
-axes[0].set(
-    ylabel="Coefficient value", title="Feasible intervals before SPT optimization"
+bounds.plot(axes[0], whole=False, color="0.8", linewidth=4)
+bounds.plot_values(
+    axes[0],
+    whole=False,
+    fractional_bits=fractional_bits,
+    max_spt_terms=per_coefficient_terms,
+    s=14,
+    color="C0",
+    label=f"At most {per_coefficient_terms} SPT terms",
+    zorder=3,
 )
+axes[0].axhline(0, color="0.5", linewidth=0.8)
+axes[0].set(ylabel="Coefficient value", title="Intervals and candidate SPT values")
+axes[0].legend()
 axes[1].bar(
     indices - 0.2,
     [s["value_count"] for s in statistics],

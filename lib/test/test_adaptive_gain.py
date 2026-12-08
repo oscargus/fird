@@ -37,7 +37,7 @@ from fird.util import coefficient_value_statistics
         (SPTTermObjective(), 2, 1),
         (ComplexityObjective(), 1, 0),
         (ComplexityObjective(sharing=CSD), 1, 0),
-        (SharingObjective(graph=CSD), 1, 0),
+        (SharingObjective(config=CSD), 1, 0),
         (2 * SPTTermObjective(), 4, 2),
         (MinimaxObjective([SPTTermObjective(), SPTTermObjective()]), 2, 1),
     ],

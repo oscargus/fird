@@ -80,8 +80,8 @@ def test_fir_physical_units_and_export(fractional_bits: int | None) -> None:
 
 
 def test_coupled_coefficients_are_not_fixed_between_solves() -> None:
-    # |center| + |outer| <= 1: every independent coefficient spans [-1, 1].
-    bound_solver = BoundSolver(2, L1CoefficientsConstraint(1))
+    # Explicit independent-tap counting keeps both endpoints at unit radius.
+    bound_solver = BoundSolver(2, L1CoefficientsConstraint(1, whole_filter=False))
     bound_solver.solve()
     lower, upper = bound_solver.get_bounds()
     np.testing.assert_allclose(lower, [-1, -1])
@@ -327,7 +327,7 @@ def test_bounds_fix_nonzeros_and_replace_big_m(bits: int | None, use_l1: bool) -
     assert all(v.fixed for v in indicators.values())
     assert [pyo.value(v) for v in indicators.values()] == [1, 1, 0]
     assert pyo.check_optimal_termination(designer.solve())
-    assert designer.objective_value == pytest.approx(5 if use_l1 else 2)
+    assert designer.objective_value == pytest.approx(8 if use_l1 else 2)
     # The mandatory nonzeros must still count against the budget.
     designer._problem.constraints.add(pyo.quicksum(indicators.values()) <= 1)
     result = pyo.SolverFactory("highs").solve(designer._problem, load_solutions=False)

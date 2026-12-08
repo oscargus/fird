@@ -67,8 +67,8 @@ stopband = LinearConstraint(
 # %%
 # With fractional_bits=0, each tap is an integer number of unit sources.
 # Count the complete impulse response, including both members of each
-# symmetric pair. With the default whole_filter=False, independent taps
-# would count once, which is not the analog hardware cost of this DAC.
+# symmetric pair, using the default whole_filter=True. Setting
+# whole_filter=False would count each independent coefficient once.
 # Gain normalizes the response constraints, but does not scale the cost.
 # The order is held fixed to isolate the effect of adapting gain.
 #

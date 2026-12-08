@@ -973,11 +973,18 @@ def _indicator_taps(designer: "FarrowDesigner", p: int) -> range:
 
 def _complexity_terms(
     designer: "FarrowDesigner",
-    norm: Literal["l1", "nonzero"],
+    norm: Literal["l1", "l2", "nonzero"],
     subfilters: Sequence[int] | None,
 ) -> list:
     selected = _branches(designer, subfilters)
     model = designer.problem
+    if norm == "l2":
+        return [
+            real**2 + imag**2
+            for p in selected
+            for n in range(designer.lengths[p])
+            for real, imag in [designer.coefficient_components(p, n)]
+        ]
     if norm == "l1":
         if not hasattr(model, "absolute_coefficients"):
             model.absolute_coefficients = pyo.Var(
@@ -1027,7 +1034,7 @@ def _complexity_terms(
 
 class FarrowCoefficientObjective(FarrowObjective):
     r"""
-    Minimize the sum of absolute coefficients or the nonzero tap count.
+    Minimize coefficient L1 norm, squared L2 norm, or nonzero tap count.
 
     The absolute-value sum is the :math:`\ell_1` coefficient norm.
 
@@ -1038,21 +1045,25 @@ class FarrowCoefficientObjective(FarrowObjective):
 
     Parameters
     ----------
-    norm : {"l1", "nonzero"}, default: "l1"
-        Sum of absolute physical coefficients or count of nonzero taps.
+    norm : {"l1", "l2", "nonzero"}, default: "l1"
+        Absolute-value sum, squared L2 norm, or nonzero tap count.
+        L2 energy sums squared magnitudes of physical taps, including gain,
+        and supports real or complex taps on continuous or fixed-point grids.
+        Only L2 is supported for complex coefficient norms.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
     """
 
     def __init__(
         self,
-        norm: Literal["l1", "nonzero"] = "l1",
+        norm: Literal["l1", "l2", "nonzero"] = "l1",
         *,
         subfilters: Sequence[int] | None = None,
     ) -> None:
-        if norm not in ("l1", "nonzero"):
-            raise ValueError("norm must be 'l1' or 'nonzero'")
+        if norm not in ("l1", "l2", "nonzero"):
+            raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
         self.norm, self.subfilters = norm, subfilters
+        self._supports_complex_coefficients = norm == "l2"
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1074,7 +1085,8 @@ class FarrowCoefficientObjective(FarrowObjective):
         Parameters
         ----------
         bound : :class:`float`
-            Nonnegative upper limit in the units reported by this objective.
+            Finite nonnegative upper limit. For L2 this is the norm radius;
+            its square bounds the energy reported by this objective.
         """
         return FarrowCoefficientConstraint(bound, self.norm, subfilters=self.subfilters)
 
@@ -1217,16 +1229,18 @@ class FarrowFilterOrderConstraint(FarrowConstraint):
 
 class FarrowCoefficientConstraint(FarrowConstraint):
     r"""
-    Limit the sum of absolute coefficients or the nonzero tap count.
+    Limit coefficient L1 norm, L2 norm, or nonzero tap count.
 
     The absolute-value sum is the :math:`\ell_1` coefficient norm.
 
     Parameters
     ----------
     bound : :class:`float`
-        Finite nonnegative upper bound on the norm or tap count.
-    norm : {"l1", "nonzero"}, default: "l1"
-        Sum of absolute physical coefficients or count of nonzero taps.
+        Finite nonnegative upper bound on the norm or tap count. For L2 this
+        is a radius: the squared energy is bounded by its square.
+    norm : {"l1", "l2", "nonzero"}, default: "l1"
+        Absolute-value sum, L2 norm, or nonzero tap count. L2 supports real
+        and complex taps, includes gain, and counts all selected local taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
 
@@ -1238,15 +1252,18 @@ class FarrowCoefficientConstraint(FarrowConstraint):
     def __init__(
         self,
         bound: float,
-        norm: Literal["l1", "nonzero"] = "l1",
+        norm: Literal["l1", "l2", "nonzero"] = "l1",
         *,
         subfilters: Sequence[int] | None = None,
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
-        if norm not in ("l1", "nonzero"):
-            raise ValueError("norm must be 'l1' or 'nonzero'")
+        if norm not in ("l1", "l2", "nonzero"):
+            raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
+        if norm == "l2" and bound > np.sqrt(np.finfo(float).max):
+            raise ValueError("squared bound must be finite")
         self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
+        self._supports_complex_coefficients = norm == "l2"
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1259,8 +1276,20 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         """
         designer.problem.constraints.add(
             pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
-            <= self.bound
+            <= (self.bound**2 if self.norm == "l2" else self.bound)
         )
+
+    def to_objective(self) -> FarrowCoefficientObjective:
+        """
+        Return the matching coefficient objective.
+
+        Returns
+        -------
+        :class:`~fird.farrow.FarrowCoefficientObjective`
+            Objective preserving the norm and selected branches. L2 objectives
+            report squared energy.
+        """
+        return FarrowCoefficientObjective(self.norm, subfilters=self.subfilters)
 
 
 class FarrowDesigner:
@@ -1444,7 +1473,7 @@ class FarrowDesigner:
             s._supports_complex_coefficients for s in [objective, *constraints]
         ):
             raise ValueError(
-                "complex design requires sampled response objectives and constraints, or SPT specifications"
+                "complex design requires sampled response objectives and constraints, L2 tap specifications, or SPT specifications"
             )
         # Establish native bounds before constraints or objectives need indicators.
         if bounds is not None:

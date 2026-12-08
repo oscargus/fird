@@ -16,7 +16,7 @@ from fird.farrow import (
     FarrowSPTTermObjective,
 )
 from fird.objective import LinearObjective, SPTTermObjective
-from fird.util import coefficient_value_statistics
+from fird.util import coefficient_value_statistics, coefficient_values
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +43,10 @@ def test_statistics_match_exhaustive_values(
         ]
         statistics = coefficient_value_statistics(
             low / 4, high / 4, 2, max_spt_terms=limit
+        )
+        np.testing.assert_array_equal(
+            coefficient_values(low / 4, high / 4, 2, max_spt_terms=limit),
+            np.asarray(expected) / 4,
         )
         assert statistics["value_count"] == len(expected)
         assert statistics["negative_count"] == sum(n < 0 for n in expected)

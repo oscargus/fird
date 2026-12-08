@@ -238,7 +238,7 @@ def test_bank_sharing_excludes_structural_adders_and_reuses_graph(
     )
     view = FIRView(bank)
     cost = bank.objective(
-        SharingObjective(graph=SharingConfig(approach=approach, max_adders=3))
+        SharingObjective(config=SharingConfig(approach=approach, max_adders=3))
     )
     budget = cost.to_constraint(3)
     assert budget.to_objective().target is bank
@@ -246,7 +246,7 @@ def test_bank_sharing_excludes_structural_adders_and_reuses_graph(
         {"h": view},
         cost
         + view.objective(
-            SharingObjective(graph=SharingConfig(approach=approach, max_adders=3))
+            SharingObjective(config=SharingConfig(approach=approach, max_adders=3))
         ),
         budget,
     )
@@ -462,7 +462,7 @@ def test_bank_sharing_budget_does_not_include_structural_adders() -> None:
         2, fractional_bits=0, bounds=Bound(lower=[13, 15], upper=[13, 15])
     )
     view = FIRView(bank)
-    cost = bank.objective(SharingObjective(graph=SharingConfig(max_adders=2)))
+    cost = bank.objective(SharingObjective(config=SharingConfig(max_adders=2)))
     designer = JointFIRDesigner(
         {"h": view}, CompoundObjective([]), cost.to_constraint(2)
     )

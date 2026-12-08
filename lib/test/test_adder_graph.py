@@ -22,7 +22,7 @@ from fird.sharing import CSD, HYPERGRAPH, ORDERED, SharingBoundsWarning, Sharing
 def _design(values: list[int], graph: SharingConfig) -> FIRDesigner:
     return FIRDesigner(
         2 * (len(values) - 1),
-        SharingObjective(graph=graph),
+        SharingObjective(config=graph),
         fractional_bits=0,
         bounds=Bound(lower=values, upper=values),
     )
@@ -200,7 +200,7 @@ def test_coefficient_space_intersects_native_bounds(approach: str) -> None:
     graph = SharingConfig(approach=approach, coefficient_values={0: [2, 4], 1: [0]})
     designer = FIRDesigner(
         2,
-        SharingObjective(graph=graph),
+        SharingObjective(config=graph),
         LinearConstraint([0], [1], [0]),
         bounds=Bound(lower=0, upper=1),
         fractional_bits=2,
@@ -226,7 +226,7 @@ def test_output_and_subexpression_spaces_intersect(approach: str) -> None:
     )
     designer = FIRDesigner(
         0,
-        SharingObjective(graph=graph),
+        SharingObjective(config=graph),
         fractional_bits=0,
         bounds=Bound(lower=0, upper=9),
     )
@@ -282,10 +282,10 @@ def test_conversions_and_cache_preserve_every_option(approach: str) -> None:
         coefficient_values=[13, 15],
         max_candidates=200,
     )
-    objective = SharingObjective(graph=graph)
+    objective = SharingObjective(config=graph)
     constraint = objective.to_constraint(5)
     assert isinstance(constraint, SharingConstraint)
-    assert constraint.to_objective().graph == graph
+    assert constraint.to_objective().config == graph
     hardware = ComplexityObjective(sharing=graph, adder_weight=2, register_weight=0.5)
     assert hardware.to_constraint(20).to_objective().sharing == graph
     designer = FIRDesigner(
@@ -320,7 +320,7 @@ def test_sparse_output_space_avoids_enumerating_large_intervals(approach: str) -
     designer = FIRDesigner(
         0,
         SharingObjective(
-            graph=SharingConfig(
+            config=SharingConfig(
                 approach=approach,
                 coefficient_values=[3, 5],
                 max_candidates=100,
@@ -339,7 +339,7 @@ def test_sharing_budget_in_bound_solver(approach: str) -> None:
     graph = SharingConfig(approach=approach, coefficient_values=[2, 3, 4])
     solver = BoundSolver(
         0,
-        SharingConstraint(0, graph=graph),
+        SharingConstraint(0, config=graph),
         fractional_bits=0,
         bounds=Bound(lower=2, upper=4),
     )
@@ -385,7 +385,7 @@ def test_missing_bounds_warns_and_uses_physical_big_m(
     approach: str, as_constraint: bool
 ) -> None:
     graph = SharingConfig(approach=approach, max_subexpression_value=3)
-    objective = SharingObjective(graph=graph)
+    objective = SharingObjective(config=graph)
     with pytest.warns(
         SharingBoundsWarning, match="without finite coefficient bounds"
     ) as records:
@@ -409,7 +409,7 @@ def test_missing_bounds_warning_can_be_silenced(approach: str) -> None:
         warnings.simplefilter("always")
         designer = FIRDesigner(
             0,
-            SharingObjective(graph=graph),
+            SharingObjective(config=graph),
             fractional_bits=0,
             bigM=1,
         )
@@ -427,7 +427,7 @@ def test_missing_bounds_inferred_from_sparse_values_and_partial_bounds() -> None
     with pytest.warns(SharingBoundsWarning):
         designer = FIRDesigner(
             0,
-            SharingObjective(graph=graph),
+            SharingObjective(config=graph),
             fractional_bits=0,
             bounds=Bound(lower=14),
             bigM=1,
@@ -466,7 +466,7 @@ def test_fundamental_space_limits_output_choices_before_enumeration(
     )
     designer = FIRDesigner(
         0,
-        SharingObjective(graph=graph),
+        SharingObjective(config=graph),
         LinearConstraint([0], [1], [0]),
         fractional_bits=12,
     )

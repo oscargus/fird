@@ -29,6 +29,7 @@ from fird.bound import Bound, _CoefficientBoundSolver
 from fird.constraint import (
     Constraint,
     L1CoefficientsConstraint,
+    L2CoefficientsConstraint,
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
     PiecewiseQuadraticConstraint,
@@ -40,6 +41,7 @@ from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _nodes, _Operati
 from fird.objective import (
     CompoundObjective,
     L1CoefficientsObjective,
+    L2CoefficientsObjective,
     LinearObjective,
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
@@ -296,7 +298,7 @@ class FIRCoefficients(FIRTapMap):
         Parameters
         ----------
         objective : :class:`~fird.objective.Objective`
-            L1, nonzero, SPT, or sharing cost, or a compound of those costs.
+            L1, squared L2, nonzero, SPT, or sharing cost, or a compound of those costs.
             Sharing counts multiplier adders only at bank scope.
 
         Returns
@@ -314,7 +316,7 @@ class FIRCoefficients(FIRTapMap):
         Parameters
         ----------
         constraint : :class:`~fird.constraint.Constraint`
-            L1, nonzero, SPT, or sharing constraint. Sharing bounds multiplier
+            L1, L2, nonzero, SPT, or sharing constraint. Sharing bounds multiplier
             adders only, without structural FIR additions.
 
         Returns
@@ -326,13 +328,14 @@ class FIRCoefficients(FIRTapMap):
             constraint,
             (
                 L1CoefficientsConstraint,
+                L2CoefficientsConstraint,
                 MaxNonzeroCoefficientsConstraint,
                 SPTTermConstraint,
                 SharingConstraint,
             ),
         ):
             raise TypeError(
-                "bank constraints must bound L1, nonzero, SPT, or sharing costs"
+                "bank constraints must bound L1, L2, nonzero, SPT, or sharing costs"
             )
         return _BoundConstraint(self, constraint)
 
@@ -485,12 +488,15 @@ def _check_bank_objective(objective: Objective) -> None:
         objective,
         (
             L1CoefficientsObjective,
+            L2CoefficientsObjective,
             MaxNonzeroCoefficientsObjective,
             SPTTermObjective,
             SharingObjective,
         ),
     ):
-        raise TypeError("bank objectives must be L1, nonzero, SPT, or sharing costs")
+        raise TypeError(
+            "bank objectives must be L1, L2, nonzero, SPT, or sharing costs"
+        )
 
 
 class _SetupObjective(Objective):
@@ -623,8 +629,10 @@ def _check_expression_spec(spec: Objective | Constraint) -> None:
         spec,
         (
             LinearObjective,
+            L2CoefficientsObjective,
             PiecewiseQuadraticObjective,
             LinearConstraint,
+            L2CoefficientsConstraint,
             PiecewiseQuadraticConstraint,
         ),
     ):

@@ -110,14 +110,26 @@ and introduce no error variable. They cannot be converted to an objective.
 Fixed-point coefficients can make exact flatness infeasible. Cascade filters
 are currently unsupported. See :ref:`sphx_glr_examples_flatness.py`.
 
-:class:`~fird.constraint.L1CoefficientsConstraint` bounds the sum of absolute
-independent coefficients by default. Set ``whole_filter=True`` to bound
-the absolute sum of the complete impulse response, counting symmetry pairs
+:class:`~fird.constraint.L1CoefficientsConstraint` bounds the absolute sum of
+the complete impulse response by default, counting symmetry pairs
 twice and an even-order filter's center tap once. For example,
 ``L1CoefficientsConstraint(128, whole_filter=True)`` limits an integer-tap
 semi-digital FIR DAC to 128 unit sources. The bound includes coefficient
 gain, excludes cascade filters, and is unaffected by zeros inserted through
 ``period``. Conversion with ``to_objective()`` preserves the option.
+Set ``whole_filter=False`` to count independent coefficients once.
+
+:class:`~fird.constraint.L2CoefficientsConstraint` bounds the L2 radius of
+physical taps. For example, ``L2CoefficientsConstraint(2, whole_filter=True)``
+imposes :math:`\sum_n\left|h_n\right|^2\leq4` on the complete impulse response.
+The default counts the full impulse response; set ``whole_filter=False`` to
+count independent coefficients once. Complex taps contribute
+both squared components, and continuous and fixed-point grids are supported.
+Gain, symmetry, period, and cascade conventions match
+:class:`~fird.objective.L2CoefficientsObjective`. Conversion in either direction
+preserves the counting option; the objective reports squared energy, whereas
+the constraint constructor and ``to_constraint`` accept a radius. See
+:ref:`L2 coefficient energy <coefficient-l2>` for equations and a regularization example.
 
 .. _Constraints:
 

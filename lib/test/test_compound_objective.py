@@ -66,8 +66,8 @@ def test_all_hardware_objectives_share_auxiliary_variables(minimax: bool) -> Non
         bounds=Bound(lower=values, upper=values),
     )
     assert pyo.check_optimal_termination(designer.solve())
-    # L1=1.875, nonzero=3, order=4, hardware=6 adders+4 registers, SPT=5.
-    assert designer.objective_value == pytest.approx(10 if minimax else 23.875)
+    # Full L1=3, nonzero=3, order=4, hardware=6 adders+4 registers, SPT=5.
+    assert designer.objective_value == pytest.approx(10 if minimax else 25)
     assert len(designer._problem.SPTTerms) == 3
 
 

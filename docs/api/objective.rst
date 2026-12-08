@@ -294,14 +294,53 @@ weighted sums or minimax combinations. See :doc:`designer` for details.
 See :ref:`finite-wordlength integer optimization <ref-wordlength1980>` for
 background on directly optimizing quantized coefficients.
 
-:class:`~fird.objective.L1CoefficientsObjective` counts independent coefficients
-once by default. Set ``whole_filter=True`` to minimize the absolute sum of
-the full impulse response instead: symmetry pairs count twice, and an
+:class:`~fird.objective.L1CoefficientsObjective` minimizes the absolute sum of
+the full impulse response by default: symmetry pairs count twice, and an
 even-order filter's center tap counts once. This counts unit current sources
 in a semi-digital FIR DAC when ``fractional_bits=0``; see
 :ref:`sphx_glr_examples_semidigitalfir.py`. Coefficient gain is included in
 the cost. Cascades and zeros inserted by ``period`` do not add to it.
 ``to_constraint(bound)`` preserves this counting option.
+Set ``whole_filter=False`` to count each independent coefficient once.
+
+.. _coefficient-l2:
+
+:class:`~fird.objective.L2CoefficientsObjective` minimizes squared tap energy:
+
+.. math::
+
+   J_2=\left\lVert h\right\rVert_2^2
+      =\sum_i m_i\left|h_i\right|^2
+      =\sum_i m_i\left(a_i^2+b_i^2\right).
+
+With the default ``whole_filter=True``, symmetry pairs have multiplicity
+:math:`m_i=2` and an unpaired center has :math:`m_i=1`. Set ``whole_filter=False``
+for unit multiplicities. Unsymmetric taps
+always count once. This includes actual coefficient gain and fixed-point
+scaling, excludes a known cascade, and is unaffected by period-inserted zeros.
+It supports real and complex coefficients, all tap symmetries, and continuous
+or fixed-point grids. Magnitude-only designs use the gain-scaled lag-zero
+autocorrelation, which equals full tap energy.
+
+The reported objective and all compound/minimax expressions use energy
+units. Minimizing energy alone gives the same optimum as minimizing its square
+root; in weighted sums, this implements quadratic regularization. For example:
+
+.. code-block:: python
+
+   from fird.objective import L2CoefficientsObjective, ResponseLeastSquaresObjective
+
+   energy = L2CoefficientsObjective(whole_filter=True)
+   objective = ResponseLeastSquaresObjective([-0.5, 0.5], [1, 1]) + 0.01 * energy
+   radius_limit = energy.to_constraint(2)
+   recovered_energy = radius_limit.to_objective()
+
+:meth:`~fird.objective.L2CoefficientsObjective.to_constraint` takes an L2 radius,
+so the bound above permits energy up to :math:`4`.
+:meth:`~fird.constraint.L2CoefficientsConstraint.to_objective` recovers the
+tap-energy objective and preserves ``whole_filter``. To cap energy at
+:math:`E`, pass :math:`\sqrt{E}`. Continuous quadratic objectives use HiGHS;
+integer quadratic objectives and nonconstant quadratic constraints select SCIP.
 
 :class:`~fird.objective.MinimaxObjective` minimizes the maximum of two or more
 objective values (a single component is also allowed). Scale each component

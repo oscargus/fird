@@ -193,9 +193,9 @@ actual tap in causal order, including symmetry expansion and coefficient scaling
 These expressions allow application-specific linear or quadratic constraints.
 
 Complex and unsymmetric designs require fixed gain and response-error
-specifications or SPT digit specifications, including the analytic
+specifications, L2 tap specifications, or SPT digit specifications, including the analytic
 chromatic-dispersion objective. Existing signed zero-phase amplitude,
-coefficient-norm, sparsity, sharing, and hardware-cost specifications are rejected
+L1 coefficient-norm, sparsity, sharing, and hardware-cost specifications are rejected
 for these designs. Use :class:`~fird.bound.ComplexBound` for native component
 bounds in physical coefficient units.
 Separate real/imaginary coefficient endpoints can be computed with
@@ -300,9 +300,10 @@ a continuous-frequency mask certificate.
 
 Both formulations require real coefficients, explicit ``symmetry="none"``,
 fixed gain, unit period, and no cascade. Only standalone
-magnitude/power objectives and magnitude mask constraints are supported.
+magnitude/power or L2-energy objectives, and magnitude mask or L2-radius
+constraints are supported. L2 uses physical energy from lag-zero autocorrelation.
 Compound or nested objectives, tap symmetry, coefficient
-norms, hardware costs, and mixed full-response specifications are rejected.
+L1 norms, hardware costs, and mixed full-response specifications are rejected.
 For real taps, magnitude is even in frequency; specifying :math:`\left[0,1\right]` is
 sufficient. Negative-frequency samples are accepted and retain their weights.
 Existing signed zero-phase amplitude and full complex-response APIs are unchanged.

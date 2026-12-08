@@ -138,10 +138,15 @@ Costs and budgets have explicit scopes:
 
 * ``bank.objective(SPTTermObjective())`` counts each independent stored
   coefficient once, regardless of the number of views or references.
-* Bank L1 and nonzero objectives and their constraints likewise count unique
-  independent bank entries. Bank SPT constraints support total and per-entry
+* Bank L1 and squared L2 objectives and constraints count all taps of the bank's
+  own impulse response by default. Set ``whole_filter=False`` to count unique
+  independent bank entries. Nonzero costs count independent bank entries.
+  Bank SPT constraints support total and per-entry
   budgets. Use ``bank.constraint(...)`` for budgets.
-* ``bank.objective(SharingObjective(graph=config))`` prices one shared
+  :class:`~fird.objective.L2CoefficientsObjective` and
+  :class:`~fird.constraint.L2CoefficientsConstraint` preserve ``whole_filter``:
+  True includes symmetry copies of the bank's own impulse response.
+* ``bank.objective(SharingObjective(config=config))`` prices one shared
   multiplier graph for the bank. At bank scope its cost and matching
   :class:`~fird.constraint.SharingConstraint` budget exclude structural FIR additions.
 * ``view.objective(ComplexityObjective(...))`` prices that view's FIR hardware,

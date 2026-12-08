@@ -17,6 +17,8 @@ expressions in actual coefficient units. For complex designs use that method
 instead of ``coefficient(...)``. Ordinary even/odd branch symmetry applies to
 both components. Analytic energy specifications, DC/fixed-tap helper constraints, and hardware
 costs are not yet supported in this mode.
+L2 tap-energy objectives and radius constraints are supported through
+``FarrowCoefficientObjective("l2")`` and ``FarrowCoefficientConstraint(bound, "l2")``.
 Native component bounds use :class:`~fird.bound.FarrowComplexBound`.
 SPT digit objectives and budgets support real and imaginary components separately.
 The :class:`~fird.bound.FarrowBoundSolver` can compute separate real and imaginary
@@ -225,6 +227,18 @@ multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 ``to_constraint(bound)``; the corresponding explicit constraint is
 :class:`~fird.farrow.FarrowCoefficientConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
 whereas the nonzero objective counts taps directly.
+
+:class:`FarrowCoefficientObjective("l2") <fird.farrow.FarrowCoefficientObjective>`
+minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|^2` over selected branches.
+This is squared L2 energy of actual physical taps, including gain, both complex
+components, and every symmetry copy. Branch offsets and zero padding do not
+change the sum. Continuous, fixed-point, and mixed-precision branches are
+supported. ``subfilters=[...]`` selects branches for one combined energy sum.
+The matching :class:`~fird.farrow.FarrowCoefficientConstraint` uses an L2 radius:
+``FarrowCoefficientConstraint(2, "l2")`` caps energy at :math:`4`.
+``objective.to_constraint(radius)`` and ``constraint.to_objective()`` preserve
+the norm and selected branches. As for :ref:`FIR L2 norms <coefficient-l2>`,
+the objective reports energy and the constraint accepts its square root.
 
 :class:`~fird.farrow.FarrowFilterOrderObjective` minimizes subfilter orders.
 Use ``aggregation="total"`` for their sum (the default), or

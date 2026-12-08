@@ -70,10 +70,16 @@ independent symmetry selection. Add separate specification classes when their
 mathematical meaning differs; avoid a duplicate hierarchy of complex designers.
 
 Continuous and fixed-point complex response design is implemented.
-Complex coefficient-norm and hardware-cost models,
+Complex L1 coefficient-norm and hardware-cost models,
 sharing, and joint-filter complex design remain future work. Reject unsupported
 combinations explicitly, including nested objectives. Do not silently drop
 imaginary parts or reinterpret existing signed-amplitude specifications.
+
+L2 coefficient objectives minimize squared physical tap energy; matching
+constraints accept an L2 radius and bound energy by its square. FIR L1 and L2
+objectives and constraints default to `whole_filter=True`; use
+`whole_filter=False` to count independent coefficients once. Farrow coefficient
+norms count all local taps of the selected branches, including symmetry copies.
 
 Complex FIR and Farrow coefficient-bound solvers compute separate real and
 imaginary endpoints through the existing solver classes. Require an explicit

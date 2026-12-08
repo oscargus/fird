@@ -151,6 +151,36 @@ def _spt_count_up_to(upper: int, terms: int) -> int:
     )
 
 
+def _coefficient_value_count(first: int, last: int, terms: int | None) -> int:
+    """
+    Count signed grid indices in an inclusive interval.
+
+    Parameters
+    ----------
+    first, last : :class:`int`
+        Inclusive integer endpoints.
+    terms : :class:`int` or :obj:`None`
+        Maximum nonzero CSD digits, or None for an unrestricted grid.
+    """
+    if first > last:
+        return 0
+    if terms is None:
+        return last - first + 1
+
+    def positive_count(low: int, high: int) -> int:
+        if low > high:
+            return 0
+        return _spt_count_up_to(high, int(terms)) - _spt_count_up_to(
+            low - 1, int(terms)
+        )
+
+    return (
+        positive_count(max(1, first), last)
+        + positive_count(max(1, -last), -first)
+        + int(first <= 0 <= last)
+    )
+
+
 def coefficient_value_statistics(
     lower: float,
     upper: float,
@@ -214,23 +244,8 @@ def coefficient_value_statistics(
     scale = 2 ** int(fractional_bits)
     low, high = ceil(lower * scale), floor(upper * scale)
 
-    def nonnegative_count(first: int, last: int) -> int:
-        if first > last:
-            return 0
-        if max_spt_terms is None:
-            return last - first + 1
-        return _spt_count_up_to(last, int(max_spt_terms)) - _spt_count_up_to(
-            first - 1, int(max_spt_terms)
-        )
-
     def count(first: int, last: int) -> int:
-        if first > last:
-            return 0
-        return (
-            nonnegative_count(max(1, first), last)
-            + nonnegative_count(max(1, -last), -first)
-            + int(first <= 0 <= last)
-        )
+        return _coefficient_value_count(first, last, max_spt_terms)
 
     total = count(low, high)
     minimum = maximum = None
@@ -261,3 +276,92 @@ def coefficient_value_statistics(
         "maximum": maximum,
         "fixed_value": minimum if total == 1 else None,
     }
+
+
+def coefficient_values(
+    lower: float,
+    upper: float,
+    fractional_bits: int,
+    *,
+    max_spt_terms: int | None = None,
+    max_values: int = 100_000,
+) -> npt.NDArray[np.float64]:
+    r"""
+    Enumerate representable values in a finite physical coefficient interval.
+
+    Return the candidates counted by :func:`~fird.util.coefficient_value_statistics`
+    in ascending order, optionally restricting their nonzero CSD digit count.
+    Endpoints are rounded inwards to the grid :math:`q2^{-F}`. Gain is already
+    included in the physical endpoints; no gain normalization is applied.
+    Candidate values need not satisfy coupled filter constraints together.
+
+    Parameters
+    ----------
+    lower, upper : :class:`float`
+        Finite physical coefficient endpoints. Reversed intervals are empty.
+    fractional_bits : :class:`int`
+        Nonnegative fractional precision :math:`F`.
+    max_spt_terms : :class:`int`, optional
+        Maximum number of nonzero CSD digits per value. None includes every
+        fixed-point value in the interval. Zero includes only zero, if bounded.
+    max_values : :class:`int`, default: 100000
+        Positive maximum number of returned candidates. The exact count is
+        checked before enumeration or allocation.
+
+    Returns
+    -------
+    :class:`~numpy.ndarray`
+        Sorted, distinct physical values, or an empty one-dimensional array.
+
+    Raises
+    ------
+    ValueError
+        If endpoints are not finite, precision or digit budget is invalid,
+        or the candidate count exceeds ``max_values`` or that limit is invalid.
+
+    Notes
+    -----
+    Enumeration skips empty integer subintervals using the CSD counting
+    recurrence, so sparse candidate sets do not require scanning the whole grid.
+    Use :func:`~fird.util.coefficient_value_statistics` to inspect large sets
+    without enumerating them.
+    """
+    if (
+        isinstance(max_values, bool)
+        or not isinstance(max_values, Integral)
+        or max_values < 1
+    ):
+        raise ValueError("max_values must be a positive integer")
+    statistics = coefficient_value_statistics(
+        lower, upper, fractional_bits, max_spt_terms=max_spt_terms
+    )
+    count = statistics["value_count"]
+    if count > max_values:
+        raise ValueError(
+            f"{count} coefficient values exceed max_values={max_values}; "
+            "narrow the interval, reduce precision or max_spt_terms, "
+            "or explicitly increase max_values"
+        )
+    values = np.empty(count, dtype=np.float64)
+    if not count:
+        return values
+    scale = 2 ** int(fractional_bits)
+    pending = [(ceil(lower * scale), floor(upper * scale), count)]
+    offset = 0
+    while pending:
+        first, last, size = pending.pop()
+        if size == last - first + 1:
+            values[offset : offset + size] = np.fromiter(
+                (q / scale for q in range(first, last + 1)),
+                dtype=np.float64,
+                count=size,
+            )
+            offset += size
+            continue
+        mid = (first + last) // 2
+        left_size = _coefficient_value_count(first, mid, max_spt_terms)
+        if size > left_size:
+            pending.append((mid + 1, last, size - left_size))
+        if left_size:
+            pending.append((first, mid, left_size))
+    return values

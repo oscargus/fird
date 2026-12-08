@@ -22,7 +22,7 @@ Configure the search with :class:`~fird.sharing.SharingConfig`::
         max_candidates=10_000,
         warn_missing_bounds=True,
     )
-    objective = SharingObjective(graph=graph)
+    objective = SharingObjective(config=graph)
     adder_limit = objective.to_constraint(12)
     hardware = ComplexityObjective(
         sharing=graph, adder_weight=1, register_weight=0.25
@@ -207,7 +207,7 @@ endpoints are inferred. This applies to both sharing objectives and constraints,
 including sharing selected through total complexity. To silence it::
 
     graph = SharingConfig(approach="hypergraph", warn_missing_bounds=False)
-    objective = SharingObjective(graph=graph)
+    objective = SharingObjective(config=graph)
 
 The flag changes diagnostics only, not the inferred bounds or search results.
 Standard Python warning filters can also filter :class:`~fird.sharing.SharingBoundsWarning`.
@@ -257,7 +257,7 @@ limits. Use them directly or customize a copy with ``dataclasses.replace``::
     from dataclasses import replace
     from fird.sharing import CSD, ORDERED, HYPERGRAPH
 
-    objective = SharingObjective(graph=CSD)
+    objective = SharingObjective(config=CSD)
     constraint = objective.to_constraint(12)
     hardware = ComplexityObjective(sharing=HYPERGRAPH)
     bounded_search = replace(ORDERED, max_depth=3, max_subexpression_value=255)

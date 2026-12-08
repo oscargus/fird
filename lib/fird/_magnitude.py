@@ -193,9 +193,9 @@ class _MagnitudeDesign:
     order : :class:`int`
         Nonnegative order of the recovered FIR filter.
     objective : :class:`object`
-        Standalone supported magnitude or power objective.
+        Standalone supported magnitude, power, or L2-energy objective.
     constraints : :class:`list`
-        Sampled magnitude-mask constraints.
+        Sampled magnitude-mask or physical L2-radius constraints.
     phase : {"unrestricted", "minimum"}
         Unrestricted or minimum-phase recovery mode.
     floor : :class:`float`
@@ -226,19 +226,38 @@ class _MagnitudeDesign:
         formulation: Literal["autocorrelation", "taps"] = "autocorrelation",
         minimum_phase_radius: float = 0.999999,
     ) -> None:
-        from fird.constraint import MagnitudeBoundsConstraint  # noqa: PLC0415
-        from fird.objective import MagnitudeMinimaxObjective, PowerLeastSquaresObjective  # noqa: PLC0415
+        from fird.constraint import L2CoefficientsConstraint, MagnitudeBoundsConstraint  # noqa: PLC0415
+        from fird.objective import (  # noqa: PLC0415
+            L2CoefficientsObjective,
+            MagnitudeMinimaxObjective,
+            PowerLeastSquaresObjective,
+        )
 
         if not isinstance(
-            objective, (MagnitudeMinimaxObjective, PowerLeastSquaresObjective)
+            objective,
+            (
+                L2CoefficientsObjective,
+                MagnitudeMinimaxObjective,
+                PowerLeastSquaresObjective,
+            ),
         ):
             raise ValueError(
-                "magnitude modes require a standalone magnitude or power objective"
+                "magnitude modes require a standalone magnitude, power, or L2 objective"
             )
-        if any(not isinstance(c, MagnitudeBoundsConstraint) for c in constraints):
-            raise ValueError("magnitude modes support only MagnitudeBoundsConstraint")
+        if any(
+            not isinstance(c, (MagnitudeBoundsConstraint, L2CoefficientsConstraint))
+            for c in constraints
+        ):
+            raise ValueError(
+                "magnitude modes support only MagnitudeBoundsConstraint or L2CoefficientsConstraint"
+            )
         self.specification = objective
-        self.constraints = constraints
+        self.constraints = [
+            constraint
+            for constraint in constraints
+            if isinstance(constraint, MagnitudeBoundsConstraint)
+        ]
+        self.energy_objective = isinstance(objective, L2CoefficientsObjective)
         self.minimax = isinstance(objective, MagnitudeMinimaxObjective)
         self.phase = phase
         self.floor = floor
@@ -258,10 +277,15 @@ class _MagnitudeDesign:
         for row in _power_rows(model, grid):
             model.positivity.add(100 * row >= 100 * floor)
         for constraint in constraints:
-            constraint.add_to_problem(model, model.Autocorrelation)
+            if isinstance(constraint, L2CoefficientsConstraint):
+                constraint.add_to_problem(model, model.Autocorrelation, gain=gain)
+            else:
+                constraint.add_to_problem(model, model.Autocorrelation)
         model.objective = pyo.Objective(
             expr=0
             if self.minimax
+            else objective.expression(model, model.Autocorrelation, gain=gain)
+            if self.energy_objective
             else objective.expression(model, model.Autocorrelation)
         )
 
@@ -554,11 +578,12 @@ class _MagnitudeDesign:
                 ):
                     variable.set_value(float(value))
             spec = self.specification
-            magnitude = np.abs(
-                np.polynomial.polynomial.polyval(
-                    np.exp(-1j * np.pi * spec.frequencies), taps
+            if not self.energy_objective:
+                magnitude = np.abs(
+                    np.polynomial.polynomial.polyval(
+                        np.exp(-1j * np.pi * spec.frequencies), taps
+                    )
                 )
-            )
             if self.minimax:
                 reported_value = float(
                     np.max(spec.weights * np.abs(magnitude - spec.desired_values))
@@ -569,10 +594,12 @@ class _MagnitudeDesign:
                         "recovered spectral factor violates the minimax error bound"
                     )
                 result.problem.upper_bound = max(upper, reported_value)
-            else:
+            elif not self.energy_objective:
                 reported_value = float(
                     np.sum(spec.weights * (magnitude**2 - spec.desired_values) ** 2)
                 )
+            else:
+                reported_value = float(self.gain**2 * np.sum(taps**2))
             # Preserve the physical binary grid exactly, even for gains whose
             # floating-point division and multiplication do not cancel.
             self.taps = (

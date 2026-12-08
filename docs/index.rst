@@ -54,7 +54,7 @@ Supported features
   grid with a specified number of fractional bits.
 - Coefficient gain scaling while keeping frequency specifications normalized
   to a unity-gain response.
-- Coefficient bounds, fixed coefficient values, :math:`\ell_1` coefficient norms, and
+- Coefficient bounds, fixed coefficient values, :math:`\ell_1` and :math:`\ell_2` coefficient norms, and
   nonzero coefficient-count objectives and constraints.
 - :doc:`Coefficient bound solvers <api/bound>` that minimize and maximize each FIR
   or Farrow coefficient under the supplied constraints and export reusable
@@ -79,7 +79,7 @@ Supported features
   including mixed precision across branches.
   FIR and Farrow complex-response grids may include negative frequencies.
 - Farrow objectives for peak complex error, sampled weighted least squares,
-  analytically integrated stopband energy, :math:`\ell_1` coefficient norm, and nonzero
+  analytically integrated stopband energy, :math:`\ell_1` and :math:`\ell_2` coefficient norms, and nonzero
   tap count.
 - Exact Farrow DC-gain constraints valid for every delay, together with
   branch-specific coefficient bounds, fixed taps, and complexity limits.
@@ -100,7 +100,9 @@ Supported features
 
 Response bounds based on samples must be checked between design points when
 continuous-frequency or continuous-delay guarantees are required. FIR sparsity
-controls count independent coefficients; Farrow tap counts include symmetric
+controls count independent coefficients. L1 and L2 norms count the full impulse
+response by default; ``whole_filter=False`` selects independent coefficients.
+Farrow tap counts include symmetric
 copies. These measures are not universal counts of hardware multipliers.
 Analytic quadratic FIR objectives support only
 constant-magnitude cascades; general cascade responses remain available for
@@ -120,9 +122,9 @@ See :ref:`fir-magnitude-design` and
 Not yet supported
 ^^^^^^^^^^^^^^^^^
 
-- Complex coefficient norms and
+- Complex L1 coefficient norms and
   hardware-cost models. Complex taps
-  currently support response-error specifications only.
+  support response-error, L2 tap-energy, and SPT digit specifications.
 - Direct group-delay constraints. Arbitrary phase may be specified through
   sampled complex-response targets.
 - Semidefinite programming (SDP) formulations for enforcing FIR response bounds

@@ -28,7 +28,7 @@ specification = PiecewiseLinearConstraint(
 designer = FIRDesigner(
     7,
     SharingObjective(
-        graph=SharingConfig(approach="ordered", max_adders=8, max_depth=3)
+        config=SharingConfig(approach="ordered", max_adders=8, max_depth=3)
     ),
     specification,
     fractional_bits=4,
@@ -59,7 +59,7 @@ print(f"Total adders without sharing: {independent.objective_value:g}")
 for approach in ("csd", "ordered", "hypergraph"):
     realization = FIRDesigner(
         7,
-        SharingObjective(graph=SharingConfig(approach=approach, max_depth=3)),
+        SharingObjective(config=SharingConfig(approach=approach, max_depth=3)),
         fractional_bits=4,
         bounds=Bound(lower=independent_coefficients, upper=independent_coefficients),
     )

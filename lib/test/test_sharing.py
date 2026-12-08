@@ -26,7 +26,7 @@ def test_shared_pattern_signs_and_shifts(
     physical = np.asarray(values) / 2**fractional_bits
     designer = FIRDesigner(
         4,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         fractional_bits=fractional_bits,
         bounds=Bound(lower=physical, upper=physical),
     )
@@ -47,7 +47,7 @@ def test_shared_pattern_signs_and_shifts(
 def test_odd_order_structural_cost(even_symmetry: bool) -> None:
     designer = FIRDesigner(
         5,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         fractional_bits=0,
         even_symmetry=even_symmetry,
         bounds=Bound(lower=[3, 13, 25], upper=[3, 13, 25]),
@@ -60,7 +60,7 @@ def test_odd_order_structural_cost(even_symmetry: bool) -> None:
 def test_pattern_construction_pays_for_all_prerequisites(value: int) -> None:
     designer = FIRDesigner(
         0,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         fractional_bits=0,
         bounds=Bound(lower=value, upper=value),
     )
@@ -72,7 +72,7 @@ def test_pattern_construction_pays_for_all_prerequisites(value: int) -> None:
 def test_joint_coefficient_selection_optimizes_sharing() -> None:
     designer = FIRDesigner(
         4,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         fractional_bits=0,
         bounds=Bound(lower=[3, 13, 21], upper=[3, 13, 25]),
     )
@@ -89,7 +89,7 @@ def test_disabling_patterns_matches_independent_csd_cost(values: list[int]) -> N
     costs = []
     for objective in (
         SharingObjective(
-            graph=SharingConfig(approach="csd", max_subexpression_terms=1)
+            config=SharingConfig(approach="csd", max_subexpression_terms=1)
         ),
         ComplexityObjective(register_weight=0),
     ):
@@ -108,7 +108,7 @@ def test_disabling_patterns_matches_independent_csd_cost(values: list[int]) -> N
 def test_zero_filter_cannot_claim_negative_cost(order: int) -> None:
     designer = FIRDesigner(
         order,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         fractional_bits=3,
         bounds=Bound(lower=-1, upper=1),
     )
@@ -124,7 +124,7 @@ def test_shared_adder_budget_is_a_hard_limit(budget: int) -> None:
     designer = FIRDesigner(
         4,
         L1CoefficientsObjective(),
-        SharingConstraint(budget, graph=CSD),
+        SharingConstraint(budget, config=CSD),
         fractional_bits=0,
         bounds=Bound(lower=[3, 13, 25], upper=[3, 13, 25]),
     )
@@ -139,14 +139,14 @@ def test_shared_adder_budget_is_a_hard_limit(budget: int) -> None:
 
 def test_objective_constraint_conversion_and_shared_model() -> None:
     objective = SharingObjective(
-        graph=SharingConfig(
+        config=SharingConfig(
             approach="csd", max_subexpression_terms=2, max_candidates=100
         )
     )
     constraint = objective.to_constraint(7)
     roundtrip = constraint.to_objective()
-    assert roundtrip.graph.max_subexpression_terms == 2
-    assert roundtrip.graph.max_candidates == 100
+    assert roundtrip.config.max_subexpression_terms == 2
+    assert roundtrip.config.max_candidates == 100
     designer = FIRDesigner(
         4,
         2 * objective + roundtrip,
@@ -161,14 +161,14 @@ def test_objective_constraint_conversion_and_shared_model() -> None:
 
 def test_requires_fixed_point_coefficients() -> None:
     with pytest.raises(ValueError, match="SPT terms require"):
-        FIRDesigner(4, SharingObjective(graph=CSD))
+        FIRDesigner(4, SharingObjective(config=CSD))
 
 
 def test_pattern_limit_stops_model_growth() -> None:
     with pytest.raises(ValueError, match="exceeds max_candidates"):
         FIRDesigner(
             0,
-            SharingObjective(graph=SharingConfig(approach="csd", max_candidates=1)),
+            SharingObjective(config=SharingConfig(approach="csd", max_candidates=1)),
             fractional_bits=5,
             bounds=Bound(lower=-1, upper=1),
         )
@@ -245,7 +245,7 @@ def test_register_only_skips_sharing_and_accepts_real_coefficients() -> None:
 def test_sharing_design_meets_response_specification() -> None:
     designer = FIRDesigner(
         7,
-        SharingObjective(graph=CSD),
+        SharingObjective(config=CSD),
         PiecewiseLinearConstraint([0, 0.2, 0.65, 1], [1, 1, 0, 0], [0.1, 0.1], 40),
         fractional_bits=4,
         bounds=Bound(lower=-1, upper=1),

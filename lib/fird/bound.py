@@ -26,10 +26,11 @@ from fird.farrow import (
     FarrowObjective,
 )
 from fird.objective import Objective
-from fird.util import coefficient_value_statistics
+from fird.util import coefficient_value_statistics, coefficient_values
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.collections import PathCollection
 
 
 def _plot_intervals(
@@ -182,6 +183,118 @@ class Bound:
         a zero center tap. Infinite and NaN endpoints are omitted; one-sided
         bounds show only the finite endpoint. No axes labels are set.
         """
+        lower, upper = self._plot_bounds(whole, num_coefficients)
+        if not np.any(np.isfinite(lower) | np.isfinite(upper)):
+            raise ValueError("at least one finite bound is required for plotting")
+        indices = np.arange(lower.size)
+        _plot_intervals(ax, indices, lower, upper, color=color, **kwargs)
+
+    def plot_values(
+        self,
+        ax: "Axes",
+        *,
+        fractional_bits: int,
+        max_spt_terms: int | None = None,
+        whole: bool = True,
+        num_coefficients: int | None = None,
+        max_points: int = 100_000,
+        **kwargs: object,
+    ) -> "PathCollection":
+        """
+        Scatter possible fixed-point or SPT-limited values at each tap.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving one vertical column of candidate values per tap.
+        fractional_bits : :class:`int`
+            Nonnegative fractional precision, using actual coefficient units.
+        max_spt_terms : :class:`int`, optional
+            Maximum nonzero CSD digits per value. None shows all grid values;
+            zero shows only zero where it lies within the interval.
+        whole : :class:`bool`, default: True
+            Show all taps in impulse-response order. If False, show independent
+            coefficients in center-out order, including the center when present.
+        num_coefficients : :class:`int`, optional
+            Number of independent coefficients, including the center when
+            present. Inferred from array endpoints; required for scalar bounds.
+        max_points : :class:`int`, default: 100000
+            Positive maximum total number of dots, including mirrored taps.
+            Checked before enumeration or plotting; oversized sets raise an error.
+        **kwargs : :class:`dict`
+            Additional arguments for :meth:`~matplotlib.axes.Axes.scatter`,
+            such as ``s``, ``color``, ``alpha``, and ``label``.
+
+        Returns
+        -------
+        :class:`~matplotlib.collections.PathCollection`
+            Scatter collection for further styling or a legend.
+
+        Raises
+        ------
+        ValueError
+            If intervals are not finite or valid, grid parameters are invalid,
+            or the total candidate count exceeds ``max_points``.
+
+        Notes
+        -----
+        Uses :func:`~fird.util.coefficient_values` with the same ordering and
+        symmetry as :meth:`~fird.bound.Bound.plot`. An odd-length antisymmetric
+        center is fixed to zero. Both endpoints must be finite at every tap
+        after applying symmetry. Empty candidate sets add no dots. No axes
+        labels are set. Overlay :meth:`~fird.bound.Bound.plot` to show intervals.
+
+        Values include coefficient gain. Arbitrary combinations of candidates
+        need not satisfy the original response constraints or shared gain.
+        For complex bounds, plot the real and imaginary members separately.
+        """
+        if (
+            isinstance(max_points, bool)
+            or not isinstance(max_points, Integral)
+            or max_points < 1
+        ):
+            raise ValueError("max_points must be a positive integer")
+        lower, upper = self._plot_bounds(whole, num_coefficients)
+        counts = [
+            coefficient_value_statistics(
+                low, high, fractional_bits, max_spt_terms=max_spt_terms
+            )["value_count"]
+            for low, high in zip(lower, upper, strict=True)
+        ]
+        total = sum(counts)
+        if total > max_points:
+            raise ValueError(
+                f"{total} candidate points exceed max_points={max_points}; "
+                "narrow the bounds, reduce precision or max_spt_terms, "
+                "or explicitly increase max_points"
+            )
+        values = np.concatenate(
+            [
+                coefficient_values(
+                    low,
+                    high,
+                    fractional_bits,
+                    max_spt_terms=max_spt_terms,
+                    max_values=max_points,
+                )
+                for low, high in zip(lower, upper, strict=True)
+            ]
+        )
+        return ax.scatter(np.repeat(np.arange(lower.size), counts), values, **kwargs)
+
+    def _plot_bounds(
+        self, whole: bool, num_coefficients: int | None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Broadcast and mirror physical intervals for plotting.
+
+        Parameters
+        ----------
+        whole : :class:`bool`
+            Include the mirrored half of the impulse response.
+        num_coefficients : :class:`int` or :obj:`None`
+            Independent coefficient count, or None to infer it from arrays.
+        """
         endpoints = [a for a in (self._lower, self._upper) if a is not None]
         if num_coefficients is None:
             arrays = [a for a in endpoints if a.ndim == 1]
@@ -217,10 +330,7 @@ class Bound:
                 left_lower, left_upper = -left_upper, -left_lower
             lower = np.concatenate((left_lower, lower))
             upper = np.concatenate((left_upper, upper))
-        if not np.any(np.isfinite(lower) | np.isfinite(upper)):
-            raise ValueError("at least one finite bound is required for plotting")
-        indices = np.arange(lower.size)
-        _plot_intervals(ax, indices, lower, upper, color=color, **kwargs)
+        return lower, upper
 
     def apply_to(
         self, coefficients: pyo.Var, fractional_bits: int | None = None

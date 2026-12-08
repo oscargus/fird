@@ -13,6 +13,7 @@ from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
 from fird._magnitude import (
     _MagnitudeSpecification,
@@ -2363,8 +2364,8 @@ class L1CoefficientsObjective(Objective):
 
     Parameters
     ----------
-    whole_filter : :class:`bool`, default: False
-        If False, count each independent coefficient once. If True, count
+    whole_filter : :class:`bool`, default: True
+        If False, count each independent coefficient once. By default, count
         every tap in the full impulse response: symmetry pairs count twice
         and the center tap of an even-order filter counts once. Inserted
         zeros from ``period`` and any cascade filter do not contribute.
@@ -2378,7 +2379,7 @@ class L1CoefficientsObjective(Objective):
     _need_L1 = True
     _supports_adaptive_gain = True
 
-    def __init__(self, *, whole_filter: bool = False) -> None:
+    def __init__(self, *, whole_filter: bool = True) -> None:
         if not isinstance(whole_filter, bool):
             raise TypeError("whole_filter must be a bool")
         self.whole_filter = whole_filter
@@ -2423,6 +2424,86 @@ class L1CoefficientsObjective(Objective):
         from fird.constraint import L1CoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return L1CoefficientsConstraint(bound, whole_filter=self.whole_filter)
+
+
+class L2CoefficientsObjective(Objective):
+    r"""
+    Minimize squared L2 coefficient norm in physical units.
+
+    The cost is :math:`\left\lVert h\right\rVert_2^2=\sum_i\left|h_i\right|^2`.
+    For complex taps each term is :math:`a_i^2+b_i^2`.
+
+    Parameters
+    ----------
+    whole_filter : :class:`bool`, default: True
+        Count symmetry pairs twice and an unpaired center once by default.
+        If False, count each independent coefficient once. Inserted zeros and
+        cascade filters do not contribute.
+
+    Notes
+    -----
+    The expression and reported objective are squared norms, including in
+    compound and minimax objectives. Minimizing this energy alone gives the
+    same solution as minimizing the L2 norm. Bounds passed to
+    :meth:`to_constraint` are L2 radii, rather than squared energies.
+    Physical coefficients retain gain and fixed-point scaling. Real, complex,
+    symmetric, unsymmetric, continuous, and fixed-point taps are supported.
+    Magnitude-only designs use the gain-scaled lag-zero autocorrelation.
+    """
+
+    _supports_complex_response = True
+    _supports_adaptive_gain = True
+
+    def __init__(self, *, whole_filter: bool = True) -> None:
+        if not isinstance(whole_filter, bool):
+            raise TypeError("whole_filter must be a bool")
+        self.whole_filter = whole_filter
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        **kwargs: object,
+    ) -> NumericValue:
+        """
+        Build the squared physical coefficient norm.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model supplying coefficient components and symmetry context.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent native coefficient variables.
+        **kwargs : :class:`object`
+            Designer context described by :meth:`Objective.expression`.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue`
+            Squared L2 norm in physical coefficient units.
+        """
+        return _fir_coefficient_energy(
+            problem, coefficients, whole_filter=self.whole_filter, **kwargs
+        )
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound the L2 norm using the same tap-counting convention.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative L2 radius in physical coefficient units.
+            The corresponding energy limit is its square.
+
+        Returns
+        -------
+        :class:`~fird.constraint.L2CoefficientsConstraint`
+            L2 bound preserving the counting convention.
+        """
+        from fird.constraint import L2CoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return L2CoefficientsConstraint(bound, whole_filter=self.whole_filter)
 
 
 class ComplexityObjective(Objective):

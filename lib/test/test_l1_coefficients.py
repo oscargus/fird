@@ -67,8 +67,8 @@ def test_l1_conversion_and_default(whole_filter: bool) -> None:
     assert constraint.whole_filter is whole_filter
     assert constraint._l1bound == 2.5
     assert constraint.to_objective().whole_filter is whole_filter
-    assert L1CoefficientsObjective().whole_filter is False
-    assert L1CoefficientsConstraint(2.5).whole_filter is False
+    assert L1CoefficientsObjective().whole_filter is True
+    assert L1CoefficientsConstraint(2.5).whole_filter is True
 
 
 @pytest.mark.parametrize("invalid", [1, "full", None])

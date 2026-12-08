@@ -66,7 +66,7 @@ class FIRDesigner:
         real coefficients and none for complex coefficients. Even and odd
         symmetry apply to both components. Conjugate symmetry uses even real
         and odd imaginary components. Unsymmetric or complex
-        designs require response-error or SPT objectives and constraints.
+        designs require response-error, L2 tap, or SPT objectives and constraints.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
     phase : {"unrestricted", "minimum"}, optional
         Select magnitude-only design with real coefficients, explicit
@@ -315,7 +315,7 @@ class FIRDesigner:
                 )
             if not all(s._supports_complex_response for s in [objective, *constraints]):
                 raise ValueError(
-                    "complex or unsymmetric design requires response objectives and constraints, or SPT specifications"
+                    "complex or unsymmetric design requires response objectives and constraints, L2 tap specifications, or SPT specifications"
                 )
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")

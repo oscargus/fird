@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
 from fird._magnitude import (
     _MagnitudeSpecification,
@@ -1338,6 +1339,84 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         return MaxNonzeroCoefficientsObjective()
 
 
+class L2CoefficientsConstraint(Constraint):
+    r"""
+    Bound the L2 norm of physical filter coefficients.
+
+    Enforce :math:`\sum_i\left|h_i\right|^2\leq B^2`, where
+    :math:`B` is ``l2bound``. Complex taps contribute :math:`a_i^2+b_i^2`.
+
+    Parameters
+    ----------
+    l2bound : :class:`float`
+        Finite nonnegative L2 radius, including coefficient gain.
+    whole_filter : :class:`bool`, default: True
+        Count all physical taps, including symmetry copies, by default.
+        If False, count independent coefficients once. Period-inserted zeros and
+        cascade filters do not contribute.
+
+    Notes
+    -----
+    Supports real or complex taps, all tap symmetries, continuous and fixed-point
+    grids, and magnitude-only designs. The bound is a radius; the matching
+    :class:`~fird.objective.L2CoefficientsObjective` reports squared energy.
+    Nonconstant tap bounds require a quadratic-constraint solver.
+    """
+
+    __slots__ = {
+        "_l2bound": None,
+        "whole_filter": "Whether to count every tap in the full impulse response.",
+    }
+
+    _supports_complex_response = True
+
+    def __init__(self, l2bound: float, *, whole_filter: bool = True) -> None:
+        if not isinstance(whole_filter, bool):
+            raise TypeError("whole_filter must be a bool")
+        if not np.isfinite(l2bound) or l2bound < 0:
+            raise ValueError("l2bound must be finite and nonnegative")
+        if l2bound > np.sqrt(np.finfo(float).max):
+            raise ValueError("squared l2bound must be finite")
+        self._l2bound = float(l2bound)
+        self.whole_filter = whole_filter
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        **kwargs: object,
+    ) -> None:
+        """
+        Add the squared-norm inequality to the model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model receiving the constraint in its ``constraints`` list.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent native coefficient variables.
+        **kwargs : :class:`object`
+            Designer context described by :meth:`Constraint.add_to_problem`.
+        """
+        energy = _fir_coefficient_energy(
+            problem, coefficients, whole_filter=self.whole_filter, **kwargs
+        )
+        problem.constraints.add(energy <= self._l2bound**2)
+
+    def to_objective(self) -> "Objective":
+        """
+        Return the matching tap-energy objective.
+
+        Returns
+        -------
+        :class:`~fird.objective.L2CoefficientsObjective`
+            Objective preserving the tap-counting convention.
+        """
+        from fird.objective import L2CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        return L2CoefficientsObjective(whole_filter=self.whole_filter)
+
+
 class L1CoefficientsConstraint(Constraint):
     r"""
     Bound a sum of absolute coefficients in physical units.
@@ -1351,8 +1430,8 @@ class L1CoefficientsConstraint(Constraint):
     ----------
     l1bound : :class:`float`
         Upper bound on the sum of absolute coefficients.
-    whole_filter : :class:`bool`, default: False
-        If False, count each independent coefficient once. If True, count
+    whole_filter : :class:`bool`, default: True
+        If False, count each independent coefficient once. By default, count
         every tap in the full impulse response: symmetry pairs count twice
         and the center tap of an even-order filter counts once. Inserted
         zeros from ``period`` and any cascade filter do not contribute.
@@ -1365,7 +1444,7 @@ class L1CoefficientsConstraint(Constraint):
 
     _need_L1 = True
 
-    def __init__(self, l1bound: float, *, whole_filter: bool = False) -> None:
+    def __init__(self, l1bound: float, *, whole_filter: bool = True) -> None:
         if not isinstance(whole_filter, bool):
             raise TypeError("whole_filter must be a bool")
         self._l1bound = l1bound

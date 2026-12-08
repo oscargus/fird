@@ -151,7 +151,7 @@ def test_coefficient_constraints_and_objectives(
         [
             NyquistConstraint(2),
             LinearConstraint([0], [1], [0]),
-            L1CoefficientsConstraint(1.5),
+            L1CoefficientsConstraint(2),
             MaxNonzeroCoefficientsConstraint(2),
         ],
         gain=2,
@@ -160,7 +160,7 @@ def test_coefficient_constraints_and_objectives(
     )
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [0.5, 1, 0.5])
-    expected_objective = {"response": 0, "l1": 1.5, "nonzero": 2}
+    expected_objective = {"response": 0, "l1": 2, "nonzero": 2}
     assert designer.objective_value == pytest.approx(expected_objective[objective_kind])
 
 

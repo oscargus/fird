@@ -48,6 +48,25 @@ The utility ``fird.util.coefficient_value_statistics`` reports grid-value
 counts, signs, extrema, and optional SPT-limited counts. See
 :ref:`sphx_glr_examples_minimumsptdesign.py` for visualizing these statistics.
 
+:meth:`~fird.bound.Bound.plot_values` scatters the candidate values at each tap,
+with the same ``whole`` and ``num_coefficients`` options as
+:meth:`~fird.bound.Bound.plot`. Supply the final design's ``fractional_bits``
+explicitly and optionally limit ``max_spt_terms``. Both endpoints must be finite
+at every plotted tap after symmetry is applied. ``max_points`` limits the total
+number of dots, including mirrored taps, to 100000 by default; oversized sets
+raise :class:`ValueError` before enumeration. For example::
+
+    coefficient_bounds.plot(ax, whole=False, color="0.8")
+    points = coefficient_bounds.plot_values(
+        ax, whole=False, fractional_bits=8, max_spt_terms=2, s=12, color="C0"
+    )
+
+The returned :class:`~matplotlib.collections.PathCollection` supports further
+styling. Empty candidate sets add no dots. These candidates describe individual
+coefficient intervals; arbitrary combinations may violate response constraints.
+For :class:`~fird.bound.ComplexBound`, call ``real.plot_values(...)`` and
+``imag.plot_values(...)`` on the component bounds separately.
+
 For adaptive-gain FIR designs, use ``unity_gain=False`` with the same ``gain``
 and ``fractional_bits`` in both :class:`~fird.bound.BoundSolver` and the final
 designer. Each endpoint solve then ranges over the shared gain multiplier
@@ -276,6 +295,6 @@ padding to your solver tolerances and scale, or set it to zero for raw bounds.
 
 .. automodule:: fird.bound
    :members:
-   :exclude-members: OptSolver, coefficient_value_statistics
+   :exclude-members: OptSolver, coefficient_value_statistics, coefficient_values
    :inherited-members:
    :show-inheritance:
