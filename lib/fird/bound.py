@@ -173,7 +173,8 @@ class Bound:
         color : :class:`str`, default: "C0"
             Color of intervals and endpoint markers.
         **kwargs : :class:`dict`
-            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
+            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`, including
+            :class:`~matplotlib.collections.LineCollection` properties,
             such as ``label``, ``linewidth``, and ``alpha``.
 
         Notes
@@ -222,7 +223,8 @@ class Bound:
             Positive maximum total number of dots, including mirrored taps.
             Checked before enumeration or plotting; oversized sets raise an error.
         **kwargs : :class:`dict`
-            Additional arguments for :meth:`~matplotlib.axes.Axes.scatter`,
+            Additional arguments for :meth:`~matplotlib.axes.Axes.scatter`, including
+            :class:`~matplotlib.collections.PathCollection` properties,
             such as ``s``, ``color``, ``alpha``, and ``label``.
 
         Returns
@@ -452,7 +454,8 @@ class FarrowBound:
             offsets; omitted offsets default to zero. Pass zeros for local-tap
             alignment when stored offsets are present.
         **kwargs : :class:`dict`
-            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`,
+            Additional arguments for :meth:`~matplotlib.axes.Axes.vlines`, including
+            :class:`~matplotlib.collections.LineCollection` properties,
             such as ``linewidth`` and ``alpha``. ``color`` or ``label``
             overrides the default for every branch.
 
@@ -895,7 +898,7 @@ class _CoefficientBoundSolver:
 
 
 class BoundSolver(_CoefficientBoundSolver):
-    """
+    r"""
     Bound each independent FIR coefficient subject to a set of constraints.
 
     Parameters follow :class:`~fird.designer.FIRDesigner` without an objective: ``filter_order`` and
@@ -948,7 +951,8 @@ class BoundSolver(_CoefficientBoundSolver):
         Positive coefficient gain used to normalize response specifications.
     unity_gain : :class:`bool`, default: True
         If False, bound coefficients over the shared adaptive gain range
-        [2/3, 4/3] times ``gain``. Requires fixed-point coefficients. Use the
+        :math:`\left[\frac{2}{3},\frac{4}{3}\right]` times ``gain``.
+        Requires fixed-point coefficients. Use the
         same setting in the final design and for bounds used in CSD/SPT
         statistics. Returned endpoints remain in actual coefficient units.
     bigM : :class:`float`, default: 100

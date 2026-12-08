@@ -158,7 +158,8 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         plot_db : :class:`bool`, default: False
             Display decibels instead of linear units.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         for values, color, label in (
             (self.lower, "b", "Lower magnitude"),
@@ -304,7 +305,8 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             minimum and maximum magnitudes of each sampled error disk. These
             also bound the inscribed polygon when the linear method is used.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         if component != "magnitude_bounds":
             super().plot(
@@ -333,7 +335,8 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         index : :class:`int`
             Position in the supplied frequency grid.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         radius = self.error_bounds[index] / self.weights[index]
         if self.method == "linear":
@@ -700,7 +703,7 @@ class FlatnessConstraint(Constraint):
     """
 
     __slots__ = {
-        "frequency": "Frequency normalized to Nyquist, in [0, 1].",
+        "frequency": r"Frequency normalized to Nyquist, in :math:`\left[0,1\right]`.",
         "order": "Highest derivative order constrained to zero.",
     }
 

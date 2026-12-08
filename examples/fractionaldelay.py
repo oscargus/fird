@@ -1,12 +1,13 @@
 r"""
-================================
+==================================
 FIR filter with a fractional delay
-================================
+==================================
 
 Design a real FIR filter with a quarter-sample fractional delay. The target
 response is :math:`D(f)=\exp\left[-j\pi f\tau\right]`, where
-:math:`\tau=N/2+0.25` includes the causal delay of an order-:math:`N` filter.
-Frequencies are normalized to Nyquist = 1.
+:math:`\tau=\frac{N}{2}+0.25` includes the causal delay of an order-:math:`N` filter.
+With frequency normalized to Nyquist, the design band is
+:math:`f\in\left[-0.9,0.9\right]`.
 
 The design is controlled by the frequency range, number of design points, and
 fractional delay below. The dedicated Objective and Constraint classes keep

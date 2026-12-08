@@ -410,7 +410,8 @@ class MagnitudeMinimaxObjective(
         plot_db : :class:`bool`, default: False
             Display decibels instead of linear units.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         values = _plot_mag(self.desired_values, False, plot_db)
         self._plot_curve(ax, values, frequency_scale, kwargs)
@@ -497,7 +498,8 @@ class PowerLeastSquaresObjective(
         plot_db : :class:`bool`, default: False
             Display decibels instead of linear units.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         values = self.desired_values
         if plot_db:
@@ -1022,7 +1024,8 @@ class ChromaticDispersionObjective(Objective):
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         delay = self.delay
         if delay is None:

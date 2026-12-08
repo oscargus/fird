@@ -318,7 +318,8 @@ class _FIRResponseSpecification:
         component : {"real", "imag", "magnitude", "phase"}
             Target component. Phase is the principal angle in radians.
         **kwargs : :class:`dict`
-            Additional Matplotlib line properties.
+            Additional `Matplotlib line properties
+            <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         target = self._target_values()
         if component == "real":

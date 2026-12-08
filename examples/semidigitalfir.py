@@ -72,8 +72,9 @@ stopband = LinearConstraint(
 # Gain normalizes the response constraints, but does not scale the cost.
 # The order is held fixed to isolate the effect of adapting gain.
 #
-# unity_gain=False introduces a continuous gain multiplier in [2/3, 4/3].
-# This is fird's supported interval; the paper uses [0.7, 1.4]. All response
+# ``unity_gain=False`` introduces a continuous gain multiplier in
+# :math:`\left[\frac{2}{3},\frac{4}{3}\right]`. This is fird's supported
+# interval; the paper uses :math:`\left[0.7,1.4\right]`. All response
 # bounds remain relative to the adapted gain and the problem remains an MILP.
 # Any source-count reduction here depends on this illustrative mask and gain
 # interval; it is not the percentage reduction reported in the paper.
