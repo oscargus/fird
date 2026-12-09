@@ -74,6 +74,7 @@ sphinx_gallery_conf = {
     "reference_url": {"fird": None},
     "image_scrapers": ("matplotlib",),
     "reset_modules": ("matplotlib",),
+    "parallel": 2,
 }
 
 

@@ -4,6 +4,17 @@ References
 The sources below document the design methods, filter structures, and solver
 settings cited throughout the guides and API reference.
 
+.. _ref-mou-duhamel1991:
+
+Fast FIR filtering
+------------------
+
+- Z.-J. Mou and P. Duhamel,
+  "`Short-length FIR filters and their use in fast nonrecursive filtering
+  <https://ieeexplore.ieee.org/search/searchresult.jsp?queryText=Short-length%20FIR%20filters%20and%20their%20use%20in%20fast%20nonrecursive%20filtering>`__,"
+  *IEEE Transactions on Signal Processing*, vol. 39, no. 6,
+  pp. 1322–1332, 1991.
+
 .. _ref-scip-parameters:
 
 SCIP numerical tolerances
