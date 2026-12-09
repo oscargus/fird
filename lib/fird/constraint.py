@@ -1806,6 +1806,36 @@ class L1CoefficientsConstraint(Constraint):
         return L1CoefficientsObjective(whole_filter=self.whole_filter)
 
 
+class _ObjectiveUpperBound(Constraint):
+    """
+    Bound a composite objective in its expression units.
+
+    Parameters
+    ----------
+    objective : :class:`~fird.objective.Objective`
+        Original objective including all component specifications.
+    bound : :class:`float`
+        Finite upper limit.
+    """
+
+    def __init__(self, objective: "Objective", bound: float) -> None:
+        if not isinstance(bound, Real) or not np.isfinite(bound):
+            raise ValueError("Objective bound must be finite.")
+        self.objective = objective
+        self.bound = float(bound)
+        self._need_L1 = objective._need_L1
+        self._need_Linf = objective._need_Linf
+        self._supports_complex_response = objective._supports_complex_response
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        if hasattr(problem, "GainScale") and not self.objective._supports_adaptive_gain:
+            raise ValueError("This objective bound does not support adaptive gain.")
+        value = self.objective.expression(problem, coefficients, **kwargs)
+        problem.constraints.add((None, value, self.bound))
+
+
 class NyquistConstraint(Constraint):
     r"""
     Nyquist (Mth-band) filter constraint.
@@ -1873,6 +1903,120 @@ class NyquistConstraint(Constraint):
                     problem.constraints.add(
                         var == round(gain * 2**fractional_bits / self._m)
                     )
+
+
+class NyquistRippleConstraint(Constraint):
+    r"""
+    Bound the sampled Nyquist ripple of a centered symmetric FIR response.
+
+    For physical taps :math:`h` centered at sample :math:`d`, bound the
+    deviation of the following real response from one by ``limit``:
+
+    .. math::
+
+       V(f) = \frac{m}{g} \sum_k h[d+km] \cos(\pi f k).
+
+    This is the phase-aligned alias sum in :ref:`ref-reconfigurable-nyquist`,
+    equation (14), applied to the specified filter, not its autocorrelation.
+    For a matched pair, bind this constraint to the *matched pulse*.
+    Unlike :class:`NyquistConstraint`, this does not force individual
+    symbol-spaced taps to zero. Bounds apply only on the supplied grid.
+
+    Parameters
+    ----------
+    m : :class:`int`
+        Positive symbol spacing in output samples.
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Frequencies normalized to symbol-rate Nyquist, between zero and one.
+    limit : :class:`float`
+        Finite nonnegative maximum absolute error in the normalized alias sum.
+    """
+
+    def __init__(self, m: int, frequencies: npt.ArrayLike, limit: float) -> None:
+        if isinstance(m, bool) or not isinstance(m, Integral) or m <= 0:
+            raise ValueError("m must be a positive integer")
+        if np.iscomplexobj(frequencies):
+            raise ValueError("frequencies must be real")
+        grid = np.array(frequencies, dtype=float, copy=True)
+        if grid.ndim != 1 or not grid.size or not np.all((grid >= 0) & (grid <= 1)):
+            raise ValueError("frequencies must be a nonempty 1D grid in [0, 1]")
+        if not isinstance(limit, Real) or not np.isfinite(limit) or limit < 0:
+            raise ValueError("limit must be finite and nonnegative")
+        self._m, self._grid, self._limit = int(m), grid, float(limit)
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool = True,
+        even_symmetry: bool = True,
+        period: int = 1,
+        cascade_filter: npt.ArrayLike | None = None,
+        fractional_bits: int | None = None,
+        gain: float = 1,
+        **kwargs: object,
+    ) -> None:
+        """
+        Add the sampled centered symbol-rate response bounds.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model receiving the bounds.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent FIR taps in center-out order.
+        odd_order : :class:`bool`, optional
+            Whether the designed stage has odd order.
+        even_symmetry : :class:`bool`, optional
+            Whether the designed taps have even symmetry (required).
+        period : :class:`int`, optional
+            Spacing between designed taps.
+        cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
+            Known symmetric cascade taps on the output clock.
+        fractional_bits : :class:`int`, optional
+            Fractional precision of the designed coefficients.
+        gain : :class:`float`, optional
+            Positive normalization gain.
+        **kwargs : :class:`object`
+            Additional designer context.
+        """
+        cascade = np.atleast_1d(1.0 if cascade_filter is None else cascade_filter)
+        if (
+            np.iscomplexobj(cascade)
+            or cascade.ndim != 1
+            or not cascade.size
+            or not np.all(np.isfinite(cascade))
+        ):
+            raise ValueError("Cascade taps must be a nonempty finite real vector")
+        if not even_symmetry or not np.array_equal(cascade, cascade[::-1]):
+            raise ValueError("Nyquist ripple requires symmetric FIR stages")
+        independent = list(coefficients.values())
+        full = (
+            list(reversed(independent if odd_order else independent[1:])) + independent
+        )
+        order = period * (len(full) - 1) + len(cascade) - 1
+        if order % 2:
+            raise ValueError("Nyquist ripple requires an integer pulse center")
+        # Accumulate only the nonnegative symbol lags; symmetry supplies the rest.
+        center = order // 2
+        sampled = [0.0] * (center // self._m + 1)
+        for i, tap in enumerate(full):
+            for j, weight in enumerate(cascade):
+                lag = i * period + j - center
+                if lag >= 0 and lag % self._m == 0 and weight:
+                    sampled[lag // self._m] += float(weight) * tap
+        scale = gain * 2 ** (fractional_bits or 0) / self._m
+        target = scale * getattr(problem, "GainScale", 1)
+        for f in self._grid:
+            response = sampled[0] + pyo.quicksum(
+                2 * np.cos(np.pi * f * k) * tap for k, tap in enumerate(sampled[1:], 1)
+            )
+            if isinstance(response, Real):
+                response = pyo.Expression(expr=float(response))
+                response.construct()
+            problem.constraints.add(response <= (1 + self._limit) * target)
+            problem.constraints.add(response >= (1 - self._limit) * target)
 
 
 class ComplexityConstraint(Constraint):

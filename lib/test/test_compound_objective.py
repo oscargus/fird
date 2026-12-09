@@ -9,6 +9,7 @@ from fird.objective import (
     CompoundObjective,
     FilterOrderObjective,
     L1CoefficientsObjective,
+    L2CoefficientsObjective,
     LinearObjective,
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
@@ -185,3 +186,10 @@ def test_minimax_rejects_empty_or_invalid_components() -> None:
         MinimaxObjective([])
     with pytest.raises(TypeError, match="must be objectives"):
         MinimaxObjective([1])
+
+
+def test_converted_minimax_preserves_energy_units() -> None:
+    limit = MinimaxObjective([L2CoefficientsObjective()]).to_constraint(0.25)
+    design = FIRDesigner(0, LinearObjective([0], [1], [1]), constraints=limit)
+    pyo.assert_optimal_termination(design.solve())
+    np.testing.assert_allclose(design.get_impulse_response(), [0.5], atol=2e-6)

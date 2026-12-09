@@ -31,6 +31,10 @@ to zero. Bounds use DTFT amplitude, not tone gain, and apply only on the
 given grid. See :ref:`sphx_glr_examples_rationalconversion.py` for a rational
 converter fitted under a hard sampled alias ceiling.
 
+The :ref:`sphx_glr_examples_reconfigurablenyquist.py` example replaces a
+stopband minimax objective with a bound on the same response and minimizes
+the L1 norms of shared coefficient banks instead.
+
 For example, solve a two-channel bank for its synthesis filters without
 assuming quadrature-mirror symmetry or writing solver constraints::
 
@@ -78,8 +82,7 @@ tuple, for example in forward and reversed order for a matched cascade.
 The definition and downstream products are each at most quadratic; the
 original stage coefficients remain coupled throughout the solve. For a
 multiphase path, select the intended input phase and preserve its lag
-spacing rather than treating all phase rows as a single FIR. See
-:ref:`sphx_glr_examples_reconfigurablenyquist.py`.
+spacing rather than treating all phase rows as a single FIR.
 
 An adjustable stage uses the polynomial branch order and local tap offsets of
 :class:`~fird.farrow.FarrowDesigner`. For each numeric setting, build the path

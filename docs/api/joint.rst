@@ -22,6 +22,12 @@ This interface supports fixed mappings, fixed gains, and structurally
 linear-phase FIR views and interconnections. Optimized tap placement, adaptive
 gains, and arbitrary nonlinear-phase responses are outside its scope.
 
+A bound on a :class:`~fird.objective.MinimaxObjective` can replace the
+objective itself: pass ``old_objective.to_constraint(bound)`` among the
+constraints of the new design. The cap uses the units of the original
+objective expression, including squared units for squared-error terms.
+Bindings on constituent views, cascades or coefficient banks are preserved.
+
 Coefficient banks and views
 ---------------------------
 
@@ -379,6 +385,30 @@ physical values.
 
 Warm starts and nonlinear solves
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For continuous nonlinear joint designs, Ipopt can seek a local solution from
+a stage-design warm start. It does not certify a global optimum or enforce
+integer coefficient grids. Keep SCIP for mixed-integer designs or when a
+global lower bound matters. The reconfigurable Nyquist example prefers Ipopt
+when its executable is on the path; other designers retain their defaults.
+
+The optional extra installs the AMPL module manager from PyPI, not the
+Ipopt executable. On Linux or macOS, with a virtual environment activated,
+install the COIN module and link its executable into the environment once::
+
+    python -m pip install "fird[ipopt]"
+    python -m amplpy.modules install coin
+    ln -s "$(python -m amplpy.modules find ipopt)" "$VIRTUAL_ENV/bin/ipopt"
+    ipopt -v
+    python examples/reconfigurablenyquist.py
+
+Use ``".[ipopt]"`` in place of ``"fird[ipopt]"`` when installing a checkout.
+If Ipopt is already on your path (for example via conda-forge), no AMPL
+module or link is needed. Alternatively, on any supported platform, run
+``python -m amplpy.modules run python examples/reconfigurablenyquist.py``
+after installing the module, without creating a link. Select
+it explicitly with ``designer.solve("ipopt", initial_coefficients=initial)``.
+See the `AMPL solver module instructions <https://dev.ampl.com/ampl/python/modules.html>`_.
 
 Supply a complete or partial mapping from bank objects to independent physical
 coefficient arrays, ordered from the center outwards::

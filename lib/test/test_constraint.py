@@ -9,6 +9,7 @@ from fird.constraint import (
     FunctionLinearConstraint,
     LinearConstraint,
     NyquistConstraint,
+    NyquistRippleConstraint,
     PiecewiseLinearConstraint,
 )
 from fird.designer import FIRDesigner
@@ -145,3 +146,49 @@ def test_nyquist_requires_integer_center(order: int, even_symmetry: bool) -> Non
             NyquistConstraint(2),
             even_symmetry=even_symmetry,
         )
+
+
+def test_sampled_nyquist_physical_taps_on_symbol_clock() -> None:
+    model = pyo.ConcreteModel()
+    model.constraints = pyo.ConstraintList()
+    model.taps = pyo.Var(range(3))
+    native = np.array([3, -1, 2])
+    for tap, value in zip(model.taps.values(), native, strict=True):
+        tap.value = value
+    grid = np.array([0, 0.21, 0.9])
+    cascade = np.array([0.25, 0.5, 0.25])
+    NyquistRippleConstraint(3, grid, 0.01).add_to_problem(
+        model,
+        model.taps,
+        odd_order=False,
+        fractional_bits=2,
+        gain=2,
+        period=2,
+        cascade_filter=cascade,
+    )
+    expanded = np.zeros(9)
+    expanded[::2] = np.r_[native[:0:-1], native] / 4
+    pulse = np.convolve(expanded, cascade)
+    lags = np.arange(len(pulse)) - len(pulse) // 2
+    decision = lags % 3 == 0
+    expected = (
+        np.exp(-1j * np.pi * np.outer(grid, lags[decision] / 3)) @ pulse[decision]
+    )
+    for i, value in enumerate(expected):
+        upper, lower = model.constraints[2 * i + 1], model.constraints[2 * i + 2]
+        assert pyo.value(upper.body) == pytest.approx(value.real * 4)
+        assert pyo.value(lower.body) == pytest.approx(value.real * 4)
+        assert pyo.value(upper.upper) == pytest.approx(1.01 * 8 / 3)
+        assert pyo.value(lower.lower) == pytest.approx(0.99 * 8 / 3)
+
+
+@pytest.mark.parametrize(
+    ("m", "grid", "limit"), [(0, [0], 0), (1, [], 0), (2, [1.01], 0), (2, [0], -1)]
+)
+def test_nyquist_ripple_rejects_invalid_specs(
+    m: int, grid: list[float], limit: float
+) -> None:
+    with pytest.raises(
+        ValueError, match=r"positive integer|nonempty 1D grid|finite and nonnegative"
+    ):
+        NyquistRippleConstraint(m, grid, limit)

@@ -345,6 +345,20 @@ class MinimaxObjective(Objective):
             obj._supports_adaptive_gain for obj in self._objectives
         )
 
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound the original maximum without changing its component units.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite upper bound in the units of the composed objective expression.
+            In particular, squared-error terms retain squared units.
+        """
+        from fird.constraint import _ObjectiveUpperBound  # noqa: PLC0415
+
+        return _ObjectiveUpperBound(self, bound)
+
     def expression(
         self,
         problem: pyo.ConcreteModel,

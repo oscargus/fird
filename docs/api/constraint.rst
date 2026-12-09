@@ -154,6 +154,15 @@ preserves the counting option; the objective reports squared energy, whereas
 the constraint constructor and ``to_constraint`` accept a radius. See
 :ref:`L2 coefficient energy <coefficient-l2>` for equations and a regularization example.
 
+Use :class:`~fird.constraint.NyquistRippleConstraint` for a sampled
+bound on the alias sum rather than exact zeros at the decision instants.
+A joint design can bind either Nyquist specification to a symmetric
+subfilter or to an overall FIR expression. For example,
+``stage.constraint(NyquistConstraint(2))`` constrains the stage, while
+``pulse.constraint(NyquistRippleConstraint(rate, grid, 0.01))`` constrains
+the matched pulse. One does not imply the other. See
+:ref:`sphx_glr_examples_reconfigurablenyquist.py`.
+
 .. _Constraints:
 
 See :ref:`linear programming foundations <ref-rabiner1972>` for joint

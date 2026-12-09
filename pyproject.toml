@@ -30,6 +30,7 @@ classifiers = [
 Repository = "https://gitlab.liu.se/oscgu95/fird"
 
 [project.optional-dependencies]
+ipopt = ["amplpy"]
 test = ["pytest", "graphviz", "matplotlib"]
 visualization = ["graphviz"]
 docs = [

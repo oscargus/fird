@@ -11,6 +11,7 @@ from fird.constraint import (
     L1CoefficientsConstraint,
     LinearConstraint,
     NyquistConstraint,
+    NyquistRippleConstraint,
     SPTTermConstraint,
 )
 from fird.joint import (
@@ -589,3 +590,44 @@ def test_cancelled_references_do_not_make_a_coefficient_used() -> None:
     with pytest.warns(UnusedCoefficientWarning, match=r"FilterTap\[1\]"):
         designer = JointFIRDesigner({"d": view}, CompoundObjective([]))
     assert designer.problem._joint_contexts[bank]._coefficients[1].fixed
+
+
+def test_nyquist_specifications_on_stage_and_cascade() -> None:
+    bank = FIRCoefficients(4)
+    stage = FIRView(bank)
+    # A two-sample interpolation changes the zero-ISI spacing from 2 to 4.
+    # The normalized center stays 1/2, so the scaled copy must halve it.
+    # Instead use a unit-gain FIR cascade with fixed physical tap 1/2.
+    half = FIRView(FIRCoefficients(0, bounds=Bound(lower=0.5, upper=0.5)))
+    overall = stage.upsample(2) * half
+    design = JointFIRDesigner(
+        {"overall": overall},
+        stage.objective(LinearObjective([0], [1], [1])),
+        [
+            stage.constraint(NyquistConstraint(2)),
+            overall.constraint(NyquistConstraint(4)),
+            overall.constraint(NyquistRippleConstraint(4, [0, 0.3, 1], 0)),
+        ],
+    )
+    _solve(design)
+    np.testing.assert_allclose(
+        design.get_impulse_response("overall")[::4], [0, 0.25, 0], atol=1e-8
+    )
+
+
+def test_composite_bound_on_shared_bank_and_view() -> None:
+    bank = FIRCoefficients(0)
+    stage = FIRView(bank)
+    ripple = MinimaxObjective(
+        [
+            stage.objective(LinearObjective([0], [1], [1])),
+            bank.objective(L1CoefficientsObjective()) * 0.25,
+        ]
+    )
+    design = JointFIRDesigner(
+        {"stage": stage},
+        bank.objective(L1CoefficientsObjective()),
+        ripple.to_constraint(0.25),
+    )
+    _solve(design)
+    np.testing.assert_allclose(design.get_coefficients(bank), [0.75])

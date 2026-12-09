@@ -812,13 +812,19 @@ class _ComponentDesigner:
         self._needs_nonlinear_solver |= nonlinear
         self._solved = False
 
-    def solve(self) -> float:
+    def solve(self, *, solver_options: dict[str, object] | None = None) -> float:
         """
-        Solve the fit and return the value of its sampled objective.
+        Solve the fit and return the combined objective value.
 
         Uses SCIP for bilinear responses, quadratic bounds, or mixed-integer
         quadratic objectives. Linear fixed-point fits use HiGHS.
         Raises if the solver does not report optimal termination.
+
+        Parameters
+        ----------
+        solver_options : :class:`dict`, optional
+            Solver-native options for this call, for example a relative
+            optimality gap for a nonconvex SCIP solve.
         """
         if not (self._responses or self._requirements or self._stage_specs):
             raise ValueError(
@@ -828,7 +834,7 @@ class _ComponentDesigner:
         if self._joint is not None:
             # The joint selector inspects all stage blocks as well as path
             # constraints, including integer domains and auxiliary variables.
-            result = self._joint.solve()
+            result = self._joint.solve(solver_options=solver_options)
             pyo.assert_optimal_termination(result)
         elif (
             not self._needs_nonlinear_solver
@@ -868,7 +874,9 @@ class _ComponentDesigner:
                 self._model.objective.set_value(
                     self._model.objective.expr + self._model.feasibility_zero
                 )
-            result = solver.solve(self._model, load_solutions=False)
+            result = solver.solve(
+                self._model, options=solver_options or {}, load_solutions=False
+            )
             pyo.assert_optimal_termination(result)
             self._model.solutions.load_from(result)
         self._solved = True

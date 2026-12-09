@@ -47,9 +47,12 @@ from fird.constraint import (
     L2CoefficientsConstraint,
     LinearConstraint,
     MaxNonzeroCoefficientsConstraint,
+    NyquistConstraint,
+    NyquistRippleConstraint,
     PiecewiseQuadraticConstraint,
     SharingConstraint,
     SPTTermConstraint,
+    _ObjectiveUpperBound,
 )
 from fird.designer import FIRDesigner
 from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _nodes, _Operation
@@ -340,6 +343,10 @@ class FIRCoefficients(FIRTapMap):
         :class:`~fird.constraint.Constraint`
             A constraint on the shared bank.
         """
+        if isinstance(constraint, _ObjectiveUpperBound):
+            return _ObjectiveUpperBound(
+                self.objective(constraint.objective), constraint.bound
+            )
         if not isinstance(
             constraint,
             (
@@ -690,7 +697,9 @@ def _stage_taps(stage: FIRExpression, designer: "JointFIRDesigner | None") -> li
 
 
 def _check_expression_spec(spec: Objective | Constraint) -> None:
-    if isinstance(spec, (CompoundObjective, MinimaxObjective)):
+    if isinstance(spec, _ObjectiveUpperBound):
+        _check_expression_spec(spec.objective)
+    elif isinstance(spec, (CompoundObjective, MinimaxObjective)):
         for child in _children(spec):
             _check_expression_spec(child)
     elif not isinstance(
@@ -700,6 +709,8 @@ def _check_expression_spec(spec: Objective | Constraint) -> None:
             L2CoefficientsObjective,
             PiecewiseQuadraticObjective,
             LinearConstraint,
+            NyquistConstraint,
+            NyquistRippleConstraint,
             L2CoefficientsConstraint,
             PiecewiseQuadraticConstraint,
         ),
@@ -784,17 +795,18 @@ class JointFIRDesigner:
 
         if objective is not None:
             collect(objective)
-        if any(not isinstance(spec, _BoundConstraint) for spec in constraints):
-            raise TypeError("joint constraints must be bound to a view or bank")
-        bindings.extend(constraints)
+        objective_count = len(bindings)
+        for spec in constraints:
+            if isinstance(spec, _ObjectiveUpperBound):
+                collect(spec.objective)
+            elif isinstance(spec, _BoundConstraint):
+                bindings.append(spec)
+            else:
+                raise TypeError("joint constraints must be bound to a view or bank")
         self._error_specs = {
             node: _default_error_specs(
-                (
-                    b.spec
-                    for b in bindings
-                    if b.target is node and isinstance(b, _BoundObjective)
-                ),
-                (b.spec for b in constraints if b.target is node),
+                (b.spec for b in bindings[:objective_count] if b.target is node),
+                (b.spec for b in bindings[objective_count:] if b.target is node),
             )
             for node in filters.values()
         }
