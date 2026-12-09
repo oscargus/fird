@@ -4,6 +4,8 @@ FIR filter with magnitude from function
 =======================================
 """
 
+# sphinx_gallery_tags = ["Minimax"]
+
 import math
 
 import matplotlib.pyplot as plt

@@ -9,6 +9,8 @@ agree for every setting. This topology has no alias transfer, but its sparse
 full-rate impulse response limits the useful approximation band.
 """
 
+# sphinx_gallery_tags = ["Farrow", "Multirate", "Complex response", "Least squares", "Fractional delay"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -8,6 +8,8 @@ but add a third measurement. Both banks reconstruct exactly in the model;
 the extra channel gives a choice of synthesis filters.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Filter banks", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator

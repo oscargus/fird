@@ -12,6 +12,8 @@ Minimizing stopband energy does not require every passband extremum to have
 equal height.
 """
 
+# sphinx_gallery_tags = ["Least squares"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

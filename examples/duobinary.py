@@ -9,6 +9,8 @@ of :ref:`Liang et al. <ref-nyquist1985>`, minimize stopband leakage with the
 remaining taps. This is a partial-response design, not a Nyquist pulse.
 """
 
+# sphinx_gallery_tags = ["Time-domain constraints", "Minimax", "Pulse shaping"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -6,6 +6,8 @@ Frequency-response masking
 Optimize a model filter and two masks in a complementary parallel structure.
 """
 
+# sphinx_gallery_tags = ["Multistage", "Minimax", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from mplsignal import freqz_fir

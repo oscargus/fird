@@ -38,7 +38,7 @@ docs = [
     "numpydoc",
     "sphinx-copybutton",
     "graphviz",
-    "sphinx-gallery",
+    "sphinx-gallery>=0.21",
     "mplsignal",
 ]
 

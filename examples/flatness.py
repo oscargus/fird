@@ -9,6 +9,8 @@ sampled band approximation error is minimized. Flatness at isolated points
 does not impose a continuous-frequency ripple bound.
 """
 
+# sphinx_gallery_tags = ["Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

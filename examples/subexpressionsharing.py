@@ -9,6 +9,8 @@ unordered hypergraph realizations for the resulting coefficients. All methods
 count multiplier and structural adders; signs and shifts are free.
 """
 
+# sphinx_gallery_tags = ["Fixed-point", "Hardware cost"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

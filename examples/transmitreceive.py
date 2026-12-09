@@ -19,6 +19,8 @@ For a fixed transmitter in the presence of a strong adjacent channel, see the
 :ref:`receiver interference example <sphx_glr_examples_interferencerrc.py>`.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Least squares", "Joint design", "Pulse shaping"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

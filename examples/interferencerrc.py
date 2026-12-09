@@ -11,6 +11,8 @@ in a known blocker band. The band, orders, and weighting are illustrative,
 not a reproduction of the paper's numerical design.
 """
 
+# sphinx_gallery_tags = ["Least squares", "Pulse shaping"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

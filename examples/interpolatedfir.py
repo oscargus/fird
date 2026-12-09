@@ -6,6 +6,8 @@ Interpolated FIR
 Jointly refine an interpolated prototype and an image-suppression filter.
 """
 
+# sphinx_gallery_tags = ["Multistage", "Minimax", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

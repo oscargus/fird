@@ -14,6 +14,8 @@ The magnitude constraints use a frequency grid. A dense independent grid
 checks the resulting response between constraint points.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Least squares", "Equalization"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

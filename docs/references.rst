@@ -457,3 +457,40 @@ Receiver pulse shaping under interference
   "`On the Design of Receiver Root-Raised Cosine FIR Filters in High Interference
   Scenarios <https://doi.org/10.1109/TCE.2005.1561831>`__,"
   *IEEE Transactions on Consumer Electronics*, 2005.
+
+.. _ref-davidson2000:
+
+Orthogonal pulse design
+-----------------------
+
+- T. N. Davidson, Z.-Q. Luo, and K. M. Wong,
+  "`Design of Orthogonal Pulse Shapes for Communications via Semidefinite Programming
+  <https://www.ece.mcmaster.ca/~davidson/pubs/Davidson_etal_Orthog_Pulse_Shapes.pdf>`__,"
+  *IEEE Transactions on Signal Processing*, vol. 48, 2000.
+
+.. _ref-ungerboeck1976:
+
+Fractional tap spacing
+----------------------
+
+- G. Ungerboeck, "`Fractional Tap-Spacing Equalizer and Consequences for Clock Recovery in Data Modems
+  <https://research.ibm.com/publications/fractional-tap-spacing-equalizer-and-consequences-for-clock-recovery-in-data-modems>`__,"
+  *IEEE Transactions on Communications*, vol. 24, 1976.
+
+.. _ref-beaulieu2001:
+
+Flipped-exponential Nyquist pulse
+---------------------------------
+
+- N. C. Beaulieu, C. C. Tan, and M. O. Damen,
+  "`A 'Better Than' Nyquist Pulse <https://doi.org/10.1109/4234.951379>`__,"
+  *IEEE Communications Letters*, vol. 5, pp. 367-368, 2001.
+
+.. _ref-mazo1975:
+
+Faster-than-Nyquist signaling
+-----------------------------
+
+- J. E. Mazo, "`Faster-Than-Nyquist Signaling
+  <https://doi.org/10.1002/j.1538-7305.1975.tb02043.x>`__,"
+  *Bell System Technical Journal*, vol. 54, pp. 1451-1462, 1975.

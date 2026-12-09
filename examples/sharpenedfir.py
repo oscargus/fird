@@ -8,6 +8,8 @@ Design a minimax low-pass prototype, then apply the cubic sharpener of
 redesign that fits the final response while retaining one shared tap bank.
 """
 
+# sphinx_gallery_tags = ["Multistage", "Minimax", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -9,6 +9,8 @@ rates; an input tone at :math:`u` maps to :math:`\frac{2u}{3}` on the
 output clock before accounting for images.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Least squares"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator

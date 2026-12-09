@@ -10,6 +10,8 @@ away from DC. A half derivative therefore needs both even and odd tap
 components, unlike the centered first and second derivatives.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

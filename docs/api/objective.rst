@@ -99,6 +99,16 @@ constructs a sampled minimax criterion. By comparison,
 amplitude error analytically and take no sample-count argument. See
 :ref:`sphx_glr_examples_raisedcosine.py` for pulse-shaping designs.
 
+Optimizing the response of one filter and optimizing decisions at the
+receiver are different problems. Compare RRC fits with an
+:ref:`orthogonal matched pair <sphx_glr_examples_orthogonalpulse.py>`, or
+compare RC and flipped-exponential pulses under a
+:ref:`sampling offset <sphx_glr_examples_nyquisttiming.py>`.
+The :ref:`fractionally spaced equalizer <sphx_glr_examples_fractionalspacedequalizer.py>`
+varies receiver tap spacing, whereas the
+:ref:`faster-than-Nyquist example <sphx_glr_examples_fasterthannyquist.py>`
+varies the interval between transmitted symbols.
+
 Magnitude-only objectives
 -------------------------
 

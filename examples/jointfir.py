@@ -9,6 +9,8 @@ by 1/D. See :doc:`../api/joint` and the :ref:`coefficient-decimation reference
 <ref-coefficient-decimation2012>` for the joint-design principle.
 """
 
+# sphinx_gallery_tags = ["Minimax", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

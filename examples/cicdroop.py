@@ -17,6 +17,8 @@ magnitude itself to below unity in the last quarter, which also limits the
 cascade there. Leave the middle half unconstrained.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Fixed-point", "Hardware cost", "Equalization"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -14,6 +14,8 @@ fractional delay below. The dedicated Objective and Constraint classes keep
 the complex exponential target implicit.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Minimax", "Fractional delay"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

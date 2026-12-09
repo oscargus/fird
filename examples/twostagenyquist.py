@@ -15,6 +15,8 @@ with the :ref:`unequal-order pair <sphx_glr_examples_transmitreceive.py>`,
 which does not require the receiver to match the transmitter.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Multistage", "Least squares", "Pulse shaping"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

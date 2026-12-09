@@ -9,6 +9,8 @@ Nonadjacent signed digits give a canonical signed-digit (CSD) representation.
 A per-coefficient budget can reduce the possible values before optimization.
 """
 
+# sphinx_gallery_tags = ["Fixed-point", "Coefficient bounds", "Signed power of two"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

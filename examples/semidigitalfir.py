@@ -14,6 +14,8 @@ the communication-standard mask in the paper. It demonstrates the
 formulations, and does not reproduce the paper's tables or reported savings.
 """
 
+# sphinx_gallery_tags = ["Fixed-point", "Hardware cost"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

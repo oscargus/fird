@@ -8,6 +8,8 @@ You just need to decide if you want to minimize the approximation error
 subject to complexity of minimize the complexity subject to the approximation error.
 """
 
+# sphinx_gallery_tags = ["Minimax", "Sparse filters"]
+
 from time import perf_counter
 
 import matplotlib.pyplot as plt

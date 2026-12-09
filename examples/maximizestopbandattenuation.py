@@ -8,6 +8,8 @@ This can be done by minimizing the approximation error in the stopband subject t
 This example shows how to do this.
 """
 
+# sphinx_gallery_tags = ["Minimax"]
+
 import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 

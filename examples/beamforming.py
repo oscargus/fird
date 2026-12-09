@@ -12,6 +12,8 @@ relative to the highest frequency. Broadside therefore has the same unity
 constraint throughout the band, without frequency-dependent steering.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -9,6 +9,8 @@ Unlike an interleaved half-rate design, the Farrow stage runs at **twice**
 the input rate. Both stages are unknown in the same optimization.
 """
 
+# sphinx_gallery_tags = ["Farrow", "Multirate", "Multistage", "Minimax", "Joint design", "Fractional delay"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator

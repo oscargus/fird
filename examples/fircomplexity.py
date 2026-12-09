@@ -8,6 +8,8 @@ nonzero coefficients, SPT terms, and hardware cost. Each fixed-point design
 uses the same bounds and starts from the preceding solution.
 """
 
+# sphinx_gallery_tags = ["Fixed-point", "Coefficient bounds", "Sparse filters", "Signed power of two", "Hardware cost"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

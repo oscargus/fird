@@ -9,6 +9,8 @@ this criterion differs from least squares in magnitude. See
 :ref:`Wu et al. <ref-wu1998>`, equation (1.6).
 """
 
+# sphinx_gallery_tags = ["Magnitude-only", "Least squares"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

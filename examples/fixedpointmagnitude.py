@@ -9,6 +9,8 @@ power-error objective. The nonconvex model links taps to autocorrelations
 minimum-phase radius (:ref:`ref-smith2007`). SCIP solves the linked model.
 """
 
+# sphinx_gallery_tags = ["Magnitude-only", "Least squares", "Fixed-point"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

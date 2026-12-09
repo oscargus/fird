@@ -8,6 +8,8 @@ subfilters. :meth:`~fird.bound.FarrowBound.plot` uses separate colors and
 optional horizontal separation to distinguish overlapping branch intervals.
 """
 
+# sphinx_gallery_tags = ["Farrow", "Coefficient bounds"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 

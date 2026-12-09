@@ -9,6 +9,8 @@ bound the taps under a relaxed error limit and minimize their nonzero count.
 Exact DC gain holds for all delays in both designs.
 """
 
+# sphinx_gallery_tags = ["Farrow", "Minimax", "Coefficient bounds", "Sparse filters", "Fractional delay"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

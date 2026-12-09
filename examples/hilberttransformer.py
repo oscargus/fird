@@ -10,6 +10,8 @@ and negative frequency bands. The delay :math:`\tau=N/2` makes the
 order-:math:`N` design causal.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

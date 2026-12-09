@@ -10,6 +10,8 @@ symmetric FIR. This illustrates the Nyquist-zero factorization discussed in
 the quantized coefficients of the remaining filter cannot move that zero.
 """
 
+# sphinx_gallery_tags = ["Multistage", "Fixed-point", "Signed power of two"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

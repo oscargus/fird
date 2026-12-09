@@ -6,6 +6,8 @@ Multi-stage interpolation
 Design a two-stage interpolation with a total interpolation factor of four.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Multistage", "Minimax", "Joint design"]
+
 import math
 
 import matplotlib.pyplot as plt

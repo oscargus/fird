@@ -10,6 +10,8 @@ signed-power-of-two (SPT) digits in the real and imaginary tap components.
 See :ref:`ref-spt2001` and :ref:`complex-spt` for the counting conventions.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Fixed-point", "Signed power of two"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

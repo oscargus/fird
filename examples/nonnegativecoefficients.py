@@ -7,6 +7,8 @@ To illustrate how bounds can be put on coefficients,
 a filter without negative coefficients is designed.
 """
 
+# sphinx_gallery_tags = ["Coefficient bounds"]
+
 import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 

@@ -6,6 +6,8 @@ Finite wordlength design
 It is almost always better to design filters taking the finite wordlength of the coefficients into account compared to rounding the coefficients after design.
 """
 
+# sphinx_gallery_tags = ["Minimax", "Fixed-point"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

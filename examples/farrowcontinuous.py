@@ -8,6 +8,8 @@ delay. Overlay the group delay and complex-error magnitude for the same delay
 values reported below. Frequencies are normalized to Nyquist = 1.
 """
 
+# sphinx_gallery_tags = ["Farrow", "Complex response", "Minimax", "Fractional delay"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

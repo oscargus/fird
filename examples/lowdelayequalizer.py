@@ -10,6 +10,8 @@ approximation of :ref:`Chen and Parks <ref-complex1987>` to the cascade, not
 to an unweighted inverse-channel target.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Minimax", "Equalization"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

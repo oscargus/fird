@@ -9,6 +9,8 @@ the outer tap weights. Then refine the subfilter and weights together, keeping
 the same two-stage structure and the same sampled minimax objective.
 """
 
+# sphinx_gallery_tags = ["Multistage", "Minimax", "Joint design"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

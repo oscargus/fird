@@ -9,6 +9,8 @@ autocorrelations before spectral factorization. The target phase is not
 prescribed, and the resulting phase need not be linear.
 """
 
+# sphinx_gallery_tags = ["Magnitude-only", "Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

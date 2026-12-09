@@ -35,6 +35,26 @@ Identify the relevant equation numbers when an implementation follows a paper.
   use a small x-offset.
 - There should be impulse response plots of the final result and maybe more.
 
+## Gallery tags
+
+Tag every gallery example just below its opening docstring, for example
+`# sphinx_gallery_tags = ["Farrow", "Minimax", "Fractional delay"]`.
+Choose the topics the example teaches, not every technique it happens to use.
+Use these spellings so related examples share a filter:
+
+- Filter structure: `Farrow`, `Multirate`, `Multistage`, `Filter banks`.
+- Response specification: `Complex response`, `Magnitude-only`, `Time-domain constraints`.
+- Error criterion: `Least squares`, `Minimax`.
+- Design scope: `Joint design`.
+- Coefficients and implementation: `Fixed-point`, `Coefficient bounds`, `Sparse filters`,
+  `Signed power of two`, `Hardware cost`.
+- Signal-processing task: `Fractional delay`, `Equalization`, `Pulse shaping`.
+
+Tags from different groups can be combined. Use `Joint design` when multiple
+filters, stages, or response views are optimized together, not merely because
+the structure is multistage. Use `Complex response` for a complex response
+specification, including designs with real taps.
+
 ## Documentation and gallery validation
 
 - Keep Matplotlib figure creation, plotting, formatting, and display in the

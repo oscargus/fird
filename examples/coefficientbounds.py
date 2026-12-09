@@ -9,6 +9,8 @@ a different feasible filter: choosing arbitrary values from all the intervals
 does not guarantee a feasible response.
 """
 
+# sphinx_gallery_tags = ["Coefficient bounds"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

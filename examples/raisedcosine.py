@@ -7,6 +7,8 @@ Design raised cosine and root raised cosine filters with a rolloff of 0.3,
 minimizing either the peak error or the integrated squared error.
 """
 
+# sphinx_gallery_tags = ["Least squares", "Minimax", "Pulse shaping"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator

@@ -9,6 +9,8 @@ constraints in one linear program. For a unit step, the output at sample
 individual taps, still allows negative coefficients.
 """
 
+# sphinx_gallery_tags = ["Time-domain constraints", "Minimax"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

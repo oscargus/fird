@@ -8,6 +8,8 @@ input spectral copy. This is a sampled approximation, not a
 perfect-reconstruction requirement.
 """
 
+# sphinx_gallery_tags = ["Multirate", "Least squares"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator

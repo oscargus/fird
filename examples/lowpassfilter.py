@@ -4,6 +4,8 @@ Simple lowpass filter design
 ============================
 """
 
+# sphinx_gallery_tags = ["Minimax"]
+
 import matplotlib.pyplot as plt
 from mplsignal import freqz_fir
 

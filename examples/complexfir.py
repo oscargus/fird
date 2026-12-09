@@ -15,6 +15,8 @@ quadratic least-squares objective and a conservative polygon approximation of
 the circular stopband bounds.
 """
 
+# sphinx_gallery_tags = ["Complex response", "Least squares"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo

@@ -8,6 +8,8 @@ polynomials while minimizing output variance for white input noise. Compare
 the classical cubic smoother with a design that also limits stopband amplitude.
 """
 
+# sphinx_gallery_tags = ["Time-domain constraints"]
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
