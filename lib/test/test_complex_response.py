@@ -332,16 +332,45 @@ def test_unsupported_fir_options_rejected(kwargs: dict) -> None:
         FIRDesigner(4, ResponseLeastSquaresObjective([0], 1j), **arguments)
 
 
+@pytest.mark.parametrize("farrow", [False, True])
+def test_complex_l1_uses_physical_magnitudes(farrow: bool) -> None:
+    if farrow:
+        designer = FarrowDesigner(
+            [2],
+            FarrowCoefficientObjective(),
+            coefficient_domain="complex",
+            fractional_bits=1,
+        )
+        taps = [designer.coefficient_components(0, n) for n in range(2)]
+    else:
+        objective = L1CoefficientsObjective()
+        designer = FIRDesigner(
+            1,
+            objective,
+            objective.to_constraint(3),
+            symmetry="none",
+            coefficient_domain="complex",
+            fractional_bits=1,
+        )
+        taps = [designer.coefficient_components(n) for n in range(2)]
+    for real, imag in taps:
+        designer.problem.constraints.add(real == 0.5)
+        designer.problem.constraints.add(imag == 1)
+    _solve(designer)
+    assert pyo.value(designer.problem.objective) == pytest.approx(np.sqrt(5), abs=1e-5)
+
+
 def test_unsupported_specifications_rejected_recursively() -> None:
     for objective in (
         LinearObjective([0], [1], [1]),
-        L1CoefficientsObjective(),
-        ResponseLeastSquaresObjective([0], 1) + L1CoefficientsObjective(),
+        LinearObjective([0], [1], [1]) + L1CoefficientsObjective(),
     ):
         with pytest.raises(ValueError, match="response objectives"):
             FIRDesigner(4, objective, coefficient_domain="complex")
     with pytest.raises(ValueError, match="response objectives"):
-        FarrowDesigner([2], FarrowCoefficientObjective(), coefficient_domain="complex")
+        FarrowDesigner(
+            [2], FarrowCoefficientObjective("nonzero"), coefficient_domain="complex"
+        )
     with pytest.raises(ValueError, match="bounds"):
         FarrowDesigner(
             [2],

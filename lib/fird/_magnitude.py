@@ -474,6 +474,7 @@ class _MagnitudeDesign:
         verbose: bool,
         *,
         solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
         initial_coefficients: npt.ArrayLike | None = None,
     ) -> SolverResults:
         self.taps = self.value = None
@@ -507,7 +508,9 @@ class _MagnitudeDesign:
             solver, solve_options = _start_solver(
                 solver, {id(v) for v in variables.values()}
             )
-        with _solver_logging(solver, log, verbose, solver_options) as progress:
+        with _solver_logging(
+            solver, log, verbose, solver_options, max_time
+        ) as progress:
 
             def feasible() -> SolverResults:
                 return self._feasible(

@@ -1766,6 +1766,7 @@ class L1CoefficientsConstraint(Constraint):
         "whole_filter": "Whether to count every tap in the full impulse response.",
     }
 
+    _supports_complex_response = True
     _need_L1 = True
 
     def __init__(self, l1bound: float, *, whole_filter: bool = True) -> None:
@@ -1792,9 +1793,10 @@ class L1CoefficientsConstraint(Constraint):
             raise ValueError(
                 "L1_coefficients must be provided for L1CoefficientsConstraint"
             )
+        paired = self.whole_filter and getattr(problem, "_fir_symmetry", None) != "none"
         problem.constraints.add(
             pyo.quicksum(
-                (2 if self.whole_filter and (odd_order or i != 0) else 1) * value
+                (2 if paired and (odd_order or i != 0) else 1) * value
                 for i, value in L1_coefficients.items()
             )
             / 2 ** (fractional_bits or 0)

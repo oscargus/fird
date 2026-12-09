@@ -336,7 +336,7 @@ class FIRDesigner:
                 )
             if not all(s._supports_complex_response for s in [objective, *constraints]):
                 raise ValueError(
-                    "complex or unsymmetric design requires response objectives and constraints, L2 tap specifications, or SPT specifications"
+                    "complex or unsymmetric design requires response objectives and constraints, L1/L2 tap specifications, or SPT specifications"
                 )
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
@@ -469,10 +469,10 @@ class FIRDesigner:
         self._L1_coefficients = None
         if need_L1:
             self._problem.FilterTapAbs = pyo.Var(
-                range(filter_order // 2 + 1),
+                range(coefficient_count),
                 domain=(
                     pyo.NonNegativeReals
-                    if fractional_bits is None
+                    if fractional_bits is None or self._imag_coefficients is not None
                     else pyo.NonNegativeIntegers
                 ),
             )
@@ -529,7 +529,13 @@ class FIRDesigner:
                         Linf_coefficients=self._Linf_coefficients,
                     )
         if need_L1:
-            for i in range(filter_order // 2 + 1):
+            for i, real in self._coefficients.items():
+                if self._imag_coefficients is not None:
+                    self._problem.constraints.add(
+                        real**2 + self._imag_coefficients[i] ** 2
+                        <= self._L1_coefficients[i] ** 2
+                    )
+                    continue
                 self._problem.constraints.add(
                     self._L1_coefficients[i] >= self._coefficients[i]
                 )
@@ -586,6 +592,7 @@ class FIRDesigner:
         solver: str | OptSolver | None = None,
         *,
         solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
         initial_coefficients: npt.ArrayLike | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
@@ -613,6 +620,9 @@ class FIRDesigner:
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
+        max_time : :class:`float`, optional
+            Positive time limit in seconds per solver invocation. Overrides the
+            corresponding native solver option when supplied.
         initial_coefficients : :obj:`~numpy.typing.ArrayLike`, optional
             Full causal taps in physical units, as returned by
             :meth:`get_impulse_response`. Mirrored pairs are averaged according
@@ -657,6 +667,7 @@ class FIRDesigner:
                 log,
                 verbose,
                 solver_options=solver_options,
+                max_time=max_time,
                 initial_coefficients=initial_coefficients,
             )
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
@@ -702,7 +713,9 @@ class FIRDesigner:
                 start_ids.update(id(v) for v in self._imag_coefficients.values())
             _seed_spt(self._problem, start_ids)
             solver, solve_options = _start_solver(solver, start_ids)
-        with _solver_logging(solver, log, verbose, solver_options) as progress:
+        with _solver_logging(
+            solver, log, verbose, solver_options, max_time
+        ) as progress:
             _model_progress(self._problem, progress)
             progress.info("Solving FIR model with %s", _solver_name(solver))
             with _solver_scaling(self._problem, objective_scale, constraint_scale):

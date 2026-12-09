@@ -1071,6 +1071,7 @@ class JointFIRDesigner:
         solver: str | OptSolver | None = None,
         *,
         solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
         initial_coefficients: Mapping[FIRCoefficients, npt.ArrayLike] | None = None,
         warm_start: bool = False,
         objective_scale: float = 1,
@@ -1088,6 +1089,9 @@ class JointFIRDesigner:
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
+        max_time : :class:`float`, optional
+            Positive time limit in seconds per solver invocation. Overrides the
+            corresponding native solver option when supplied.
         initial_coefficients : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :obj:`~numpy.typing.ArrayLike`, optional
             Physical independent coefficients in center-out order. Partial mappings
             are allowed. Values must satisfy bounds, fixed values and bank grids.
@@ -1140,7 +1144,9 @@ class JointFIRDesigner:
         if use_start:
             self._initialize(initial_coefficients or {})
             solver, solve_options = _start_solver(solver)
-        with _solver_logging(solver, log, verbose, solver_options) as progress:
+        with _solver_logging(
+            solver, log, verbose, solver_options, max_time
+        ) as progress:
             _model_progress(self.problem, progress)
             progress.info(
                 "Solving %d FIR views with %s", len(self.filters), _solver_name(solver)

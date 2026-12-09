@@ -125,9 +125,7 @@ See :ref:`fir-magnitude-design` and
 Not yet supported
 ^^^^^^^^^^^^^^^^^
 
-- Complex L1 coefficient norms and
-  hardware-cost models. Complex taps
-  support response-error, L2 tap-energy, and SPT digit specifications.
+- Complex hardware-cost models beyond SPT digit counts.
 - Direct group-delay constraints. Arbitrary phase may be specified through
   sampled complex-response targets.
 - Semidefinite programming (SDP) formulations for enforcing FIR response bounds
@@ -137,8 +135,8 @@ Not yet supported
 - General nonzero-target analytic frequency-delay error integrals for Farrow
   filters; the analytic Farrow integral objective currently targets zero
   stopband response.
-- Joint coefficient selection and subexpression sharing across Farrow
-  subfilters, extending the sharing methods available for FIR designs.
+- Subexpression sharing across Farrow subfilters and hardware-cost models
+  that account for such sharing.
 - Automatic solver selection and hardware-cost modeling for bilinear multirate designs.
 
 Outside the current scope

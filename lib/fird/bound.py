@@ -735,6 +735,7 @@ class _CoefficientBoundSolver:
         solver: str | OptSolver | None = None,
         *,
         solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
         log: LogDestination = False,
@@ -752,6 +753,9 @@ class _CoefficientBoundSolver:
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
+        max_time : :class:`float`, optional
+            Positive time limit in seconds per solver invocation. Overrides the
+            corresponding native solver option when supplied.
         objective_scale : :class:`float`, default: 1
             Finite positive multiplier on each endpoint objective during its solve.
             Exported coefficient bounds retain their physical units, including
@@ -807,7 +811,9 @@ class _CoefficientBoundSolver:
             solver = "scip_direct" if quadratic else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
-        with _solver_logging(solver, log, verbose, solver_options) as progress:
+        with _solver_logging(
+            solver, log, verbose, solver_options, max_time
+        ) as progress:
             _model_progress(self.problem, progress)
             progress.info(
                 "Computing %d coefficient endpoints with %s",

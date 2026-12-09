@@ -339,7 +339,9 @@ background on directly optimizing quantized coefficients.
 
 :class:`~fird.objective.L1CoefficientsObjective` minimizes the absolute sum of
 the full impulse response by default: symmetry pairs count twice, and an
-even-order filter's center tap counts once. This counts unit current sources
+even-order filter's center tap counts once. For complex taps the objective and
+its corresponding constraint sum tap magnitudes, not the absolute values of
+the real and imaginary parts separately. For real taps this counts unit current sources
 in a semi-digital FIR DAC when ``fractional_bits=0``; see
 :ref:`sphx_glr_examples_semidigitalfir.py`. Coefficient gain is included in
 the cost. Cascades and zeros inserted by ``period`` do not add to it.

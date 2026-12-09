@@ -17,6 +17,7 @@ from pyomo.core.expr.relational_expr import EqualityExpression
 from pyomo.core.expr.visitor import identify_variables
 
 from fird._response import _response_method, _sampled_error_bounds
+from fird._solver_log import _time_limit_options
 from fird.constraint import Constraint
 from fird.expression import FIRExpression, _GraphDisplay
 from fird.joint import JointFIRDesigner, _stage_taps
@@ -812,7 +813,12 @@ class _ComponentDesigner:
         self._needs_nonlinear_solver |= nonlinear
         self._solved = False
 
-    def solve(self, *, solver_options: dict[str, object] | None = None) -> float:
+    def solve(
+        self,
+        *,
+        solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
+    ) -> float:
         """
         Solve the fit and return the combined objective value.
 
@@ -825,6 +831,9 @@ class _ComponentDesigner:
         solver_options : :class:`dict`, optional
             Solver-native options for this call, for example a relative
             optimality gap for a nonconvex SCIP solve.
+        max_time : :class:`float`, optional
+            Positive time limit in seconds per solver invocation. Overrides the
+            corresponding native solver option when supplied.
         """
         if not (self._responses or self._requirements or self._stage_specs):
             raise ValueError(
@@ -834,7 +843,7 @@ class _ComponentDesigner:
         if self._joint is not None:
             # The joint selector inspects all stage blocks as well as path
             # constraints, including integer domains and auxiliary variables.
-            result = self._joint.solve(solver_options=solver_options)
+            result = self._joint.solve(solver_options=solver_options, max_time=max_time)
             pyo.assert_optimal_termination(result)
         elif (
             not self._needs_nonlinear_solver
@@ -875,7 +884,12 @@ class _ComponentDesigner:
                     self._model.objective.expr + self._model.feasibility_zero
                 )
             result = solver.solve(
-                self._model, options=solver_options or {}, load_solutions=False
+                self._model,
+                options={
+                    **(solver_options or {}),
+                    **_time_limit_options(solver, max_time),
+                },
+                load_solutions=False,
             )
             pyo.assert_optimal_termination(result)
             self._model.solutions.load_from(result)

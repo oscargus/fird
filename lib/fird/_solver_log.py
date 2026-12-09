@@ -2,6 +2,7 @@
 
 import io
 import logging
+import math
 from collections import Counter
 from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager, redirect_stdout
@@ -192,12 +193,36 @@ def _solver_name(solver: object) -> str:
     return type(solver).__name__
 
 
+def _time_limit_options(solver: object, max_time: float | None) -> dict[str, object]:
+    if max_time is None:
+        return {}
+    if not math.isfinite(max_time) or max_time <= 0:
+        raise ValueError("max_time must be finite and positive")
+    name = _solver_name(solver).lower()
+    if "glpk" in name:
+        if not float(max_time).is_integer():
+            raise ValueError("GLPK requires max_time in whole seconds")
+        return {"tmlim": int(max_time)}
+    for family, option in (
+        ("highs", "time_limit"),
+        ("scip", "limits/time"),
+        ("gurobi", "TimeLimit"),
+        ("cplex", "timelimit"),
+        ("cbc", "seconds"),
+        ("ipopt", "max_cpu_time"),
+    ):
+        if family in name:
+            return {option: max_time}
+    raise ValueError(f"max_time is not supported for solver {name!r}")
+
+
 @contextmanager
 def _solver_logging(
     solver: object,
     log: LogDestination,
     verbose: bool = False,
     solver_options: dict[str, object] | None = None,
+    max_time: float | None = None,
 ) -> Iterator[_Progress]:
     """
     Route progress while restoring caller-owned solver options and streams.
@@ -213,6 +238,9 @@ def _solver_logging(
         Whether to include local debug messages.
     solver_options : :class:`dict`, optional
         Native settings to apply temporarily for the solve.
+    max_time : :class:`float`, optional
+        Positive time limit in seconds per solver invocation. Overrides the
+        corresponding native solver option when supplied.
     """
     logger_stream = None
     if log is True or log is False:
@@ -233,7 +261,11 @@ def _solver_logging(
     progress = _Progress(log, verbose)
     options = getattr(solver, "options", None)
     name = _solver_name(solver)
-    settings = {**(solver_options or {}), **_native_options(name, enabled)}
+    settings = {
+        **(solver_options or {}),
+        **_native_options(name, enabled),
+        **_time_limit_options(solver, max_time),
+    }
     missing = object()
     saved = {}
     config = getattr(solver, "config", None)

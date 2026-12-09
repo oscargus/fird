@@ -93,7 +93,7 @@ independent symmetry selection. Add separate specification classes when their
 mathematical meaning differs; avoid a duplicate hierarchy of complex designers.
 
 Continuous and fixed-point complex response design is implemented.
-Complex L1 coefficient-norm and hardware-cost models,
+Complex hardware-cost models,
 sharing, and joint-filter complex design remain future work. Reject unsupported
 combinations explicitly, including nested objectives. Do not silently drop
 imaginary parts or reinterpret existing signed-amplitude specifications.

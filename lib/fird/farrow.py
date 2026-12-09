@@ -1080,6 +1080,12 @@ def _complexity_terms(
                 model.coefficients.index_set(), domain=pyo.NonNegativeReals
             )
             for (p, n), var in model.coefficients.items():
+                if designer.coefficient_domain == "complex":
+                    real, imag = designer.coefficient_components(p, n)
+                    model.constraints.add(
+                        real**2 + imag**2 <= model.absolute_coefficients[p, n] ** 2
+                    )
+                    continue
                 physical = var / designer._scales[p]
                 model.constraints.add(model.absolute_coefficients[p, n] >= physical)
                 model.constraints.add(model.absolute_coefficients[p, n] >= -physical)
@@ -1138,7 +1144,7 @@ class FarrowCoefficientObjective(FarrowObjective):
         Absolute-value sum, squared L2 norm, or nonzero tap count.
         L2 energy sums squared magnitudes of physical taps, including gain,
         and supports real or complex taps on continuous or fixed-point grids.
-        Only L2 is supported for complex coefficient norms.
+        For complex taps, L1 sums tap magnitudes and L2 sums squared magnitudes.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
     """
@@ -1152,7 +1158,7 @@ class FarrowCoefficientObjective(FarrowObjective):
         if norm not in ("l1", "l2", "nonzero"):
             raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
         self.norm, self.subfilters = norm, subfilters
-        self._supports_complex_coefficients = norm == "l2"
+        self._supports_complex_coefficients = norm != "nonzero"
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1328,8 +1334,8 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         Finite nonnegative upper bound on the norm or tap count. For L2 this
         is a radius: the squared energy is bounded by its square.
     norm : {"l1", "l2", "nonzero"}, default: "l1"
-        Absolute-value sum, L2 norm, or nonzero tap count. L2 supports real
-        and complex taps, includes gain, and counts all selected local taps.
+        Absolute-value sum, L2 norm, or nonzero tap count. L1 and L2 include gain
+        and count all selected local taps, using magnitudes for complex taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
 
@@ -1352,7 +1358,7 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         if norm == "l2" and bound > np.sqrt(np.finfo(float).max):
             raise ValueError("squared bound must be finite")
         self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
-        self._supports_complex_coefficients = norm == "l2"
+        self._supports_complex_coefficients = norm != "nonzero"
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1563,7 +1569,7 @@ class FarrowDesigner:
             s._supports_complex_coefficients for s in [objective, *constraints]
         ):
             raise ValueError(
-                "complex design requires sampled response objectives and constraints, L2 tap specifications, or SPT specifications"
+                "complex design requires sampled response objectives and constraints, L1/L2 tap specifications, or SPT specifications"
             )
         # Establish native bounds before constraints or objectives need indicators.
         if bounds is not None:
@@ -1726,6 +1732,7 @@ class FarrowDesigner:
         solver: str | OptSolver | None = None,
         *,
         solver_options: dict[str, object] | None = None,
+        max_time: float | None = None,
         initial_coefficients: Sequence[npt.ArrayLike] | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
@@ -1746,6 +1753,9 @@ class FarrowDesigner:
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
+        max_time : :class:`float`, optional
+            Positive time limit in seconds per solver invocation. Overrides the
+            corresponding native solver option when supplied.
         initial_coefficients : :class:`~collections.abc.Sequence` of :obj:`~numpy.typing.ArrayLike`, optional
             Unpadded subfilters in physical units and increasing polynomial
             order, as returned by :meth:`get_subfilters`. Each branch is
@@ -1797,7 +1807,9 @@ class FarrowDesigner:
             start_ids = self._seed_subfilters(initial_coefficients)
             _seed_spt(self.problem, start_ids)
             solver, solve_options = _start_solver(solver, start_ids)
-        with _solver_logging(solver, log, verbose, solver_options) as progress:
+        with _solver_logging(
+            solver, log, verbose, solver_options, max_time
+        ) as progress:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
             with _solver_scaling(self.problem, objective_scale, constraint_scale):
