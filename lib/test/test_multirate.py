@@ -13,6 +13,46 @@ from fird.multirate import (
 from fird.objective import L1CoefficientsObjective
 
 
+def test_multirate_frequency_grid_is_real_but_not_nyquist_limited() -> None:
+    path = MultirateSignal().fir([0, 1])
+    for evaluate in (
+        path.alias_responses,
+        path.image_responses,
+        path.polyphase_response,
+    ):
+        with pytest.raises(ValueError, match="frequencies must be real"):
+            evaluate(np.array([0.5 + 1j]))
+        np.testing.assert_allclose(
+            evaluate(iter([2.5 + 0j])), evaluate([0.5]), atol=1e-14
+        )
+    with pytest.raises(ValueError, match="frequencies must be real"):
+        path.alias_components(np.complex128(0.5 + 1j))
+    with pytest.raises(ValueError, match="frequencies must be real"):
+        MultirateComponentQuadraticDesigner().add_response(path, [0.5 + 1j], [1])
+
+
+@pytest.mark.parametrize("bits", [None, 2])
+def test_unused_coefficients_readable_after_solver_fit(bits: int | None) -> None:
+    designer = MultirateComponentQuadraticDesigner(fractional_bits=bits)
+    fitted = designer.coefficient(-2, 2)
+    unused = designer.coefficient(2, 3)
+    seeded = designer.coefficient(-3, -1, initial=-2)
+    designer.add_response(MultirateSignal().fir([fitted]), [0], [1])
+    designer.solve()
+    np.testing.assert_allclose(
+        designer.tap_values([fitted, unused, seeded]), [1, 2, -2], atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("limit", [-3, 0, np.nan, np.inf])
+def test_constant_fit_validates_time_limit(limit: float) -> None:
+    designer = MultirateComponentQuadraticDesigner()
+    designer.add_response(MultirateSignal(), [0], [1])
+    with pytest.raises(ValueError, match="max_time"):
+        designer.solve(max_time=limit)
+    assert designer.solve(max_time=0.1) == 0
+
+
 def test_synthesis_design() -> None:
     x = MultirateSignal()
     m = pyo.ConcreteModel()

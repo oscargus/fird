@@ -130,7 +130,7 @@ def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
     epigraphs = {
         id(var): var
         for var in model.component_data_objects(pyo.Var)
-        if var.parent_component().local_name.startswith(("delta", "maximum"))
+        if not var.fixed and getattr(var, "_fird_error_epigraph", False)
     }
     if not epigraphs:
         return
@@ -174,6 +174,3 @@ def _initialize_epigraphs(model: pyo.ConcreteModel) -> None:
                     changed = True
         if not changed:
             break
-    for var in model.component_data_objects(pyo.Var):
-        if var.fixed and var.value is None:
-            var.set_value(var.lb if var.lb is not None else 0)

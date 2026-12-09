@@ -719,9 +719,7 @@ class FIRDesigner:
             _model_progress(self._problem, progress)
             progress.info("Solving FIR model with %s", _solver_name(solver))
             with _solver_scaling(self._problem, objective_scale, constraint_scale):
-                result = solver.solve(
-                    self._problem, tee=progress.enabled, **solve_options
-                )
+                result = solver.solve(self._problem, tee=progress.tee, **solve_options)
             progress.info("FIR solve finished: %s", result.solver.termination_condition)
             return result
 

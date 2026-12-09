@@ -811,9 +811,10 @@ class _CoefficientBoundSolver:
             solver = "scip_direct" if quadratic else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
-        with _solver_logging(
-            solver, log, verbose, solver_options, max_time
-        ) as progress:
+        with (
+            _solver_logging(solver, log, verbose, solver_options, max_time) as progress,
+            _solver_scaling(self.problem, constraint_scale=constraint_scale),
+        ):
             _model_progress(self.problem, progress)
             progress.info(
                 "Computing %d coefficient endpoints with %s",
@@ -828,11 +829,9 @@ class _CoefficientBoundSolver:
                     self.problem.objective.set_value(var / scale)
                     self.problem.objective.sense = sense
                     try:
-                        with _solver_scaling(
-                            self.problem, objective_scale, constraint_scale
-                        ):
+                        with _solver_scaling(self.problem, objective_scale):
                             result = solver.solve(
-                                self.problem, load_solutions=False, tee=progress.enabled
+                                self.problem, load_solutions=False, tee=progress.tee
                             )
                         self.results.append(result)
                         if not pyo.check_optimal_termination(result):
@@ -851,6 +850,12 @@ class _CoefficientBoundSolver:
                             bound = float(bound) / objective_scale
                         except (TypeError, ValueError):
                             bound = np.nan
+                        if (
+                            result.solver.termination_condition
+                            == pyo.TerminationCondition.locallyOptimal
+                            and not np.isfinite(bound)
+                        ):
+                            raise RuntimeError(f"Local optimum without a finite {name}")
                         if np.isfinite(bound):
                             if var.is_integer():
                                 bound = (

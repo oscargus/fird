@@ -36,7 +36,10 @@ class FIRStructure:
     def __init__(
         self, filters: Mapping[str, FIRExpression], banks: Mapping[str, FIRCoefficients]
     ) -> None:
-        object.__setattr__(self, "filters", MappingProxyType(dict(filters)))
+        filters = dict(filters)
+        if "total" not in filters:
+            raise ValueError("filters must include the complete expression as 'total'")
+        object.__setattr__(self, "filters", MappingProxyType(filters))
         object.__setattr__(self, "banks", MappingProxyType(dict(banks)))
 
     @property

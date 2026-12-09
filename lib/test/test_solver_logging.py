@@ -2,6 +2,7 @@
 
 import io
 import logging
+from threading import Thread
 from unittest.mock import Mock
 
 import pyomo.environ as pyo
@@ -181,6 +182,26 @@ def test_named_solver_accepts_logging_destination(name: str) -> None:
     result = _designer("fir").solve(name, log=stream)
     assert pyo.check_optimal_termination(result)
     assert stream.getvalue()
+
+
+def test_stream_capable_solver_does_not_redirect_worker_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    solver = pyo.SolverFactory("highs")
+    stream = io.StringIO()
+    solve = solver.solve
+
+    def run(*args: object, **kwargs: object) -> object:
+        worker = Thread(target=print, args=("unrelated output",))
+        worker.start()
+        worker.join()
+        return solve(*args, **kwargs)
+
+    monkeypatch.setattr(solver, "solve", run)
+    _designer("fir").solve(solver, log=stream)
+    assert "HiGHS" in stream.getvalue()
+    assert "unrelated output" not in stream.getvalue()
+    assert "unrelated output" in capsys.readouterr().out
 
 
 def _bounded_designer() -> FIRDesigner:

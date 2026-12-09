@@ -21,6 +21,11 @@ def _response(network: FIRStructure) -> np.ndarray:
     return design.get_impulse_response("total")
 
 
+def test_structure_requires_total() -> None:
+    with pytest.raises(ValueError, match="total"):
+        FIRStructure({"stage": FIRView(FIRCoefficients(0))}, {})
+
+
 def test_final_rate_spacings() -> None:
     network = interpolated_fir([[1, 2, 1], [1, -1], [2, 2]], spacings=[5, 2, 1])
     first = np.zeros(11)

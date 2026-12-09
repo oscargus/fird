@@ -363,6 +363,17 @@ class FIRCoefficients(FIRTapMap):
         return _BoundConstraint(self, constraint)
 
 
+def _real_array(values: npt.ArrayLike, name: str) -> np.ndarray:
+    array = np.asarray(values)
+    if array.dtype.kind == "O" and any(np.iscomplexobj(v) for v in array.flat):
+        array = array.astype(complex)
+    if np.iscomplexobj(array):
+        if np.any(array.imag != 0):
+            raise ValueError(f"{name} must be real")
+        array = array.real
+    return np.asarray(array, dtype=float)
+
+
 class FIRView(_Frozen, FIRExpression):
     """
     Named-response specification target backed by shared coefficient references.
@@ -406,7 +417,7 @@ class FIRView(_Frozen, FIRExpression):
         self.cascade_filter = (
             None
             if cascade_filter is None
-            else np.array(cascade_filter, dtype=float, copy=True)
+            else _real_array(cascade_filter, "cascade_filter").copy()
         )
         if self.cascade_filter is not None:
             if (
@@ -955,15 +966,7 @@ class JointFIRDesigner:
                 taps = _convolve(taps, list(node.cascade_filter))
         return taps
 
-    def _expression_taps(self, node: FIRExpression, *, realized: bool = False) -> list:
-        read = self._realized_core if realized else self._core_taps
-        return _compile_operation(node, read)
-
-    def _realized_core(self, node: FIRExpression) -> list:
-        if node in self._constant_taps:
-            return self._constant_taps[node]
-        if not isinstance(node, FIRView):
-            return self._expression_taps(node, realized=True)
+    def _realized_view(self, node: FIRView) -> list:
         values = [
             _solution_value(self._tap_expression(tap)) for tap in node.coefficients
         ]
@@ -982,7 +985,7 @@ class JointFIRDesigner:
         for spec in specs:
             _check_expression_spec(spec)
         length, _, symmetry, gain = node._layout()
-        taps = self._expression_taps(node)
+        taps = _compile_operation(node, self._core_taps)
         independent = taps[length // 2 :]
         # Keep a known prefix numeric: auxiliary variables here would turn a
         # later cascade with a tunable weight into a bilinear constraint.
@@ -1154,9 +1157,7 @@ class JointFIRDesigner:
             if use_start:
                 progress.info("Warm start: coefficient and derived values initialized")
             with _solver_scaling(self.problem, objective_scale, constraint_scale):
-                result = solver.solve(
-                    self.problem, tee=progress.enabled, **solve_options
-                )
+                result = solver.solve(self.problem, tee=progress.tee, **solve_options)
             progress.info(
                 "Joint FIR solve finished: %s", result.solver.termination_condition
             )
@@ -1168,7 +1169,7 @@ class JointFIRDesigner:
         updates = []
         for bank, supplied in initial.items():
             variables = self.problem._joint_contexts[bank]._coefficients
-            values = np.asarray(supplied, dtype=float)
+            values = _real_array(supplied, "initial coefficients")
             if values.shape != (len(variables),) or not np.all(np.isfinite(values)):
                 raise ValueError(
                     "initial coefficients must be finite center-out arrays"
@@ -1216,7 +1217,7 @@ class JointFIRDesigner:
                 taps = [self._tap_expression(tap) for tap in node.coefficients]
                 scale = 2 ** (local._fractional_bits or 0)
             else:
-                taps = self._expression_taps(node)
+                taps = _compile_operation(node, self._core_taps)
                 scale = 1
             for var, tap in zip(
                 local._coefficients.values(), taps[len(taps) // 2 :], strict=True
@@ -1252,9 +1253,16 @@ class JointFIRDesigner:
         node = self.filters[name]
         if not isinstance(node, FIRView):
             _, offset, _, _ = node._layout()
+            cores = {}
+            for stage in _nodes((node,)):
+                if stage in self._constant_taps:
+                    cores[stage] = self._constant_taps[stage]
+                elif isinstance(stage, FIRView):
+                    cores[stage] = self._realized_view(stage)
+                else:
+                    cores[stage] = _compile_operation(stage, cores.__getitem__)
             return np.asarray(
-                [0.0] * offset
-                + [_solution_value(tap) for tap in self._realized_core(node)]
+                [0.0] * offset + [_solution_value(t) for t in cores[node]]
             )
         return np.asarray(
             [

@@ -17,10 +17,10 @@ from pyomo.core.expr.relational_expr import EqualityExpression
 from pyomo.core.expr.visitor import identify_variables
 
 from fird._response import _response_method, _sampled_error_bounds
-from fird._solver_log import _time_limit_options
+from fird._solver_log import _time_limit_options, _validate_time_limit
 from fird.constraint import Constraint
 from fird.expression import FIRExpression, _GraphDisplay
-from fird.joint import JointFIRDesigner, _stage_taps
+from fird.joint import JointFIRDesigner, _real_array, _stage_taps
 from fird.objective import Objective
 
 if TYPE_CHECKING:
@@ -409,6 +409,7 @@ class MultirateSignal(_GraphDisplay):
         :class:`tuple`
             Real and imaginary components suitable for Pyomo objectives or bounds.
         """
+        (frequency,) = _frequency_vector((frequency,))
         return _alias_components(self.phase_responses(), frequency, alias)
 
     def alias_responses(self, frequencies: Iterable[float]) -> np.ndarray:
@@ -465,7 +466,7 @@ class MultirateSignal(_GraphDisplay):
 
 
 def _frequency_vector(frequencies: Iterable[float]) -> np.ndarray:
-    f = np.asarray(tuple(frequencies), dtype=float)
+    f = _real_array(tuple(frequencies), "frequencies")
     if f.ndim != 1 or not np.all(np.isfinite(f)):
         raise ValueError("Expected a finite frequency vector.")
     return f
@@ -663,10 +664,10 @@ class _ComponentDesigner:
         *,
         alias: int = 0,
     ) -> tuple[pyo.Block, list[tuple[Tap, Tap]]]:
-        frequencies = tuple(frequencies)
+        frequencies = _frequency_vector(frequencies)
         targets = np.asarray(tuple(desired), dtype=complex)
         if (
-            not frequencies
+            not len(frequencies)
             or targets.shape != (len(frequencies),)
             or not np.all(np.isfinite(targets))
         ):
@@ -835,6 +836,7 @@ class _ComponentDesigner:
             Positive time limit in seconds per solver invocation. Overrides the
             corresponding native solver option when supplied.
         """
+        _validate_time_limit(max_time)
         if not (self._responses or self._requirements or self._stage_specs):
             raise ValueError(
                 "At least one sampled response or exact requirement is required."
@@ -846,20 +848,10 @@ class _ComponentDesigner:
             result = self._joint.solve(solver_options=solver_options, max_time=max_time)
             pyo.assert_optimal_termination(result)
         elif (
-            not self._needs_nonlinear_solver
-            and not self._requirements
-            and pyo.polynomial_degree(self._model.objective.expr) == 0
+            self._needs_nonlinear_solver
+            or self._requirements
+            or pyo.polynomial_degree(self._model.objective.expr) != 0
         ):
-            # A fixed transfer (or all-zero weights) can have no solver columns.
-            for var in self._model.coefficients.values():
-                if var.value is None:
-                    var.set_value(
-                        min(
-                            var.ub if var.has_ub() else np.inf,
-                            max(var.lb if var.has_lb() else -np.inf, 0.0),
-                        )
-                    )
-        else:
             integer_quadratic = pyo.polynomial_degree(
                 self._model.objective.expr
             ) == 2 and any(
@@ -893,6 +885,15 @@ class _ComponentDesigner:
             )
             pyo.assert_optimal_termination(result)
             self._model.solutions.load_from(result)
+        # Unused coefficients may have no solver column, even in a nonconstant fit.
+        for var in self._model.coefficients.values():
+            if var.value is None:
+                var.set_value(
+                    min(
+                        var.ub if var.has_ub() else np.inf,
+                        max(var.lb if var.has_lb() else -np.inf, 0.0),
+                    )
+                )
         self._solved = True
         return float(pyo.value(self._model.objective))
 

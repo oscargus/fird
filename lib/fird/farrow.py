@@ -1813,9 +1813,7 @@ class FarrowDesigner:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
             with _solver_scaling(self.problem, objective_scale, constraint_scale):
-                result = solver.solve(
-                    self.problem, tee=progress.enabled, **solve_options
-                )
+                result = solver.solve(self.problem, tee=progress.tee, **solve_options)
             progress.info(
                 "Farrow solve finished: %s", result.solver.termination_condition
             )

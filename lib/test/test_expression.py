@@ -1,15 +1,16 @@
 """Filter interconnections, alignment and solver coefficient starts."""
 
 import io
+from unittest.mock import patch
 
 import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird._solver_start import _ScipStart
+from fird._solver_start import _initialize_epigraphs, _ScipStart
 from fird.bound import Bound
 from fird.constraint import LinearConstraint
-from fird.expression import FIRDelay
+from fird.expression import FIRDelay, _nodes
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import (
     CompoundObjective,
@@ -17,6 +18,77 @@ from fird.objective import (
     MinimaxObjective,
     PiecewiseQuadraticObjective,
 )
+
+
+@pytest.mark.parametrize("dtype", [complex, object])
+def test_joint_view_rejects_nonreal_cascade(dtype: type) -> None:
+    bank = FIRCoefficients(0)
+    with pytest.raises(ValueError, match="cascade_filter must be real"):
+        FIRView(bank, cascade_filter=np.array([np.complex128(1 + 2j)], dtype=dtype))
+    view = FIRView(bank, cascade_filter=np.array([1 + 0j], dtype=dtype))
+    np.testing.assert_array_equal(view.cascade_filter, [1.0])
+
+
+def test_joint_complex_start_rejection_is_atomic() -> None:
+    a, b = FIRCoefficients(2), FIRCoefficients(0)
+    designer = JointFIRDesigner(
+        {"a": FIRView(a), "b": FIRView(b)}, CompoundObjective([])
+    )
+    designer._initialize({a: [1 + 0j, 2 + 0j], b: [3]})
+    with pytest.raises(ValueError, match="initial coefficients must be real"):
+        designer.solve(initial_coefficients={a: [4, 5], b: np.array([3 + 4j])})
+    np.testing.assert_array_equal(designer.get_coefficients(a), [1, 2])
+    np.testing.assert_array_equal(designer.get_coefficients(b), [3])
+
+
+def test_deep_expression_with_shared_branches() -> None:
+    bank = FIRCoefficients(0)
+    leaf = FIRView(bank)
+    chain = leaf
+    for _ in range(1200):
+        chain = chain * 1.0
+    left, right = chain * 2, chain * 2
+    total = left + right
+    ordered = _nodes((total, right))
+    assert len(ordered) == 1204
+    assert ordered[0] is leaf
+    assert ordered[-4:] == (chain, left, right, total)
+    designer = JointFIRDesigner({"total": total}, CompoundObjective([]))
+    designer._initialize({bank: [3]})
+    np.testing.assert_array_equal(designer.get_impulse_response("total"), [12])
+
+
+def test_shared_layout_does_not_revisit_completed_subexpressions() -> None:
+    leaf = FIRDelay(1)
+    with patch.object(
+        FIRDelay, "_layout", autospec=True, return_value=leaf._layout()
+    ) as layout:
+        shared = leaf * leaf
+        layout.reset_mock()
+        for _ in range(10):
+            shared = shared * shared
+        assert shared.group_delay == 2048
+        layout.assert_not_called()
+
+
+def test_joint_start_only_updates_unfixed_error_envelopes() -> None:
+    view = FIRView(FIRCoefficients(0))
+    objective = LinearObjective([0], [3], [1])
+    designer = JointFIRDesigner({"total": view}, view.objective(objective))
+    model = designer.problem
+    delta = next(
+        v for v in model.component_data_objects(pyo.Var) if v.local_name == "delta"
+    )
+    model.maximum_budget = pyo.Var(initialize=7)
+    model.delta_extra = pyo.Var(initialize=6)
+    model.maximum_budget.fix()
+    delta.fix(4)
+    _initialize_epigraphs(model)
+    assert delta.value == 4
+    delta.unfix()
+    _initialize_epigraphs(model)
+    assert model.maximum_budget.value == 7
+    assert model.delta_extra.value == 6
 
 
 def test_joint_cascade_optimizes_stages_with_continuous_start() -> None:

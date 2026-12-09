@@ -152,7 +152,12 @@ def test_export_requires_complete_success_and_resolve_clears_old_bounds() -> Non
 
 
 @pytest.mark.parametrize("bits", [None, 2])
-def test_global_bounds_used_in_enclosing_direction(bits: int | None) -> None:
+@pytest.mark.parametrize(
+    "termination", [TerminationCondition.optimal, TerminationCondition.locallyOptimal]
+)
+def test_global_bounds_used_in_enclosing_direction(
+    bits: int | None, termination: TerminationCondition
+) -> None:
     bound_solver = BoundSolver(0, fractional_bits=bits, bounds=Bound(lower=-1, upper=1))
     var = bound_solver.problem.FilterTap[0]
 
@@ -163,7 +168,7 @@ def test_global_bounds_used_in_enclosing_direction(bits: int | None) -> None:
         )
         result = SolverResults()
         result.solver.status = SolverStatus.ok
-        result.solver.termination_condition = TerminationCondition.optimal
+        result.solver.termination_condition = termination
         result.problem.lower_bound = -0.6 if minimum else 0.25
         result.problem.upper_bound = -0.25 if minimum else 0.6
         return result
@@ -175,6 +180,44 @@ def test_global_bounds_used_in_enclosing_direction(bits: int | None) -> None:
     expected = 0.6 if bits is None else 0.5
     np.testing.assert_allclose(lower, [-expected])
     np.testing.assert_allclose(upper, [expected])
+
+
+def test_local_endpoint_requires_enclosing_bound() -> None:
+    bound_solver = BoundSolver(0, bounds=Bound(lower=-1, upper=1))
+    bound_solver.problem.FilterTap[0].set_value(0)
+    result = SolverResults()
+    result.solver.status = SolverStatus.ok
+    result.solver.termination_condition = TerminationCondition.locallyOptimal
+    result.problem.upper_bound = 0
+    solver = Mock()
+    solver.solve.return_value = result
+    with pytest.raises(RuntimeError, match=r"minimum.*finite lower_bound"):
+        bound_solver.solve(solver)
+    with pytest.raises(RuntimeError, match="solve"):
+        bound_solver.to_bound()
+
+
+def test_scaled_endpoint_constraints_reused_and_restored_on_failure() -> None:
+    bounds = BoundSolver(2, bounds=Bound(lower=-1, upper=1))
+    model = bounds.problem
+    model.limit = pyo.Constraint(expr=model.FilterTap[0] <= 0.5)
+    original = model.limit.expr
+    expressions = []
+    highs = pyo.SolverFactory("highs")
+
+    def endpoint(model: pyo.ConcreteModel, **kwargs: object) -> SolverResults:
+        expressions.append(model.limit.expr)
+        if len(expressions) == 2:
+            raise RuntimeError("interrupted")
+        return highs.solve(model, **kwargs)
+
+    solver = Mock()
+    solver.solve.side_effect = endpoint
+    with pytest.raises(RuntimeError, match="interrupted"):
+        bounds.solve(solver, constraint_scale=10)
+    assert expressions[0] is expressions[1]
+    assert expressions[0] is not original
+    assert model.limit.expr is original
 
 
 @pytest.mark.parametrize("bits", [None, [2, None]])

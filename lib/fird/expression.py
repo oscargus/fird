@@ -1,6 +1,6 @@
 """Linear-phase FIR interconnections backed by shared coefficient banks."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isclose, isfinite
 from numbers import Integral, Real
 from typing import TYPE_CHECKING, Literal
@@ -242,11 +242,15 @@ class _Operation(FIRExpression):
     kind: Literal["cascade", "add", "subtract", "upsample", "delay", "scale"]
     inputs: tuple[FIRExpression, ...]
     argument: float | int = 0
+    _cached_layout: tuple[int, int, bool, float] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._layout()
+        object.__setattr__(self, "_cached_layout", self._compute_layout())
 
     def _layout(self) -> tuple[int, int, bool, float]:
+        return self._cached_layout
+
+    def _compute_layout(self) -> tuple[int, int, bool, float]:
         length, offset, symmetry, gain = self.inputs[0]._layout()
         if self.kind == "cascade":
             n, d, s, g = self.inputs[1]._layout()
@@ -331,15 +335,14 @@ def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:
         Root expressions whose dependency graphs are traversed together.
     """
     visited = {}
-
-    def visit(node: FIRExpression) -> None:
+    pending = [(root, False) for root in reversed(roots)]
+    while pending:
+        node, children_done = pending.pop()
         if node in visited:
-            return
-        if isinstance(node, _Operation):
-            for child in node.inputs:
-                visit(child)
-        visited[node] = None
-
-    for root in roots:
-        visit(root)
+            continue
+        if isinstance(node, _Operation) and not children_done:
+            pending.append((node, True))
+            pending.extend((child, False) for child in reversed(node.inputs))
+        else:
+            visited[node] = None
     return tuple(visited)

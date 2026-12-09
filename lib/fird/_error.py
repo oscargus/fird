@@ -14,6 +14,7 @@ from fird._specification import (
     _sample_indices,
     _SampledAmplitudeTarget,
 )
+from fird.constraint import _ObjectiveUpperBound
 from fird.objective import (
     ChromaticDispersionObjective,
     CompoundObjective,
@@ -67,7 +68,9 @@ def _signed_taps(
 
 def _leaves(specs: Iterable) -> Iterable:
     for spec in specs:
-        if isinstance(spec, CompoundObjective):
+        if isinstance(spec, _ObjectiveUpperBound):
+            yield from _leaves((spec.objective,))
+        elif isinstance(spec, CompoundObjective):
             yield from _leaves(child for child, _ in spec._terms)
         elif isinstance(spec, MinimaxObjective):
             yield from _leaves(spec._objectives)
@@ -147,6 +150,8 @@ def _weights(  # noqa: PLR0911 -- band, sampled, and callable specifications sto
         return values.flat[0]
     samples = getattr(spec, "frequencies", getattr(spec, "_frequencies", None))
     if getattr(spec, "_plot_counts", None) is not None:
+        if np.array_equal(f, samples):
+            return values
         result = np.empty_like(f)
         for indices in np.split(
             np.arange(len(samples)), spec._plot_counts.cumsum()[:-1]

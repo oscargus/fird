@@ -124,6 +124,8 @@ def _sample_bands(
         Number of samples per band, including both endpoints. Each count must
         be at least two; a scalar applies to all bands.
     """
+    if np.iscomplexobj(bounds):
+        raise ValueError("bounds must be real")
     endpoints = np.asarray(bounds, dtype=float)
     if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
         raise ValueError("bounds must be a nonempty, even-length sequence")
@@ -157,6 +159,10 @@ def _sample_bands(
         for frequency in frequencies:
             value = function(float(frequency))
             values.append(value if isinstance(value, tuple) else (value, 1))
+        if np.iscomplexobj(values):
+            raise ValueError(
+                "functions must return real targets and weights/deviations"
+            )
         samples = np.asarray(values, dtype=float)
         if samples.shape != (count, 2) or not np.all(np.isfinite(samples)):
             raise ValueError(

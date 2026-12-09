@@ -10,6 +10,7 @@ from threading import RLock
 from typing import TextIO, TypeAlias, cast
 
 import pyomo.environ as pyo
+from pyomo.contrib.solver.common.base import LegacySolverWrapper
 from pyomo.core.base.var import VarData
 
 from fird._solution import _solution_value
@@ -36,6 +37,7 @@ class _Progress:
         self.destination = destination
         self.verbose = verbose
         self.enabled = destination is not False
+        self.tee: bool | TextIO = self.enabled
 
     def _emit(self, level: int, message: str, *args: object) -> None:
         if not self.enabled or (level == logging.DEBUG and not self.verbose):
@@ -193,11 +195,15 @@ def _solver_name(solver: object) -> str:
     return type(solver).__name__
 
 
+def _validate_time_limit(max_time: float | None) -> None:
+    if max_time is not None and (not math.isfinite(max_time) or max_time <= 0):
+        raise ValueError("max_time must be finite and positive")
+
+
 def _time_limit_options(solver: object, max_time: float | None) -> dict[str, object]:
+    _validate_time_limit(max_time)
     if max_time is None:
         return {}
-    if not math.isfinite(max_time) or max_time <= 0:
-        raise ValueError("max_time must be finite and positive")
     name = _solver_name(solver).lower()
     if "glpk" in name:
         if not float(max_time).is_integer():
@@ -284,7 +290,10 @@ def _solver_logging(
                 if "quiet" not in saved:
                     saved["quiet"] = options["quiet"]
                 del options["quiet"]
-        if stream is None:
+        if stream is not None and isinstance(solver, LegacySolverWrapper):
+            progress.tee = stream
+            yield progress
+        elif stream is None:
             yield progress
         else:
             with redirect_stdout(stream):

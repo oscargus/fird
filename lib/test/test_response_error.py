@@ -11,8 +11,46 @@ from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import (
     L2CoefficientsObjective,
     LinearObjective,
+    MinimaxObjective,
     PiecewiseLinearObjective,
+    PiecewiseLinearPowerLeastSquaresObjective,
 )
+
+
+def test_shared_edge_preserves_both_design_weights() -> None:
+    spec = PiecewiseLinearPowerLeastSquaresObjective(
+        [0, 0.5, 0.5, 1], [1, 1, 0, 0], [2, 7], points=2
+    )
+    designer = FIRDesigner(0, spec, symmetry="none", phase="minimum")
+    pyo.assert_optimal_termination(designer.solve())
+    error = designer.response_error()
+    assert abs(error[1]) > 0.1
+    np.testing.assert_allclose(
+        designer.response_error(weighted=True), error * [2, 2, 7, 7]
+    )
+    f = [0.25, 0.5, 0.75]
+    np.testing.assert_allclose(
+        designer.response_error(f, weighted=True),
+        designer.response_error(f) * [2, 7, 7],
+    )
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_minimax_constraint_target_discovery(ambiguous: bool) -> None:
+    targets = [LinearObjective([0], [1], [1])]
+    if ambiguous:
+        targets.append(LinearObjective([0], [0], [1]))
+    limit = MinimaxObjective(targets).to_constraint(2)
+    designer = FIRDesigner(0, L2CoefficientsObjective(), limit)
+    pyo.assert_optimal_termination(designer.solve())
+    if ambiguous:
+        with pytest.raises(ValueError, match="select spec"):
+            designer.response_error()
+    else:
+        np.testing.assert_allclose(designer.response_error(), [-1], atol=1e-6)
+    np.testing.assert_allclose(
+        designer.response_error(spec=targets[0]), [-1], atol=1e-6
+    )
 
 
 def test_sampled_signed_errors_and_ambiguity() -> None:

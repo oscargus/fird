@@ -60,6 +60,13 @@ if TYPE_CHECKING:
     )
 
 
+def _error_epigraph(problem: pyo.Block, name: str, domain: pyo.Set) -> pyo.Var:
+    variable = pyo.Var(domain=domain)
+    problem.add_component(unique_component_name(problem, name), variable)
+    variable._fird_error_epigraph = True
+    return variable
+
+
 class Objective(ABC):
     """
     Abstract base class for FIR filter design objectives.
@@ -384,8 +391,7 @@ class MinimaxObjective(Objective):
         :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
             Scalar cost, in the units described by :class:`MinimaxObjective`.
         """
-        maximum = pyo.Var(domain=pyo.Reals)
-        problem.add_component(unique_component_name(problem, "maximum"), maximum)
+        maximum = _error_epigraph(problem, "maximum", pyo.Reals)
         for objective in self._objectives:
             problem.constraints.add(
                 objective.expression(problem, coefficients, **kwargs) <= maximum
@@ -758,8 +764,7 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
         :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
             Scalar cost, in the units described by :class:`ResponseMinimaxObjective`.
         """
-        error = pyo.Var(domain=pyo.NonNegativeReals)
-        problem.add_component(unique_component_name(problem, "response_error"), error)
+        error = _error_epigraph(problem, "response_error", pyo.NonNegativeReals)
         errors = self._errors(problem)
         _sampled_error_bounds(
             problem,
@@ -1316,8 +1321,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> NumericValue:
-        delta = pyo.Var(domain=pyo.NonNegativeReals)
-        problem.add_component(unique_component_name(problem, "delta"), delta)
+        delta = _error_epigraph(problem, "delta", pyo.NonNegativeReals)
         indices = list(coefficients)
         scale = gain * 2 ** (fractional_bits or 0)
         mag_response = (
@@ -3397,8 +3401,7 @@ class StepResponseObjective(Objective):
         :class:`~pyomo.core.expr.numeric_expr.NumericValue`
             Peak weighted amplitude error.
         """
-        peak = pyo.Var(domain=pyo.NonNegativeReals)
-        problem.add_component(unique_component_name(problem, "step_error"), peak)
+        peak = _error_epigraph(problem, "step_error", pyo.NonNegativeReals)
         for step, target, weight in zip(
             _step_response(problem, self.samples),
             self.desired_values,

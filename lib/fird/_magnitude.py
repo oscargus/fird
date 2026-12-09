@@ -415,7 +415,7 @@ class _MagnitudeDesign:
         for _ in range(100):
             with _solver_scaling(model, objective_scale, constraint_scale):
                 result = solver.solve(
-                    model, tee=progress.enabled, load_solutions=False, **solve_options
+                    model, tee=progress.tee, load_solutions=False, **solve_options
                 )
                 # Repeated changes to nearly active bisection masks can leave
                 # HiGHS with an ill-conditioned reusable simplex basis. Retry
@@ -427,7 +427,7 @@ class _MagnitudeDesign:
                     solver.set_instance(model)
                     result = solver.solve(
                         model,
-                        tee=progress.enabled,
+                        tee=progress.tee,
                         load_solutions=False,
                         **solve_options,
                     )
