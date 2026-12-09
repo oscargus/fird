@@ -5,7 +5,7 @@ API
 
 Start with a designer, then choose the objective to minimize and the
 constraints the filter must satisfy. For designs with shared stages or
-multiple sample rates, see the interconnection and multirate pages.
+multiple sample rates, see :doc:`joint` and :doc:`multirate`.
 
 .. toctree::
     :maxdepth: 1
@@ -16,7 +16,6 @@ multiple sample rates, see the interconnection and multirate pages.
     bound.rst
     farrow.rst
     joint.rst
-    expression.rst
     structures.rst
     multirate.rst
     sharing.rst

@@ -4,24 +4,23 @@ Joint FIR design
 ================
 
 :class:`~fird.joint.JointFIRDesigner` optimizes several named filters using
-overlapping coefficient banks. Each filter has its own tap map, gain, response
-specifications, and hardware constraints. One joint solve enforces every
-configuration's requirements on the underlying shared coefficients.
+overlapping coefficient banks. A named filter can be a view of bank coefficients
+or an interconnection of views. One joint solve enforces every configuration's
+requirements on the underlying shared coefficients.
 
 The :ref:`coefficient-decimation paper <ref-coefficient-decimation2012>`
 motivates designing all configurations together. Joint FIR design also supports
 partially shared filters, prescribed zero patterns, and fixed linear
 combinations of several banks.
 
-Views also form :doc:`filter interconnections <expression>` using cascades,
+Views form :ref:`fir-interconnections` using cascades,
 aligned parallel sums and differences, coefficient upsampling, and explicit
 delays. These interconnections support nonlinear joint optimization with
 coefficient warm starts and specifications on both stages and complete systems.
 
-``solve(objective_scale=..., constraint_scale=...)`` applies temporary
-:ref:`numerical scaling <solver-scaling>` to the complete joint objective and
-active constraints in all view and coefficient-bank blocks. Reported objective
-values retain their original units.
+This interface supports fixed mappings, fixed gains, and structurally
+linear-phase FIR views and interconnections. Optimized tap placement, adaptive
+gains, and arbitrary nonlinear-phase responses are outside its scope.
 
 Coefficient banks and views
 ---------------------------
@@ -51,7 +50,7 @@ The designer snapshots the filter-name mapping. The same view may have several
 names without creating separate view blocks.
 
 Coefficient decimation
-----------------------
+^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: python
 
@@ -67,7 +66,7 @@ Coefficient decimation
    wide2 = FIRView(prototype.decimate(2), gain=1 / 2)
    wide3 = FIRView(prototype.decimate(3), gain=1 / 3)
 
-   def specification(factor):
+   def specification(factor: int) -> PiecewiseLinearObjective:
        return PiecewiseLinearObjective(
            [0, 0.08 * factor, 0.25 * factor, 1],
            [1, 1, 0, 0], [1, 4], points=31,
@@ -101,7 +100,7 @@ See :ref:`sphx_glr_examples_jointfir.py` for an executable example and a denser
 frequency-grid check.
 
 Partial sharing
----------------
+^^^^^^^^^^^^^^^
 
 Explicit references can mix several banks. For example::
 
@@ -117,6 +116,97 @@ private. References also support expressions such as
 ``shared[1] + 0.5 * private[0]``. Nonzero numeric constants and products of
 optimized coefficients are excluded. Zero and None both specify a zero tap.
 
+.. _fir-interconnections:
+
+FIR interconnections
+--------------------
+
+:class:`~fird.expression.FIRExpression` describes a cascade or parallel
+interconnection of linear-phase FIR filters. :class:`~fird.joint.FIRView`
+objects are leaves referencing :class:`~fird.joint.FIRCoefficients` banks.
+:class:`~fird.joint.JointFIRDesigner` optimizes the underlying coefficients
+under specifications on the stages and the complete system.
+
+Operations and alignment
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+All expressions describe filters at a common signal sample rate:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Expression
+     - Meaning
+   * - ``a * b``
+     - Cascade; convolve the physical impulse responses.
+   * - ``a + b``, ``a - b``
+     - Parallel branches driven by the same input.
+   * - ``a.upsample(M)``
+     - Insert :math:`M-1` zeros between coefficients, realizing :math:`A\left(z^M\right)`.
+   * - ``a.delay(N)``
+     - Delay the branch input by :math:`N` samples, realizing :math:`z^{-N}A\left(z\right)`.
+   * - ``FIRDelay(N, gain=1)``
+     - Fixed pure delay with the specified physical impulse amplitude.
+   * - ``scale * a``
+     - Multiply physical taps by a fixed finite real number.
+
+Coefficient upsampling does not introduce a multirate signal-processing node.
+No trailing zeros are inserted after the last coefficient. Delays must be
+nonnegative integers; upsampling factors must be positive integers.
+
+Parallel addition and subtraction raise ``ValueError`` unless the branches
+have the same structural group delay, normalization gain, and symmetry type.
+Group delays are compared exactly in half-sample units. Gain comparisons allow
+relative roundoff of :math:`10^{-12}`. Align branches explicitly with
+``delay`` or scalar multiplication. Padding between equally delayed branches
+of different support lengths only expresses their existing alignment.
+
+Cascade group delays add and gains multiply. Upsampling multiplies group delay
+by :math:`M` and preserves gain. An explicit delay adds :math:`N` samples and preserves gain.
+Parallel combinations retain the common normalization gain; their physical
+amplitudes add or subtract. A nonzero scalar multiplies normalization gain by
+its absolute value. Negative scalars also reverse response sign; a zero scalar
+retains the input normalization gain. Specifications use physical response
+divided by the expression's gain, consistently with :class:`~fird.joint.FIRView`.
+
+Expressions retain linear-phase symmetry structurally. A cascade of two
+antisymmetric filters is symmetric; their convolution determines its response
+sign. A known ``FIRView(cascade_filter=...)`` must itself have structural
+symmetry or antisymmetry when the view is used in an interconnection.
+
+Graphical display
+^^^^^^^^^^^^^^^^^
+
+Expressions provide an SVG representation in Jupyter and other frontends
+supporting IPython SVG rich display. Install ``fird[visualization]`` and the
+Graphviz application, with its ``dot`` executable on ``PATH``. If either is
+unavailable, automatic display falls back to the ordinary text representation.
+
+For example, evaluate the last line in a notebook cell::
+
+    from fird.expression import FIRDelay
+    from fird.joint import FIRCoefficients, FIRView
+
+    prototype = FIRView(FIRCoefficients(4)).upsample(3)
+    mask = FIRView(FIRCoefficients(2))
+    overall = prototype * mask + (FIRDelay(6) - prototype) * mask
+    overall
+
+The diagram shows signal flow from left to right, including signed summing
+inputs, physical multipliers, and delays. Each distinct view receives a filter
+label. Reusing a view with the same input signal and interpolation factor
+shares its output; using it on a different signal draws a separate block.
+Each filter block includes the complete view, including its tap period and
+known cascade. Interpolating coefficients changes the filter argument to
+:math:`z^M` and scales delays, rather than introducing a signal-rate converter.
+These are structural diagrams, available before solving; they do not display
+optimized coefficient values. Layout is intended for small interconnections.
+
+Use ``overall.to_graphviz()`` to customize the graph or export it, for example
+``overall.to_graphviz().render("interconnection", format="svg")``. Explicit
+rendering reports missing dependencies instead of falling back to text.
+
 Objective, constraint, and hardware scopes
 ------------------------------------------
 
@@ -125,14 +215,48 @@ Bind existing FIR specifications using ``view.objective(spec)`` and
 minimax combinations, and supported objective/constraint conversions. For
 example, ``2 * base.objective(error) + wide2.objective(other_error)`` minimizes
 a weighted sum, while ``MinimaxObjective([...])`` minimizes the largest
-component. All constraints must be explicitly bound to a participating view
-or bank. Zero-weight objective components impose no auxiliary requirements.
+component. Bind each constraint explicitly to a participating bank, view, or
+composite expression. Zero-weight objective components impose no auxiliary
+requirements.
 
-Response objectives include sampled minimax and analytically integrated
-least squares. Quadratic constraints retain their existing analytic semantics.
-Continuous linear models use HiGHS automatically; quadratic constraints or
-mixed-integer quadratic objectives select SCIP. The common
-:doc:`solver logging interface <designer>` accepts ``log`` and ``verbose``.
+Stage and whole-system specifications
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Response specifications may target any expression in a registered filter's
+dependency graph. A subfilter need not have its own registered name unless its
+response should be read separately. Bank identity shares coefficients across
+all appearances, including appearances in separate cascade factors. Unused
+coefficient detection visits all participating leaves.
+
+For example::
+
+    from fird.bound import Bound
+    from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
+
+    a = FIRCoefficients(16, bounds=Bound(lower=-1, upper=1))
+    b = FIRCoefficients(12, bounds=Bound(lower=-1, upper=1))
+    first, second = FIRView(a), FIRView(b)
+    overall = first.upsample(3) * second
+    designer = JointFIRDesigner(
+        {"first": first, "second": second, "overall": overall},
+        overall.objective(overall_error),
+        [first.constraint(stage_requirement),
+         overall.constraint(overall_requirement)],
+    )
+
+Sampled minimax and integrated least-squares specifications retain their
+existing amplitude and normalization conventions. Whole-system least squares
+integrates the equivalent FIR response exactly. Products of optimized
+coefficients make the optimization nonconvex, even when each stage's response
+specification is linear in that stage's coefficients.
+
+Coefficient and hardware costs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Coefficient and hardware costs and budgets belong to banks or :class:`~fird.joint.FIRView` leaves.
+Composite expressions accept response specifications. In particular, applying
+a direct-form FIR hardware cost to an equivalent convolved impulse response
+would not describe the implemented cascade or parallel hardware.
 
 Costs and budgets have explicit scopes:
 
@@ -162,9 +286,9 @@ For example::
     coefficient_cost = prototype.objective(SPTTermObjective())
     coefficient_budget = prototype.constraint(SPTTermConstraint(max_terms=20))
 
-Frequency objectives and structural hardware costs belong to views. Banks
-accept L1, nonzero, SPT, and sharing objectives, including their compound
-forms; structural complexity and filter-order objectives require a view.
+Banks accept L1, squared L2, nonzero, SPT, and sharing objectives, including
+their supported compound forms. Structural complexity and filter-order
+objectives require a view.
 
 Fixed-point grids and statistics
 --------------------------------
@@ -182,7 +306,6 @@ bounds supply valid interval bounds for mapped view coefficients. Additional
 ``FIRView(bounds=...)`` intervals constrain the mapped coefficients themselves.
 Known-zero combinations and singleton intervals are fixed during construction.
 
-``designer.get_coefficients(bank)`` returns independent physical bank values.
 Bank coefficients absent from every supplied view are fixed to zero, including
 when they appear in a bank-level cost or budget. Construction emits
 :class:`~fird.joint.UnusedCoefficientWarning`, listing the affected bank variables
@@ -232,19 +355,101 @@ for the joint feasible set within solver tolerances. An infeasible, unbounded,
 or nonoptimal endpoint prevents bound export. Each endpoint can correspond to
 a different feasible family of filters.
 
-Reading results and scope
--------------------------
+Solving the joint model
+-----------------------
 
-``get_impulse_response(name)`` returns physical view taps, retaining their
-gain. ``frequency_response(name, frequencies, normalized=True)`` evaluates
-the gain-normalized complex response, including the view's period and known
+Response objectives include sampled minimax and analytically integrated
+least squares. Quadratic constraints retain their existing analytic semantics.
+Continuous linear models use HiGHS automatically; quadratic constraints or
+mixed-integer quadratic objectives select SCIP. The common
+:doc:`solver logging interface <designer>` accepts ``log`` and ``verbose``.
+
+``solve(objective_scale=..., constraint_scale=...)`` applies temporary
+:ref:`numerical scaling <solver-scaling>` to the complete joint objective and
+active constraints in all view and coefficient-bank blocks. Reported objective
+values retain their original units.
+
+The model is built entirely with Pyomo. Intermediate cascade coefficients
+have bilinear convolution equalities, keeping successive stages from expanding
+into high-degree polynomial products. Linear operations use expressions
+without extra coefficient variables. SCIP is selected automatically for
+nonlinear cascade models. Continuous and fixed-point banks can be mixed; integer
+grids are enforced on the stored banks, while cascade coefficients are derived
+physical values.
+
+Warm starts and nonlinear solves
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Supply a complete or partial mapping from bank objects to independent physical
+coefficient arrays, ordered from the center outwards::
+
+    result = designer.solve(
+        initial_coefficients={a: first_start, b: second_start},
+        log=True,
+    )
+    result = designer.solve(warm_start=True)
+
+Values must be finite and satisfy the bank's bounds, fixed values, and
+fixed-point grid. Unspecified bank entries retain current values; uninitialized
+entries use a bounded, grid-compatible impulse-like default. Mapped stage and
+convolved coefficients, absolute values, nonzero indicators, and response error
+envelopes are initialized from the bank values. Initial responses need not
+satisfy every specification; the solver may reject an infeasible incumbent.
+``warm_start=True`` reuses current bank values after a solve. This reuses a
+coefficient solution rather than solver search trees or dual multipliers.
+
+For SCIP's direct interface, initialized continuous and integer variables are
+submitted using its solution API. Other solver interfaces use their supported
+Pyomo warm-start mechanism; NL interfaces include initialized continuous values
+in the model file. Actual start acceptance and benefit depend on feasibility
+and solver support. See the `Pyomo solver initialization documentation
+<https://pyomo.readthedocs.io/en/stable/howto/solver_recipes.html#warm-starts>`_
+and `SCIP solution interface
+<https://pyscipopt.readthedocs.io/en/stable/api/model.html#pyscipopt.Model.addSol>`_.
+
+Finite bank bounds help nonlinear solving and limit reciprocal rescaling
+between cascade stages. Stage response constraints can provide further
+normalization. A configured solver may limit solve time::
+
+    import pyomo.environ as pyo
+
+    solver = pyo.SolverFactory("scip_direct")
+    solver.options["limits/time"] = 15
+    result = designer.solve(solver, initial_coefficients=initial)
+    print(result.solver.termination_condition)
+
+Always inspect termination. A feasible solution at a time limit does not prove
+global optimality. Local nonlinear solvers supplied through Pyomo likewise
+cannot certify a global optimum. Validate sampled response constraints on a
+denser grid after design.
+
+Reading results
+---------------
+
+``designer.get_coefficients(bank)`` returns independent physical bank values.
+
+For a view, ``get_impulse_response(name)`` returns physical mapped taps, retaining
+their gain. For a composite expression, the same method returns the complete
+realized impulse response, including interpolation, cascades, and leading
+delay zeros. It is evaluated from the stored bank coefficients rather than
+from potentially tolerance-offset solver auxiliary values.
+
+For both views and composite expressions,
+``frequency_response(name, frequencies, normalized=True)`` evaluates the
+gain-normalized complex response, including each view's period and known
 cascade. ``objective_value`` is the complete weighted or minimax cost.
-Check solver termination before reading results. Sampled specifications still
-need validation between design points.
 
-This interface supports fixed mappings, fixed gains, and structurally
-linear-phase FIR views and interconnections. Optimized tap placement, adaptive
-gains, and arbitrary nonlinear-phase responses are outside its scope.
+Gallery examples
+----------------
+
+* :ref:`sphx_glr_examples_multistageinterpolation.py`: final simultaneous
+  refinement after alternating stage designs.
+* :ref:`sphx_glr_examples_tappedcascade.py`: a delay-aligned tapped cascade with
+  a supplied or jointly optimized repeated subfilter.
+* :ref:`sphx_glr_examples_interpolatedfir.py`: an interpolated prototype and an
+  image-suppression filter, with stage and whole-system passband constraints.
+* :ref:`sphx_glr_examples_frequencyresponsemasking.py`: two aligned masking
+  branches using a complementary delayed model response.
 
 API
 ---
@@ -279,4 +484,11 @@ Other
 
 .. autoclass:: fird.joint.UnusedCoefficientWarning
    :members:
+   :show-inheritance:
+
+Interconnection expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. automodule:: fird.expression
+   :members: FIRExpression, FIRDelay
    :show-inheritance:

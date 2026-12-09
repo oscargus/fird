@@ -64,7 +64,7 @@ Supported features
 - Nyquist coefficient constraints for interpolation filters.
 - Design of one stage of a multistage filter using the known cascade response
   for supported frequency specifications.
-- Joint optimization of :doc:`FIR interconnections <api/expression>`, including
+- Joint optimization of :ref:`fir-interconnections`, including
   cascades and aligned parallel branches, with coefficient warm starts.
 - :doc:`Multirate FIR signal paths <api/multirate>` with internal sample-rate changes,
   rational sample-rate conversion, polyphase matrices, alias and image transfers,

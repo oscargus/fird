@@ -408,3 +408,13 @@ Two-rate variable fractional-delay FIR structures
   <https://doi.org/10.1109/TCSI.2012.2215697>`__,"
   *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 60,
   no. 1, pp. 136-149, 2013.
+
+.. _ref-willson2010:
+
+Desensitized half-band filters
+------------------------------
+
+- A. N. Willson, "`Desensitized Half-Band Filters
+  <https://doi.org/10.1109/TCSI.2009.2018941>`__,"
+  *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 57,
+  no. 1, pp. 152-167, 2010.

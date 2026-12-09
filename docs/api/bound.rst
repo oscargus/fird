@@ -297,7 +297,39 @@ API
 ---
 
 .. automodule:: fird.bound
+
+BoundSolvers
+^^^^^^^^^^^^
+
+.. autoclass:: fird.bound.BoundSolver
    :members:
-   :exclude-members: OptSolver, coefficient_value_statistics, coefficient_values
+   :inherited-members:
+   :show-inheritance:
+
+.. autoclass:: fird.bound.FarrowBoundSolver
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+Bounds
+^^^^^^
+
+.. autoclass:: fird.bound.Bound
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+.. autoclass:: fird.bound.ComplexBound
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+.. autoclass:: fird.bound.FarrowBound
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+.. autoclass:: fird.bound.FarrowComplexBound
+   :members:
    :inherited-members:
    :show-inheritance:

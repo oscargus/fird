@@ -3,7 +3,7 @@ Multirate FIR signal paths
 
 :class:`~fird.multirate.MultirateSignal` starts at a single input. Each
 operation returns a new path; reusing a path creates a branch. Unlike
-coefficient upsampling in :doc:`expression`, rate changes act on signals.
+coefficient upsampling in :ref:`fir-interconnections`, rate changes act on signals.
 Sampling phases are offsets on the faster clock. Addition aligns local
 sample indices, not filter group delays.
 
@@ -147,7 +147,7 @@ existing :class:`~fird.joint.JointFIRDesigner`.
 Graphviz diagrams expand embedded FIR expressions, share common upstream
 signals, and show rate changes, sampling phases, and Farrow settings.
 Notebook and gallery SVG display uses the same optional Graphviz dependencies
-as :doc:`expression`. See :ref:`sphx_glr_examples_jointtworatefarrow.py`.
+as :ref:`fir-interconnections`. See :ref:`sphx_glr_examples_jointtworatefarrow.py`.
 
 For a design without explicit Pyomo calls, allocate bounded coefficients with
 :class:`~fird.multirate.MultirateComponentMinimaxDesigner`. Add one path,
