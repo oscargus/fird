@@ -152,6 +152,6 @@ plt.show()
 
 # %%
 fig, ax = plt.subplots(layout="constrained")
-designer.plot_impulse_response(ax, "total")
+designer.plot_impulse_response("total", ax=ax)
 ax.set_title("Combined masking-filter design")
 plt.show()

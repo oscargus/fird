@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._plot import _plot_axes
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -150,7 +151,7 @@ class Bound:
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         whole: bool = True,
         num_coefficients: int | None = None,
@@ -162,8 +163,8 @@ class Bound:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes in which to draw vertical intervals and endpoint markers.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         whole : :class:`bool`, default: True
             Show all taps in impulse-response order. If False, show independent
             coefficients in center-out order, including the center when present.
@@ -184,6 +185,7 @@ class Bound:
         a zero center tap. Infinite and NaN endpoints are omitted; one-sided
         bounds show only the finite endpoint. No axes labels are set.
         """
+        ax = _plot_axes(ax)
         lower, upper = self._plot_bounds(whole, num_coefficients)
         if not np.any(np.isfinite(lower) | np.isfinite(upper)):
             raise ValueError("at least one finite bound is required for plotting")
@@ -192,7 +194,7 @@ class Bound:
 
     def plot_values(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fractional_bits: int,
         max_spt_terms: int | None = None,
@@ -206,8 +208,8 @@ class Bound:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes receiving one vertical column of candidate values per tap.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fractional_bits : :class:`int`
             Nonnegative fractional precision, using actual coefficient units.
         max_spt_terms : :class:`int`, optional
@@ -250,6 +252,7 @@ class Bound:
         need not satisfy the original response constraints or shared gain.
         For complex bounds, plot the real and imaginary members separately.
         """
+        ax = _plot_axes(ax)
         if (
             isinstance(max_points, bool)
             or not isinstance(max_points, Integral)
@@ -428,7 +431,7 @@ class FarrowBound:
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         x_offset: float = 0.15,
         lengths: Sequence[int] | None = None,
@@ -440,9 +443,8 @@ class FarrowBound:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes in which to plot the bounds. Colors and default legend labels
-            identify polynomial branches; call ``ax.legend()`` to show them.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         x_offset : :class:`float`, default: 0.15
             Finite nonnegative spacing between branches in tap units. Shifts
             are centered around each physical tap. Zero aligns the branches.
@@ -468,6 +470,7 @@ class FarrowBound:
         is ``x_offset``. All local taps, including symmetric copies, are shown.
         Unbounded endpoints are omitted. No axes labels are set.
         """
+        ax = _plot_axes(ax)
         if not np.isfinite(x_offset) or x_offset < 0:
             raise ValueError("x_offset must be finite and nonnegative")
         endpoints = [a for a in (self.lower, self.upper) if not isinstance(a, float)]

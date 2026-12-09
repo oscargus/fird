@@ -19,7 +19,14 @@ from fird._error import (
     _signed_taps,
 )
 from fird._magnitude import _MagnitudeDesign
-from fird._plot import ResponseMode, _frequency_scale, _plot_response, _plot_taps
+from fird._plot import (
+    ResponseMode,
+    _frequency_scale,
+    _plot_axes,
+    _plot_frequency_grid,
+    _plot_response,
+    _plot_taps,
+)
 from fird._response import _diagonal_quadratic
 from fird._solution import _solution_value
 from fird._solver_log import (
@@ -890,7 +897,7 @@ class FIRDesigner:
 
     def plot_response_error(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         frequencies: npt.ArrayLike | None = None,
         target: npt.ArrayLike | Callable | None = None,
         *,
@@ -905,8 +912,8 @@ class FIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
             Frequencies in units of fs, or normalized to Nyquist by default.
             Defaults to the design samples
@@ -931,6 +938,7 @@ class FIRDesigner:
         :class:`list` of :class:`~matplotlib.lines.Line2D`
             Plotted error curves.
         """
+        ax = _plot_axes(ax)
         scale = _frequency_scale(fs, 1.0)
         if frequencies is not None:
             frequencies = np.asarray(frequencies) / scale
@@ -941,8 +949,8 @@ class FIRDesigner:
 
     def plot_frequency_response(
         self,
-        ax: "Axes",
-        frequencies: npt.ArrayLike,
+        ax: "Axes | None" = None,
+        frequencies: npt.ArrayLike | None = None,
         *,
         fs: float | None = None,
         mode: ResponseMode = "magnitude",
@@ -954,10 +962,11 @@ class FIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes receiving the curves.
-        frequencies : :obj:`~numpy.typing.ArrayLike`
-            Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Defaults to 1025 points up to Nyquist, starting at negative Nyquist
+            for complex taps or DC for real taps. Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
             contiguous band per call to unwrap each band independently.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis and any input frequency grid.
@@ -975,8 +984,11 @@ class FIRDesigner:
         :class:`list` of :class:`~matplotlib.lines.Line2D`
             Plotted response curves.
         """
+        ax = _plot_axes(ax)
         scale = _frequency_scale(fs, 1.0)
-        frequencies = np.asarray(frequencies) / scale
+        frequencies = _plot_frequency_grid(
+            frequencies, scale, two_sided=self._coefficient_domain == "complex"
+        )
         response = self.frequency_response(frequencies)
         return _plot_response(
             ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
@@ -984,9 +996,10 @@ class FIRDesigner:
 
     def plot_impulse_response(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         x_offset: float | None = None,
+        x_shift: float = 0.0,
         label: str | None = None,
         **stem_kwargs: object,
     ) -> None:
@@ -997,22 +1010,26 @@ class FIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes receiving the stem plot.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         x_offset : :class:`float`, optional
             Horizontal spacing in samples between adjacent traces. By default,
             traces are centered in a narrow group around each tap.
+        x_shift : :class:`float`, default: 0.0
+            Shift all stems horizontally in samples. Negative values shift left.
         label : :class:`str`, optional
             Legend label or prefix for multiple traces.
         **stem_kwargs
             Style arguments for :meth:`~matplotlib.axes.Axes.stem`, such as
             ``linefmt``, ``markerfmt``, and ``basefmt``.
         """
+        ax = _plot_axes(ax)
         taps = np.asarray(self.get_impulse_response())
         _plot_taps(
             ax,
             [(np.arange(len(taps)) * self._period, taps, label)],
             x_offset=x_offset,
+            x_shift=x_shift,
             **stem_kwargs,
         )
 

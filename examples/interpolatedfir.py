@@ -143,6 +143,6 @@ for title, sequential_taps, joint_taps in [
 
 # %%
 fig, ax = plt.subplots(layout="constrained")
-designer.plot_impulse_response(ax, "total")
+designer.plot_impulse_response("total", ax=ax)
 ax.set_title("Interpolated prototype and masking filter combined")
 plt.show()

@@ -281,6 +281,6 @@ plt.show()
 
 # %%
 fig, ax = plt.subplots(layout="constrained")
-joint.plot_impulse_response(ax, "overall")
+joint.plot_impulse_response("overall", ax=ax)
 ax.set_title("Combined interpolation stages")
 plt.show()

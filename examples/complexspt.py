@@ -107,7 +107,7 @@ axes[0].set(
 axes[0].legend(loc="upper left")
 center = len(passband) // 2
 region = axes[0].inset_axes([0.10, 0.27, 0.25, 0.32])
-pass_spec.plot_region(region, center, color="k")
+pass_spec.plot_region(center, ax=region, color="k")
 sample = designer.frequency_response(passband)[center]
 region.plot(sample.real, sample.imag, "C0o")
 region.set_title(f"Complex response at {passband[center]:g}", fontsize=9)

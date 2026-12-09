@@ -1,5 +1,6 @@
 from typing import Literal
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -92,7 +93,7 @@ def test_error_region(method: Literal["linear", "quadratic"]) -> None:
     spec = ResponseErrorConstraint(
         [0, 1], [0, 2 + 3j], [0, 4], weights=[1, 2], method=method, projection_count=4
     )
-    spec.plot_region(ax, 1)
+    spec.plot_region(1, ax=ax)
     x, y = ax.lines[0].get_data()
     np.testing.assert_allclose(abs(x + 1j * y - (2 + 3j)), 2)
     if method == "linear":
@@ -151,8 +152,10 @@ def test_complex_farrow_stems() -> None:
         np.testing.assert_allclose(stems.markerline.get_xdata(), positions)
         np.testing.assert_allclose(stems.markerline.get_ydata(), values, atol=1e-5)
 
-    designer.plot_impulse_response(combined, delay=0.5)
+    designer.plot_impulse_response(combined, delay=0.5, x_offset=0.1, x_shift=-0.2)
     real, imag = combined.containers
+    np.testing.assert_allclose(real.markerline.get_xdata(), [-0.25, 0.75])
+    np.testing.assert_allclose(imag.markerline.get_xdata(), [-0.15, 0.85])
     np.testing.assert_allclose(real.markerline.get_ydata(), [1, 4], atol=1e-5)
     np.testing.assert_allclose(imag.markerline.get_ydata(), [2, 1], atol=1e-5)
     lines = designer.plot_frequency_response(
@@ -161,3 +164,15 @@ def test_complex_farrow_stems() -> None:
     phases = np.unwrap(np.angle(target), axis=0)
     for line, expected in zip(lines, phases.T, strict=True):
         np.testing.assert_allclose(line.get_ydata(), expected, atol=1e-5)
+
+    fig, current = plt.subplots()
+    try:
+        lines = designer.plot_frequency_response(fs=48000)
+        grid = np.linspace(-1, 1, 1025)
+        expected = np.abs(designer.frequency_response(grid, delays))
+        for line, values in zip(lines, expected.T, strict=True):
+            assert line.axes is current
+            np.testing.assert_allclose(line.get_xdata(), grid * 24000)
+            np.testing.assert_allclose(line.get_ydata(), values)
+    finally:
+        plt.close(fig)

@@ -17,7 +17,7 @@ from fird._magnitude import (
     _piecewise_magnitude_samples,
     _power_rows,
 )
-from fird._plot import _frequency_scale
+from fird._plot import _frequency_scale, _plot_axes
 from fird._response import (
     _DelayTarget,
     _DerivativeTarget,
@@ -150,7 +150,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -162,8 +162,8 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -174,6 +174,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for values, color, label in (
             (self.lower, "b", "Lower magnitude"),
@@ -296,7 +297,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -310,8 +311,8 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -325,6 +326,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         if component != "magnitude_bounds":
             super().plot(
@@ -342,20 +344,23 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             upper_style.setdefault("color", lower.get_color())
         ax.plot(frequencies, magnitude + radius, ".", **upper_style)
 
-    def plot_region(self, ax: "Axes", index: int, **kwargs: object) -> None:
+    def plot_region(
+        self, index: int, *, ax: "Axes | None" = None, **kwargs: object
+    ) -> None:
         r"""
         Draw the feasible normalized response at one sample in the complex plane.
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes with real and imaginary response coordinates.
         index : :class:`int`
             Position in the supplied frequency grid.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         **kwargs : :class:`dict`
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         radius = self.error_bounds[index] / self.weights[index]
         if self.method == "linear":
             angles = (
@@ -621,17 +626,18 @@ class ResponseLeastSquaresConstraint(Constraint):
             frequencies, desired_values, weights
         )
 
-    def plot(self, ax: "Axes", **kwargs: object) -> None:
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
         """
         Plot the target, not the aggregate squared-error bound.
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         **kwargs : :class:`dict`
             Plot options forwarded to the corresponding least-squares objective.
         """
+        ax = _plot_axes(ax)
         self._objective.plot(ax, **kwargs)
 
     def add_to_problem(
@@ -902,17 +908,18 @@ class PiecewiseQuadraticConstraint(Constraint):
         self.bound = float(bound)
         self._objective = PiecewiseQuadraticObjective(bounds, desired_values, weights)
 
-    def plot(self, ax: "Axes", **kwargs: object) -> None:
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
         """
         Plot the target, not the aggregate squared-error bound.
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         **kwargs : :class:`dict`
             Plot options forwarded to the corresponding least-squares objective.
         """
+        ax = _plot_axes(ax)
         self._objective.plot(ax, **kwargs)
 
     def add_to_problem(
@@ -1129,7 +1136,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -1143,8 +1150,8 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -1159,6 +1166,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         plot_db : :class:`bool`, optional
             If True, plot :math:`20\log_{10}\left|A\left(f\right)\right|` for constraint amplitude :math:`A\left(f\right)`.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         if desired_line is not None:
             ax.plot(
@@ -1305,7 +1313,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -1314,6 +1322,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         deviation_line: str | None = "r",
         plot_db: bool = False,
     ) -> None:
+        ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired, deviation in zip(
@@ -1377,17 +1386,18 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         super().__init__(frequencies, values[:, 0], values[:, 1])
         self._sampled_bands = bands
 
-    def plot(self, ax: "Axes", **kwargs: object) -> None:
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
         """
         Plot sampled limits separately in each band, leaving gaps blank.
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes in which to plot.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`LinearConstraint.plot`.
         """
+        ax = _plot_axes(ax)
         for frequencies, values in self._sampled_bands:
             LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(ax, **kwargs)
 
@@ -1494,7 +1504,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -1503,6 +1513,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         deviation_line: str | None = "r",
         plot_db: bool = False,
     ) -> None:
+        ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lbound, ubound), points in zip(
@@ -2193,16 +2204,17 @@ class CICDroopQuadraticConstraint(Constraint):
         for constraint in self._constraints:
             constraint.add_to_problem(problem, coefficients, **kwargs)
 
-    def plot(self, ax: "Axes", **kwargs: object) -> None:
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
         """
         Plot each band's desired response, not the integrated error bound.
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         **kwargs : :class:`dict`
             Options forwarded to each band plot.
         """
+        ax = _plot_axes(ax)
         for constraint in self._constraints:
             constraint.plot(ax, **kwargs)

@@ -43,7 +43,7 @@ def test_piecewise_plot_breaks_and_joint_target_selection() -> None:
     pyo.assert_optimal_termination(designer.solve())
     f = np.array([0.05, 0.18, 0.62, 0.93])
     lines = designer.plot_response_error(
-        Figure().subplots(), "out", f * 24000, fs=48000, view="real"
+        "out", f * 24000, ax=Figure().subplots(), fs=48000, view="real"
     )
     np.testing.assert_allclose(
         np.concatenate([line.get_xdata() for line in lines]), f * 24000
@@ -58,7 +58,7 @@ def test_piecewise_plot_breaks_and_joint_target_selection() -> None:
         designer.response_error("out", f, weighted=True), expected * [1, 1, 4, 4]
     )
     with pytest.raises(ValueError, match="outside"):
-        designer.plot_response_error(Figure().subplots(), "out", [0.1, 0.3])
+        designer.plot_response_error("out", [0.1, 0.3], ax=Figure().subplots())
 
 
 def test_farrow_errors_and_peak_plot() -> None:

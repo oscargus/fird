@@ -245,6 +245,7 @@ Overview
     :maxdepth: 1
 
     api/index
+    plotting
     examples/index
     benchmarks
     references

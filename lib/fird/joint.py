@@ -23,7 +23,14 @@ from fird._error import (
     _plot_error,
     _signed_taps,
 )
-from fird._plot import ResponseMode, _frequency_scale, _plot_response, _plot_taps
+from fird._plot import (
+    ResponseMode,
+    _frequency_scale,
+    _plot_axes,
+    _plot_frequency_grid,
+    _plot_response,
+    _plot_taps,
+)
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -1319,11 +1326,11 @@ class JointFIRDesigner:
 
     def plot_response_error(
         self,
-        ax: "Axes",
         name: str,
         frequencies: npt.ArrayLike | None = None,
         target: npt.ArrayLike | Callable | None = None,
         *,
+        ax: "Axes | None" = None,
         fs: float | None = None,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
@@ -1335,8 +1342,6 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
         name : :class:`str`
             Named filter output.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
@@ -1346,6 +1351,8 @@ class JointFIRDesigner:
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
             Override the target values on the evaluation grid. By default use
             the selected specification; sampled targets are not interpolated.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis and any input frequency grid.
         spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
@@ -1363,6 +1370,7 @@ class JointFIRDesigner:
         :class:`list` of :class:`~matplotlib.lines.Line2D`
             Plotted error curves.
         """
+        ax = _plot_axes(ax)
         scale = _frequency_scale(fs, 1.0)
         if frequencies is not None:
             frequencies = np.asarray(frequencies) / scale
@@ -1377,10 +1385,10 @@ class JointFIRDesigner:
 
     def plot_frequency_response(
         self,
-        ax: "Axes",
         name: str,
-        frequencies: npt.ArrayLike,
+        frequencies: npt.ArrayLike | None = None,
         *,
+        ax: "Axes | None" = None,
         fs: float | None = None,
         normalized: bool = False,
         mode: ResponseMode = "magnitude",
@@ -1392,13 +1400,14 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes receiving the curves.
         name : :class:`str`
             Registered filter name.
-        frequencies : :obj:`~numpy.typing.ArrayLike`
-            Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Defaults to 1025 points up to Nyquist, starting at negative Nyquist
+            for complex taps or DC for real taps. Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
             contiguous band per call to unwrap each band independently.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis and any input frequency grid.
         normalized : :class:`bool`, default: False
@@ -1417,15 +1426,22 @@ class JointFIRDesigner:
         :class:`list` of :class:`~matplotlib.lines.Line2D`
             Plotted response curves.
         """
+        ax = _plot_axes(ax)
         scale = _frequency_scale(fs, 1.0)
-        frequencies = np.asarray(frequencies) / scale
+        frequencies = _plot_frequency_grid(frequencies, scale, two_sided=False)
         response = self.frequency_response(name, frequencies, normalized=normalized)
         return _plot_response(
             ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
         )
 
     def plot_impulse_response(
-        self, ax: "Axes", name: str, *, label: str | None = None, **stem_kwargs: object
+        self,
+        name: str,
+        *,
+        ax: "Axes | None" = None,
+        x_shift: float = 0.0,
+        label: str | None = None,
+        **stem_kwargs: object,
     ) -> None:
         """
         Plot the taps of a named filter view or its realized interconnection.
@@ -1434,21 +1450,29 @@ class JointFIRDesigner:
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes receiving the stem plot.
         name : :class:`str`
             Registered filter name. A view shows mapped taps at their sample
             positions before its known cascade; a composite includes all operations.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        x_shift : :class:`float`, default: 0.0
+            Shift all stems horizontally in samples. Negative values shift left.
         label : :class:`str`, optional
             Legend label.
         **stem_kwargs
             Style arguments for :meth:`~matplotlib.axes.Axes.stem`, such as
             ``linefmt``, ``markerfmt``, and ``basefmt``.
         """
+        ax = _plot_axes(ax)
         taps = self.get_impulse_response(name)
         node = self.filters[name]
         period = node.period if isinstance(node, FIRView) else 1
-        _plot_taps(ax, [(np.arange(len(taps)) * period, taps, label)], **stem_kwargs)
+        _plot_taps(
+            ax,
+            [(np.arange(len(taps)) * period, taps, label)],
+            x_shift=x_shift,
+            **stem_kwargs,
+        )
 
     def get_coefficients(self, bank: FIRCoefficients) -> npt.NDArray[np.float64]:
         """

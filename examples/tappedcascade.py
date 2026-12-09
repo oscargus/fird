@@ -91,6 +91,6 @@ plt.show()
 
 # %%
 fig, ax = plt.subplots(layout="constrained")
-joint.plot_impulse_response(ax, "total")
+joint.plot_impulse_response("total", ax=ax)
 ax.set_title("Jointly designed tapped cascade")
 plt.show()

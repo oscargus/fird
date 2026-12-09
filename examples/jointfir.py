@@ -67,7 +67,7 @@ frequencies = np.linspace(0, 1, 2001)
 fig, ax = plt.subplots(layout="constrained")
 for name in views:
     designer.plot_frequency_response(
-        ax, name, frequencies, normalized=True, mode="db", label=name
+        name, frequencies, ax=ax, normalized=True, mode="db", label=name
     )
 ax.set(
     xlim=(0, 1),
@@ -80,6 +80,6 @@ plt.show()
 
 # %%
 fig, ax = plt.subplots(layout="constrained")
-designer.plot_impulse_response(ax, "D1")
+designer.plot_impulse_response("D1", ax=ax)
 ax.set_title("Prototype before coefficient decimation")
 plt.show()

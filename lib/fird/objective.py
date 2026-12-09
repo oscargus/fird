@@ -22,7 +22,7 @@ from fird._magnitude import (
     _piecewise_magnitude_samples,
     _power_rows,
 )
-from fird._plot import _frequency_scale
+from fird._plot import _frequency_scale, _plot_axes
 from fird._response import (
     _chirp_integral,
     _DelayTarget,
@@ -402,7 +402,7 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -414,8 +414,8 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -426,6 +426,7 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         values = _plot_mag(self.desired_values, False, plot_db)
         self._plot_curve(ax, values, frequency_scale, kwargs)
@@ -492,7 +493,7 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -504,8 +505,8 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -516,6 +517,7 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         values = self.desired_values
         if plot_db:
@@ -1050,7 +1052,7 @@ class ChromaticDispersionObjective(Objective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         physical_order: int | None = None,
@@ -1062,8 +1064,8 @@ class ChromaticDispersionObjective(Objective):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Destination axes.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         physical_order : :class:`int`, optional
@@ -1074,6 +1076,7 @@ class ChromaticDispersionObjective(Objective):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         delay = self.delay
         if delay is None:
@@ -1372,7 +1375,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -1387,8 +1390,8 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            The Axes to plot in.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -1404,6 +1407,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to Matplotlib :meth:`~matplotlib.axes.Axes.plot`.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         if desired_line is not None:
             ax.plot(
@@ -1777,7 +1781,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -1792,8 +1796,8 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes in which to plot.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -1809,6 +1813,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired, weights in zip(
             self._bound_pairs, self._desired_values_pairs, self._weights, strict=True
@@ -2018,7 +2023,7 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -2033,8 +2038,8 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
 
         Parameters
         ----------
-        ax : :class:`~matplotlib.axes.Axes`
-            Axes in which to plot.
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -2050,6 +2055,7 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
+        ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lower, upper), desired in zip(
             self._bound_pairs, self._desired_values_pairs, strict=True
@@ -2221,7 +2227,7 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -2231,6 +2237,7 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
         plot_range: bool = False,
         **kwargs,  # noqa: ANN003
     ) -> None:
+        ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired in zip(
@@ -2341,7 +2348,7 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
 
     def plot(
         self,
-        ax: "Axes",
+        ax: "Axes | None" = None,
         *,
         fs: float | None = None,
         frequency_scale: float = np.pi,
@@ -2351,6 +2358,7 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
         plot_range: bool = False,
         **kwargs,  # noqa: ANN003
     ) -> None:
+        ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lbound, ubound), points in zip(

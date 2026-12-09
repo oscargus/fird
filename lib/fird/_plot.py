@@ -13,6 +13,22 @@ if TYPE_CHECKING:
 ResponseMode = Literal["magnitude", "db", "power", "phase", "signed"]
 
 
+def _plot_axes(ax: "Axes | None") -> "Axes":
+    if ax is None:
+        from matplotlib.pyplot import gca  # noqa: PLC0415 (optional dependency)
+
+        return gca()
+    return ax
+
+
+def _plot_frequency_grid(
+    frequencies: npt.ArrayLike | None, scale: float, *, two_sided: bool
+) -> np.ndarray:
+    if frequencies is None:
+        return np.linspace(-1.0 if two_sided else 0.0, 1.0, 1025)
+    return np.asarray(frequencies) / scale
+
+
 def _frequency_scale(fs: float | None, default: float) -> float:
     if fs is None:
         return default
@@ -62,6 +78,7 @@ def _plot_taps(
     series: Sequence[tuple[np.ndarray, np.ndarray, str | None]],
     *,
     x_offset: float | None = None,
+    x_shift: float = 0.0,
     **stem_kwargs: object,
 ) -> None:
     from matplotlib.ticker import MaxNLocator  # noqa: PLC0415 (optional dependency)
@@ -80,8 +97,10 @@ def _plot_taps(
     spacing = min(0.12, 0.6 / count) if x_offset is None else x_offset
     if not np.isfinite(spacing) or spacing < 0:
         raise ValueError("x_offset must be finite and nonnegative")
+    if not np.isfinite(x_shift):
+        raise ValueError("x_shift must be finite")
     for i, (positions, values, name) in enumerate(traces):
-        offset = (i - (count - 1) / 2) * spacing
+        offset = x_shift + (i - (count - 1) / 2) * spacing
         color = f"C{i % 10}"
         style = {
             "linefmt": color + "-",
