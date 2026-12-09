@@ -1,0 +1,596 @@
+"""Verified parallel FIR algorithms and implementation-coefficient objectives."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+import pyomo.environ as pyo
+from pyomo.common.modeling import unique_component_name
+from pyomo.core.expr.numeric_expr import NumericValue
+
+from fird._spt import _spt_terms
+from fird.bound import BoundSolver, _CoefficientBoundSolver
+from fird.expression import _GraphDisplay
+from fird.objective import Objective
+
+if TYPE_CHECKING:
+    from graphviz import Digraph
+
+__all__ = ["FastFIR", "FastFIRBoundSolver", "FastFIRObjective", "ffa2", "phases"]
+
+
+@dataclass(frozen=True)
+class _Node:
+    op: str
+    args: tuple
+
+    def __add__(self, other: _Node) -> _Node:
+        return _Node("+", (self, other))
+
+    def __sub__(self, other: _Node) -> _Node:
+        return _Node("-", (self, other))
+
+    def delay(self) -> _Node:
+        """Delay this stream by one block."""
+        return _Node("D", (self,))
+
+
+def phases(count: int) -> tuple[_Node, ...]:
+    """
+    Create numbered sources for a phase or branch-output expression.
+
+    Parameters
+    ----------
+    count : :class:`int`
+        Number of sources, in causal phase order.
+
+    Returns
+    -------
+    :class:`tuple`
+        Sources supporting addition, subtraction and one-block delay.
+    """
+    if count < 1:
+        raise ValueError("count must be positive")
+    return tuple(_Node("source", (i,)) for i in range(count))
+
+
+def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
+    """
+    Collect exact weights indexed by source and block delay.
+
+    Parameters
+    ----------
+    node : :class:`_Node`
+        Root of a linear expression.
+    size : :class:`int`
+        Number of available sources.
+
+    Returns
+    -------
+    :class:`dict`
+        Nonzero polynomial coefficients.
+    """
+    if node.op == "source":
+        (index,) = node.args
+        if not 0 <= index < size:
+            raise ValueError(f"source {index} outside range of size {size}")
+        return {(index, 0): 1}
+    left = _expand(node.args[0], size)
+    if node.op == "D":
+        return {(i, d + 1): w for (i, d), w in left.items()}
+    for key, weight in _expand(node.args[1], size).items():
+        left[key] = left.get(key, 0) + (weight if node.op == "+" else -weight)
+    return {key: w for key, w in left.items() if w}
+
+
+@dataclass(frozen=True)
+class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
+    """
+    Specify a parallel algorithm by pre-processing, taps and recombination.
+
+    Parameters
+    ----------
+    parallelism : :class:`int`
+        Number of input and output phases.
+    branches : :class:`tuple`
+        Pairs of input expression and coefficient-phase expression, in branch order.
+        Reuse input expressions to declare common streams.
+    outputs : :class:`tuple`
+        Output phase expressions over numbered branch results.
+    """
+
+    parallelism: int
+    branches: tuple[tuple[_Node, _Node], ...]
+    outputs: tuple[_Node, ...]
+
+    def to_graphviz(self, *, fanout_nodes: bool = True) -> Digraph:
+        """
+        Draw the input phases, subfilters and output recombination.
+
+        Parameters
+        ----------
+        fanout_nodes : :class:`bool`, optional
+            Draw junction points where a signal has multiple consumers.
+
+        Returns
+        -------
+        :class:`~graphviz.Digraph`
+            Editable signal-flow diagram. Delays are in block periods.
+        """
+        from fird._expression_graph import fastfir_graph  # noqa: PLC0415
+
+        return fastfir_graph(self, fanout_nodes)
+
+    def verify(
+        self,
+        length: int | None = None,
+        symmetry: Literal["even", "odd", "none"] = "none",
+    ) -> None:
+        """
+        Verify the block transfer matrix against causal FIR convolution.
+
+        Parameters
+        ----------
+        length : :class:`int`, optional
+            Prototype length for a length-specific identity. Without a length,
+            each coefficient phase is an independent polynomial.
+        symmetry : {"even", "odd", "none"}
+            Restrict a length-specific check to the given prototype symmetry.
+        """
+        if symmetry not in ("even", "odd", "none") or (
+            length is None and symmetry != "none"
+        ):
+            raise ValueError(
+                "symmetry-specific verification requires a prototype length"
+            )
+        if length is not None and length < 1:
+            raise ValueError("length must be positive")
+        p = self.parallelism
+        if p < 1 or len(self.outputs) != p:
+            raise ValueError("expected one output per phase")
+        for r, output in enumerate(self.outputs):
+            actual = Counter()
+            for (b, delay), w in _expand(output, len(self.branches)).items():
+                signal, taps = self.branches[b]
+                for (s, ds), a in _expand(signal, p).items():
+                    for (t, dt), c in _expand(taps, p).items():
+                        actual[s, t, delay + ds + dt] += w * a * c
+            expected = Counter({(s, (r - s) % p, int(s > r)): 1 for s in range(p)})
+            if actual != expected:
+                actual.subtract(expected)
+                residual = {key: value for key, value in actual.items() if value}
+                if length is not None:
+                    expanded = Counter()
+                    for (s, phase, delay), weight in residual.items():
+                        for k, n in enumerate(range(phase, length, p)):
+                            i, sign = _independent(n, length, symmetry)
+                            expanded[s, i, k + delay] += sign * weight
+                    residual = {key: v for key, v in expanded.items() if v}
+                if residual:
+                    raise ValueError(f"output phase {r}: transfer residual {residual}")
+
+    def processing_counts(
+        self, *, share: bool = True, taps: Sequence[float] | None = None
+    ) -> dict[str, dict[str, int]]:
+        """
+        Count binary operations and word delays outside the subfilters.
+
+        Parameters
+        ----------
+        share : :class:`bool`
+            Merge common subexpressions, including commuted addition. If false,
+            count each arithmetic occurrence in each expression separately.
+        taps : :class:`~collections.abc.Sequence` of :class:`float`, optional
+            Causal physical taps. Prune branches with exactly zero coefficients
+            and simplify operations on their outputs before counting.
+
+        Returns
+        -------
+        :class:`dict`
+            Pre- and post-processing counts at one block per clock. A remaining
+            unary negation counts as a subtraction from zero.
+        """
+        active = set(range(len(self.branches)))
+        if taps is not None:
+            active = {
+                i
+                for i, branch in enumerate(self.branch_coefficients(taps))
+                if any(branch)
+            }
+        used = set()
+
+        def count(nodes: Sequence[_Node], post: bool) -> dict[str, int]:
+            seen = set()
+            counts = {"adders": 0, "subtracters": 0, "registers": 0}
+
+            def visit(node: _Node) -> tuple | None:
+                if node.op == "source":
+                    index = node.args[0]
+                    if post and index not in active:
+                        return None
+                    if post:
+                        used.add(index)
+                    return ("source", index)
+                args = tuple(visit(child) for child in node.args)
+                if all(arg is None for arg in args):
+                    return None
+                if node.op == "+" and None in args:
+                    return next(arg for arg in args if arg is not None)
+                if node.op == "-" and args[1] is None:
+                    return args[0]
+                key = (node.op, frozenset(args) if node.op == "+" else args)
+                if not share or key not in seen:
+                    counts[
+                        {"+": "adders", "-": "subtracters", "D": "registers"}[node.op]
+                    ] += 1
+                    seen.add(key)
+                return key
+
+            for node in nodes:
+                visit(node)
+            return counts
+
+        post = count(self.outputs, True)
+        return {
+            "pre": count([self.branches[b][0] for b in sorted(used)], False),
+            "post": post,
+        }
+
+    def _rows(self, length: int, symmetry: str) -> list[list[dict[int, int]]]:
+        # Each local tap is an integer linear form in *independent* FIR variables.
+        branches = []
+        for _, taps in self.branches:
+            rows = []
+            for (phase, delay), weight in _expand(taps, self.parallelism).items():
+                for local, n in enumerate(
+                    range(phase, length, self.parallelism), delay
+                ):
+                    while len(rows) <= local:
+                        rows.append(Counter())
+                    i, sign = _independent(n, length, symmetry)
+                    rows[local][i] += sign * weight
+            branches.append([{i: w for i, w in row.items() if w} for row in rows])
+        return branches
+
+    def branch_coefficients(
+        self, taps: Sequence[float]
+    ) -> tuple[tuple[float, ...], ...]:
+        """
+        Evaluate the full implemented subfilters from causal prototype taps.
+
+        Parameters
+        ----------
+        taps : :class:`~collections.abc.Sequence` of :class:`float`
+            Physical taps, including gain and symmetry copies.
+
+        Returns
+        -------
+        :class:`tuple`
+            Branch impulse responses, including structural delays.
+        """
+        return tuple(
+            tuple(sum(w * taps[i] for i, w in row.items()) for row in rows)
+            for rows in self._rows(len(taps), "none")
+        )
+
+    def multiplier_groups(
+        self,
+        length: int,
+        symmetry: Literal["even", "odd", "none"] = "even",
+        *,
+        form: Literal["direct", "transposed"] = "direct",
+        fold: bool = True,
+    ) -> tuple[tuple[tuple[int, int], ...], ...]:
+        """
+        Group multiplier sites driven by identical signals in exact arithmetic.
+
+        Parameters
+        ----------
+        length : :class:`int`
+            Prototype length.
+        symmetry : {"even", "odd", "none"}
+            Prototype tap symmetry.
+        form : {"direct", "transposed"}
+            Direct form delays the input; transposed form delays partial sums.
+        fold : :class:`bool`
+            Fold known mirror pairs using pre-addition in direct form or
+            product fan-out in transposed form.
+
+        Returns
+        -------
+        :class:`tuple`
+            Groups of branch and local tap index pairs. Membership permits
+            shared multiplication logic but does not assert an MCM adder cost.
+        """
+        if form not in ("direct", "transposed"):
+            raise ValueError("unknown subfilter form")
+        kinds = self.branch_symmetries(length, symmetry)
+        groups = {}
+        for b, rows in enumerate(self._rows(length, symmetry)):
+            signal = _expand(self.branches[b][0], self.parallelism)
+            lo, hi, _ = _shape(rows)
+            folded = fold and kinds[b] in ("even", "odd")
+            for k in range(lo, (lo + hi + 1) // 2 if folded else hi):
+                if not rows[k]:
+                    continue
+                mirror = lo + hi - 1 - k
+                key = Counter()
+                for (i, d), w in signal.items():
+                    key[i, d + (k if form == "direct" else 0)] += w
+                    if form == "direct" and folded and mirror != k:
+                        key[i, d + mirror] += w if kinds[b] == "even" else -w
+                groups.setdefault(
+                    tuple(sorted((i, v) for i, v in key.items() if v)), []
+                ).append((b, k))
+        return tuple(tuple(sites) for sites in groups.values())
+
+    def branch_symmetries(
+        self, length: int, symmetry: Literal["even", "odd", "none"] = "even"
+    ) -> tuple[str, ...]:
+        """
+        Identify guaranteed symmetry after removing structural end zeros.
+
+        Parameters
+        ----------
+        length : :class:`int`
+            Number of causal prototype taps.
+        symmetry : {"even", "odd", "none"}
+            Prototype tap symmetry.
+
+        Returns
+        -------
+        :class:`tuple`
+            One classification per branch, including identically zero branches.
+        """
+        if length < 1 or symmetry not in ("even", "odd", "none"):
+            raise ValueError("invalid prototype length or symmetry")
+        return tuple(_shape(rows)[2] for rows in self._rows(length, symmetry))
+
+
+def _independent(n: int, length: int, symmetry: str) -> tuple[int, int]:
+    if symmetry == "none":
+        return n, 1
+    offset = 2 * n - length + 1
+    sign = (offset > 0) - (offset < 0) if symmetry == "odd" else 1
+    return abs(offset) // 2, sign
+
+
+def _shape(rows: list[dict[int, int]]) -> tuple[int, int, str]:
+    active = [k for k, row in enumerate(rows) if row]
+    if not active:
+        return 0, 0, "zero"
+    lo, hi = active[0], active[-1] + 1
+    support = rows[lo:hi]
+    if support == support[::-1]:
+        return lo, hi, "even"
+    if support == [{i: -v for i, v in row.items()} for row in reversed(support)]:
+        return lo, hi, "odd"
+    return lo, hi, "none"
+
+
+def ffa2(variant: Literal["+", "-"] = "+") -> FastFIR:
+    """
+    Construct a two-parallel fast FIR algorithm.
+
+    Parameters
+    ----------
+    variant : {"+", "-"}, default: "+"
+        Sum or difference architecture, respectively equations (5) and (6)
+        of :ref:`ref-gustafsson-wanhammar2004-polyphase`.
+
+    Returns
+    -------
+    :class:`FastFIR`
+        Even, odd and combined branches with causal output recombination.
+    """
+    even, odd = phases(2)
+    a, b, combined = phases(3)
+    if variant == "+":
+        mix = even + odd
+        output = combined - a - b
+    elif variant == "-":
+        mix = even - odd
+        output = a + b - combined
+    else:
+        raise ValueError("variant must be '+' or '-'")
+    return FastFIR(
+        2,
+        ((even, even), (odd, odd), (mix, mix)),
+        (a + b.delay(), output),
+    )
+
+
+class FastFIRBoundSolver(_CoefficientBoundSolver):
+    """
+    Optimize implemented branch endpoints over a bounded fixed-point FIR model.
+
+    Parameters
+    ----------
+    algorithm : :class:`FastFIR`
+        Algorithm whose branch tap intervals are required.
+    prototype : :class:`~fird.bound.BoundSolver`
+        Successfully solved real prototype bounder. Its tap intervals and
+        response constraints are retained on an independent copy of the model.
+    """
+
+    def __init__(self, algorithm: FastFIR, prototype: BoundSolver) -> None:
+
+        if (
+            prototype.coefficient_domain != "real"
+            or not prototype.problem.FilterTap[0].is_integer()
+        ):
+            raise ValueError("branch endpoint solves require a fixed-point real FIR")
+        problem = prototype.problem.clone()
+        scale = prototype._scales[0]
+        self.bits = scale.bit_length() - 1
+        lower, upper = prototype.get_bounds()
+        for var, lb, ub in zip(problem.FilterTap.values(), lower, upper, strict=True):
+            var.setlb(round(lb * scale))
+            var.setub(round(ub * scale))
+        self.algorithm = algorithm
+        self.length = len(problem._fir_response[0])
+        self.symmetry = problem._fir_symmetry
+        algorithm.verify(self.length, self.symmetry)
+        rows = algorithm._rows(self.length, self.symmetry)
+        problem.BranchEndpoint = pyo.Var(pyo.Any, domain=pyo.Integers, dense=False)
+        self._keys = []
+        for b, branch in enumerate(rows):
+            for k, row in enumerate(branch):
+                var = problem.BranchEndpoint[b, k]
+                problem.constraints.add(
+                    var
+                    == pyo.quicksum(w * problem.FilterTap[i] for i, w in row.items())
+                )
+                self._keys.append((b, k))
+        super().__init__(
+            problem, list(problem.BranchEndpoint.values()), [scale] * len(self._keys)
+        )
+
+    def get_bounds(self) -> dict[tuple[int, int], tuple[float, float]]:
+        """
+        Return optimized endpoints in physical coefficient units.
+
+        Returns
+        -------
+        :class:`dict`
+            Lower and upper bounds indexed by branch and local tap.
+        """
+        lower, upper = self._bounds()
+        return dict(zip(self._keys, zip(lower, upper, strict=True), strict=True))
+
+
+class FastFIRObjective(Objective):
+    """
+    Minimize folded or unfolded implemented branch cost for a real FIR.
+
+    Parameters
+    ----------
+    algorithm : :class:`FastFIR`
+        Algorithm to verify and optimize.
+    metric : {"spt", "nonzeros"}
+        Count CSD digits or nonzero implemented tap sites.
+    fold : :class:`bool`
+        Count each structurally symmetric or antisymmetric pair once.
+    branch_bounds : :class:`FastFIRBoundSolver`, optional
+        Solved endpoints for the same feasible prototype design.
+    """
+
+    _supports_adaptive_gain = True
+    _supports_complex_response = True
+
+    def __init__(
+        self,
+        algorithm: FastFIR,
+        metric: Literal["spt", "nonzeros"] = "spt",
+        *,
+        fold: bool = True,
+        branch_bounds: FastFIRBoundSolver | None = None,
+    ) -> None:
+
+        if metric not in ("spt", "nonzeros"):
+            raise ValueError("unknown branch cost")
+        self.algorithm = algorithm
+        self.metric = metric
+        self.fold = fold
+        self.branch_bounds = branch_bounds
+
+    def expression(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        fractional_bits: int | None = None,
+        **kwargs: object,
+    ) -> NumericValue:
+        """
+        Build branch variables bounded by the physical FIR coefficient box.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            FIR design model.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent FIR variables with finite bounds.
+        fractional_bits : :class:`int`, optional
+            Common fixed-point precision; required for SPT.
+        **kwargs : :class:`object`
+            Additional designer context.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue`
+            Total branch cost, excluding pre- and post-processing.
+        """
+        if hasattr(problem, "FilterTapImag") or not hasattr(problem, "_fir_response"):
+            raise ValueError("FastFIRObjective requires a real FIR designer")
+        if self.metric == "spt" and fractional_bits is None:
+            raise ValueError("SPT requires fixed-point branch coefficients")
+        self.algorithm.verify(len(problem._fir_response[0]), problem._fir_symmetry)
+        endpoints = {}
+        if self.branch_bounds is not None:
+            bounded = self.branch_bounds
+            if (bounded.algorithm, bounded.length, bounded.symmetry, bounded.bits) != (
+                self.algorithm,
+                len(problem._fir_response[0]),
+                problem._fir_symmetry,
+                fractional_bits,
+            ):
+                raise ValueError("branch bounds do not match prototype or algorithm")
+            endpoints = bounded.get_bounds()
+        block = pyo.Block(concrete=True)
+        problem.add_component(unique_component_name(problem, "FastFIR"), block)
+        block.constraints = pyo.ConstraintList()
+        block.tap = pyo.Var(
+            pyo.Any,
+            domain=pyo.Reals if fractional_bits is None else pyo.Integers,
+            dense=False,
+        )
+        block.used = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
+        entries = []
+        cost = []
+        for branch, rows in enumerate(
+            self.algorithm._rows(len(problem._fir_response[0]), problem._fir_symmetry)
+        ):
+            lo, hi, kind = _shape(rows)
+            if self.fold and kind in ("even", "odd"):
+                hi = (lo + hi + 1) // 2
+            for k in range(lo, hi):
+                if not rows[k]:
+                    continue
+                key = branch, k
+                var = block.tap[key]
+                lower = upper = 0
+                terms = []
+                for i, w in rows[k].items():
+                    tap = coefficients[i]
+                    lb, ub = (tap.value, tap.value) if tap.fixed else tap.bounds
+                    if lb is None or ub is None:
+                        raise ValueError("finite prototype coefficient bounds required")
+                    lower += min(w * lb, w * ub)
+                    upper += max(w * lb, w * ub)
+                    terms.append(w * tap)
+                if key in endpoints:
+                    low, high = endpoints[key]
+                    scale = 2**fractional_bits
+                    lower = max(lower, round(low * scale))
+                    upper = min(upper, round(high * scale))
+                    if lower > upper:
+                        raise ValueError("inconsistent prototype and branch bounds")
+                var.setlb(lower)
+                var.setub(upper)
+                if lower == upper:
+                    var.fix(lower)
+                block.constraints.add(var == pyo.quicksum(terms))
+                if self.metric == "spt":
+                    entries.append((key, var, fractional_bits))
+                else:
+                    used = block.used[key]
+                    block.constraints.add(var >= lower * used)
+                    block.constraints.add(var <= upper * used)
+                    cost.append(used)
+        if self.metric == "spt":
+            cost = _spt_terms(block, entries)
+        return pyo.quicksum(cost)

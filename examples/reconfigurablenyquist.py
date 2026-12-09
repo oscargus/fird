@@ -22,7 +22,6 @@ from fird.constraint import NyquistRippleConstraint
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.multirate import MultirateSignal
 from fird.objective import (
-    L1CoefficientsObjective,
     MinimaxObjective,
     PiecewiseLinearObjective,
     PiecewiseQuadraticObjective,
@@ -119,12 +118,9 @@ for l1, l2 in modes:
 
 
 # %%
-# First minimize the worst transmitter stopband amplitude across modes,
-# subject to the Nyquist constraints on the matched pulses. For the L1
-# solve, convert that minimax objective to a constraint at the specified
-# stopband limit (the square root of the matched-pulse magnitude limit).
+# Minimize the worst transmitter stopband amplitude across modes,
+# subject to the Nyquist constraints on the matched pulses.
 ripple = MinimaxObjective(stopbands)
-requirements = [ripple.to_constraint(np.sqrt(sampled_limit)), *nyquist]
 
 
 def independent_taps(design: JointFIRDesigner) -> np.ndarray:
@@ -212,7 +208,7 @@ for bank in banks.values():
 design = JointFIRDesigner(stages, ripple, nyquist)
 solver = "ipopt" if which("ipopt") else "scip_direct"
 time_option = "max_wall_time" if solver == "ipopt" else "limits/time"
-print(f"Joint minimax and L1 solver: {solver}")
+print(f"Joint minimax solver: {solver}")
 result = design.solve(
     solver, initial_coefficients=seeds, solver_options={time_option: 100}, log=True
 )
@@ -315,7 +311,7 @@ axes[1].axhline(-limit, color="k", linestyle=":")
 axes[1].set(xlabel="Frequency / input Nyquist", ylabel="Centered alias sum minus one")
 plt.show()
 print(
-    f"Before L1, paper-convention sum across modes: {sum(counts)} (paper: 63); mean multiplications/output: "
+    f"Paper-convention sum across modes: {sum(counts)} (paper: 63); mean multiplications/output: "
     f"{np.mean(costs_per_output):.4f} (paper: 3.3796)"
 )
 
@@ -341,112 +337,22 @@ ax.legend()
 plt.show()
 
 # %%
-# The initial minimax solve does not minimize the number of products.
+# The minimax solve does not minimize the number of products.
 # The reported counts exclude the external mode normalization; the dense
 # grid check does not certify the intervals between samples.
 
 # %%
-# Minimize the independent coefficient norm
-# -----------------------------------------
-# Use only the bank L1 cost as the objective. Keep the Nyquist constraints
-# unchanged: the old minimax criterion is a hard bound, not an additive
-# penalty. Warm-start every bank from the first minimax solution.
-cost = sum(
-    bank.objective(L1CoefficientsObjective(whole_filter=False))
-    for bank in banks.values()
-)
-l1_design = JointFIRDesigner(stages, cost, requirements)
-result = l1_design.solve(
-    solver,
-    log=True,
-    initial_coefficients={
-        bank: design.get_coefficients(bank) for bank in banks.values()
-    },
-    # Bound gallery runtime, not the ripple: the incumbent is checked below.
-    solver_options={time_option: 30},
-)
-if str(result.solver.termination_condition) not in (
-    "optimal",
-    "locallyOptimal",
-    "maxTimeLimit",
-):
-    raise RuntimeError(f"Unexpected termination: {result.solver.termination_condition}")
-print(f"L1 solver termination: {result.solver.termination_condition}")
-l1 = l1_design.objective_value
-l1_taps = independent_taps(l1_design)
-print(f"Independent coefficient L1: {sum(abs(taps)):.5f} to {l1:.5f}")
-# Report independent multipliers separately from their mirrored physical
-# taps. The tolerance only classifies taps; keep the solver values for all
-# response measurements. A cross at zero marks each classified tap.
-nonzero = np.count_nonzero(np.abs(l1_taps) > zero_tol)
-print(
-    f"L1 design: {nonzero}/{len(l1_taps)} independent coefficients nonzero "
-    f"(absolute tolerance {zero_tol:g})."
-)
-post_l1_counts = []
-for l1, l2 in modes:
-    fixed, phase = paper_counts(l1_taps, l1, l2)
-    post_l1_counts.append(fixed + phase)
-    print(
-        f"L1 {l1} x {l2}: {fixed} folded fixed + {phase} phase = {fixed + phase} products/input"
-    )
-print(f"After L1, paper-convention sum across modes: {sum(post_l1_counts)} (paper: 63)")
-print("Bank    Order   Independent taps   Nonzero after folding")
-fig, axes = plt.subplots(4, 2, layout="constrained")
-for (name, bank), ax in zip(banks.items(), axes.flat, strict=False):
-    right = l1_design.get_coefficients(bank)
-    folded_nonzero = np.count_nonzero(abs(right) > zero_tol)
-    print(
-        f"{name:6s}  {bank.filter_order:5d}   {len(right):16d}   {folded_nonzero:21d}"
-    )
-    mirrored = right[1:] if bank.filter_order % 2 == 0 else right
-    branch = np.r_[mirrored[::-1] * (1 if bank.even_symmetry else -1), right]
-    zero = np.flatnonzero(abs(branch) <= zero_tol)
-    ax.stem(branch)
-    ax.plot(zero, np.zeros(len(zero)), "rx", label="Zero within tolerance")
-    ax.set(title=name, xlabel="Branch tap")
-axes.flat[0].legend()
-axes.flat[-1].set_visible(False)
-plt.show()
-
-# %%
-# Check all three matched impulses on a separate frequency grid. Mark
-# zeros of the actual impulse, not every decision instant: this is an
-# approximate Nyquist design.
-fig, axes = plt.subplots(len(modes), 1, layout="constrained")
-for (l1, l2), ax in zip(modes, axes, strict=True):
-    rate = l1 * l2
-    root = upfirdn(second[l2] @ l1_taps[split:], first[l1] @ l1_taps[:split], up=l2)
-    pulse = np.correlate(root, root, mode="full")
-    center = len(root) - 1
-    stop = np.linspace((1 + rolloff) / rate, 1, 8193)
-    stop_peak = max(abs(freqz(pulse, worN=np.pi * stop)[1]))
-    samples = pulse[center % rate :: rate]
-    alias = rate * freqz(samples, worN=np.pi * freq)[1]
-    error = max(abs(alias * np.exp(1j * np.pi * freq * (center // rate)) - 1))
-    print(f"L1 fit {l1} x {l2}: Nyquist {error:.6f}, stopband {stop_peak:.6f}")
-    assert max(error, stop_peak) <= limit + 1e-7
-    lags = np.arange(len(pulse)) - center
-    ax.stem(lags, pulse)
-    zero = abs(pulse) <= zero_tol
-    ax.plot(lags[zero], np.zeros(np.count_nonzero(zero)), "rx")
-    ax.set_ylabel(f"{l1} x {l2}")
-axes[-1].set_xlabel("Output samples from matched pulse center")
-plt.show()
-
-
-# %%
 # Optimized matched-pulse frequency responses
 # -------------------------------------------
-# Plot each mode after L1 optimization. Dots mark the stopband edges;
+# Plot each mode after minimax optimization. Dots mark the stopband edges;
 # frequencies are normalized to the final output Nyquist frequency.
 fig, ax = plt.subplots(layout="constrained")
 for l1, l2 in modes:
     rate = l1 * l2
     name = f"pulse{rate}"
     stop_edge = (1 + rolloff) / rate
-    response = l1_design.frequency_response(name, freq)
-    edge_response = l1_design.frequency_response(name, [stop_edge])[0]
+    response = design.frequency_response(name, freq)
+    edge_response = design.frequency_response(name, [stop_edge])[0]
     (line,) = ax.plot(
         freq, 20 * np.log10(np.maximum(abs(response), 1e-12)), label=f"{l1} x {l2}"
     )

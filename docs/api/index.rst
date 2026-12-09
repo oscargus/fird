@@ -16,6 +16,7 @@ multiple sample rates, see :doc:`joint` and :doc:`multirate`.
     bound.rst
     farrow.rst
     joint.rst
+    fastfir.rst
     structures.rst
     multirate.rst
     sharing.rst

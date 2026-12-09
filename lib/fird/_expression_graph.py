@@ -9,6 +9,7 @@ from graphviz import Digraph
 from fird.expression import FIRDelay, FIRExpression, _Operation
 
 if TYPE_CHECKING:
+    from fird.fastfir import FastFIR, _Node
     from fird.multirate import _Flow
 
 _MINUS = "\N{MINUS SIGN}"
@@ -117,6 +118,60 @@ def _blocks(
         return block(source, f"<{label}>")
 
     return node, draw
+
+
+def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
+    """
+    Draw each branch filter once, with its coefficient expression as its label.
+
+    Parameters
+    ----------
+    algorithm : :class:`~fird.fastfir.FastFIR`
+        Parallel algorithm to draw.
+    fanout_nodes : :class:`bool`
+        Draw junction points for shared signals.
+    """
+    graph = Digraph("FastFIR", graph_attr={"rankdir": "LR"})
+    edge, finish = _connections(graph, fanout_nodes)
+    node, _ = _blocks(graph, edge)
+
+    def taps(expr: "_Node") -> str:
+        if expr.op == "source":
+            return f"E{expr.args[0]}"
+        if expr.op == "D":
+            return f"D({taps(expr.args[0])})"
+        left, right = expr.args
+        return f"({taps(left)} {expr.op} {taps(right)})"
+
+    @cache
+    def draw(expr: "_Node", sources: tuple[str, ...]) -> str:
+        if expr.op == "source":
+            return sources[expr.args[0]]
+        if expr.op == "D":
+            target = node("D")
+            edge(draw(expr.args[0], sources), target)
+        else:
+            target = node("+", shape="circle", width="0.35", fixedsize="true")
+            left, right = expr.args
+            edge(draw(left, sources), target)
+            edge(
+                draw(right, sources), target, headlabel=_MINUS if expr.op == "-" else ""
+            )
+        return target
+
+    inputs = tuple(
+        node(f"x{i}", shape="plaintext") for i in range(algorithm.parallelism)
+    )
+    branches = []
+    for signal, coefficients in algorithm.branches:
+        branch = node(taps(coefficients))
+        edge(draw(signal, inputs), branch)
+        branches.append(branch)
+    sources = tuple(branches)
+    for i, output in enumerate(algorithm.outputs):
+        edge(draw(output, sources), node(f"y{i}", shape="plaintext"))
+    finish()
+    return graph
 
 
 def multirate_graph(output: "_Flow", fanout_nodes: bool) -> Digraph:

@@ -532,3 +532,13 @@ Fixed microwave service emission limitations
   *Code of Federal Regulations*, Title 47, § 101.111(a)(2)(ii),
   `electronic edition <https://www.ecfr.gov/current/title-47/section-101.111>`__
   (accessed 2026).
+
+.. _ref-gustafsson-wanhammar2004-polyphase:
+
+Parallel FIR subfilter symmetry
+-------------------------------
+
+- O. Gustafsson and L. Wanhammar, "`Design of reduced complexity linear-phase
+  polyphase FIR filters using mixed integer linear programming
+  <https://www.yli-kaakinen.fi/publications/EUSIPCO00/oscarg_ssocc2004.pdf>`__,"
+  *Swedish System-on-Chip Conference*, 2004.
