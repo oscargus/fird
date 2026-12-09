@@ -418,3 +418,42 @@ Desensitized half-band filters
   <https://doi.org/10.1109/TCSI.2009.2018941>`__,"
   *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 57,
   no. 1, pp. 152-167, 2010.
+
+.. _ref-savgol1964:
+
+Local polynomial smoothing
+--------------------------
+
+- A. Savitzky and M. J. E. Golay,
+  "`Smoothing and Differentiation of Data by Simplified Least Squares Procedures
+  <https://doi.org/10.1021/ac60214a047>`__,"
+  *Analytical Chemistry*, vol. 36, no. 8, pp. 1627-1639, 1964.
+
+.. _ref-array1997:
+
+Convex array pattern synthesis
+------------------------------
+
+- H. Lebret and S. Boyd,
+  "`Antenna Array Pattern Synthesis via Convex Optimization
+  <https://stanford.edu/~boyd/papers/ant-pat.html>`__,"
+  *IEEE Transactions on Signal Processing*, vol. 45, no. 3, pp. 526-532, 1997.
+
+.. _ref-twostagenyquist:
+
+Two-stage Nyquist pulse shaping
+-------------------------------
+
+- A. Eghbali, T. Saramäki, and H. Johansson,
+  "`On Two-Stage Nyquist Pulse Shaping Filters <https://doi.org/10.1109/TSP.2011.2169062>`__,"
+  *IEEE Transactions on Signal Processing*, vol. 60, 2012.
+
+.. _ref-sevillano2005:
+
+Receiver pulse shaping under interference
+-----------------------------------------
+
+- J. F. Sevillano, I. Velez, and A. Irizar,
+  "`On the Design of Receiver Root-Raised Cosine FIR Filters in High Interference
+  Scenarios <https://doi.org/10.1109/TCE.2005.1561831>`__,"
+  *IEEE Transactions on Consumer Electronics*, 2005.

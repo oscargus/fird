@@ -36,6 +36,7 @@ from fird._specification import (
     _SampledAmplitudeTarget,
 )
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
+from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
         LinearObjective,
         Objective,
         PiecewiseQuadraticObjective,
+        RaisedCosineLeastSquaresObjective,
         ResponseLeastSquaresObjective,
         SharingObjective,
     )
@@ -667,6 +669,64 @@ class ResponseLeastSquaresConstraint(Constraint):
 
     def to_objective(self) -> "Objective":
         """Return an independent least-squares objective with the same metric."""
+        return _deepcopy(self._objective)
+
+
+class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
+    r"""
+    Bound the sampled weighted squared error against a delayed raised cosine.
+
+    The bound applies to the sum over design frequencies, not to each sample
+    separately. The target and cascade conventions match
+    :class:`~fird.objective.RaisedCosineLeastSquaresObjective`.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`.
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Design frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    bound : :class:`float`
+        Finite nonnegative upper bound in squared-error units.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol.
+    delay : :class:`float`, default: 0
+        Desired group delay in fast-clock samples, including any cascade.
+    amplitude : :class:`float`, default: 1
+        Desired passband amplitude.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive squared-error weights broadcasting to the design grid.
+    """
+
+    _objective: "RaisedCosineLeastSquaresObjective"
+
+    def __init__(
+        self,
+        rolloff: float,
+        frequencies: npt.ArrayLike,
+        bound: float,
+        *,
+        sps: int = 2,
+        delay: float = 0,
+        amplitude: float = 1,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        from fird.objective import RaisedCosineLeastSquaresObjective  # noqa: PLC0415
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        self.bound = float(bound)
+        self._objective = RaisedCosineLeastSquaresObjective(
+            rolloff,
+            frequencies,
+            sps=sps,
+            delay=delay,
+            amplitude=amplitude,
+            weights=weights,
+        )
+
+    def to_objective(self) -> "RaisedCosineLeastSquaresObjective":
+        """Return an independent raised-cosine objective with the same metric."""
         return _deepcopy(self._objective)
 
 
@@ -2218,3 +2278,86 @@ class CICDroopQuadraticConstraint(Constraint):
         ax = _plot_axes(ax)
         for constraint in self._constraints:
             constraint.plot(ax, **kwargs)
+
+
+class StepResponseConstraint(Constraint):
+    r"""
+    Bound the real gain-normalized unit-step response at causal sample indices.
+
+    Parameters
+    ----------
+    samples : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonnegative integer output samples. Beyond the impulse response the
+        step stays at its settled value.
+    lower, upper : :obj:`~numpy.typing.ArrayLike`, optional
+        Finite lower and upper amplitudes broadcasting to the samples. Supply
+        at least one side; equal endpoints impose an exact value.
+
+    Notes
+    -----
+    For :class:`~fird.designer.FIRDesigner`, sum the realized impulse response
+    through each sample, including the tap period and any real cascade.
+    Bounds use the response divided by the positive coefficient gain.
+    See :ref:`sphx_glr_examples_stepovershoot.py`.
+    """
+
+    _supports_complex_response = (
+        True  # Allow unsymmetric real FIRs; reject complex taps.
+    )
+
+    def __init__(
+        self,
+        samples: npt.ArrayLike,
+        *,
+        lower: npt.ArrayLike | None = None,
+        upper: npt.ArrayLike | None = None,
+    ) -> None:
+        self.samples = _step_indices(samples)
+        self.lower = None if lower is None else _step_values(lower, self.samples)
+        self.upper = None if upper is None else _step_values(upper, self.samples)
+        if self.lower is None and self.upper is None:
+            raise ValueError("supply a lower or upper step bound")
+        if (
+            self.lower is not None
+            and self.upper is not None
+            and np.any(self.lower > self.upper)
+        ):
+            raise ValueError("lower step bounds must not exceed upper bounds")
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        """
+        Add the sampled step bounds to the FIR model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model containing the realized tap expressions.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent FIR variables underlying the realized taps.
+        **kwargs : :class:`object`
+            Additional designer context.
+        """
+        scale = getattr(problem, "GainScale", 1)
+        for i, step in enumerate(_step_response(problem, self.samples)):
+            if self.lower is not None:
+                problem.constraints.add(step >= self.lower[i] * scale)
+            if self.upper is not None:
+                problem.constraints.add(step <= self.upper[i] * scale)
+
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+        """
+        Mark the specified bounds at their sample indices.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        **kwargs : :class:`object`
+            Matplotlib line properties.
+        """
+        ax = _plot_axes(ax)
+        for bounds in (self.lower, self.upper):
+            if bounds is not None:
+                ax.plot(self.samples, bounds, ".", **kwargs)

@@ -99,7 +99,13 @@ second-order cone formulation of circular complex-error bounds. fird's default
 method expresses these bounds as real quadratic inequalities.
 
 :class:`~fird.constraint.ResponseLeastSquaresConstraint` bounds the sampled
-weighted squared-error sum. :class:`~fird.constraint.ChromaticDispersionConstraint`
+weighted squared-error sum. For a delayed raised-cosine target, use
+:class:`~fird.constraint.RaisedCosineLeastSquaresConstraint`. Its
+:meth:`~fird.constraint.RaisedCosineLeastSquaresConstraint.to_objective` method and
+:meth:`~fird.objective.RaisedCosineLeastSquaresObjective.to_constraint` preserve
+the pulse parameters, design frequencies, and energy weights.
+
+:class:`~fird.constraint.ChromaticDispersionConstraint`
 bounds the analytic chromatic-dispersion error integral, including any
 coefficient-energy regularization. Objective/constraint conversion preserves
 the target, weights, method, and applicable integration parameters.
@@ -265,6 +271,15 @@ target: the bound on total squared error is not a pointwise tolerance.
 .. inheritance-diagram:: fird.constraint
    :parts: 1
    :top-classes: fird.constraint.Constraint
+
+Unit-step response
+------------------
+
+Use :class:`~fird.constraint.StepResponseConstraint` to bound the signed,
+gain-normalized step of a real FIR, including a known real cascade and
+zero insertion. For example, ``StepResponseConstraint(range(25), upper=1.05)``
+caps overshoot for a unit final value without restricting individual taps.
+Supply both sides for an envelope, or equal bounds for an exact value. See :ref:`sphx_glr_examples_stepovershoot.py`.
 
 API
 ---

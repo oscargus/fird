@@ -125,6 +125,11 @@ complex least-squares and minimax criteria. Their Section III gives real-variabl
 SOCP formulations; the quadratic methods below express the errors directly as
 real sums of squares.
 
+:class:`~fird.objective.RaisedCosineLeastSquaresObjective` fits a delayed
+raised-cosine target on a specified frequency grid. Use it when the phase of
+a nonconstant cascade matters, as in the
+:ref:`transmit/receive example <sphx_glr_examples_transmitreceive.py>`.
+
 :class:`~fird.objective.ResponseLeastSquaresObjective` minimizes the sampled sum
 
 .. math::
@@ -697,6 +702,15 @@ scale the complete objective temporarily, including weighted sums and minimax
 combinations. This preserves specification weights and reported objective units.
 The solve-time ``constraint_scale`` similarly scales active constraint equations.
 See :ref:`solver-scaling`.
+
+Unit-step response
+------------------
+
+Use :class:`~fird.objective.StepResponseObjective` to minimize peak weighted
+step error at chosen causal output samples. For example,
+``StepResponseObjective(range(14, 25), 1)`` minimizes the worst settling
+error across those eleven samples. Convert it to a two-sided envelope with
+``to_constraint(bound)``. See :ref:`sphx_glr_examples_stepovershoot.py`.
 
 API
 ---

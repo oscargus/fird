@@ -59,6 +59,7 @@ fallback_version = "0.0+UNKNOWN"
 [tool.codespell]
 # Preserve these URL components while checking the same words in prose.
 uri-ignore-words-list = "ist,repid"  # codespell:ignore ist,repid
+ignore-words-list = "FIRs"
 
 [tool.numpydoc_validation]
 # Match numpydoc_validation_checks in docs/conf.py.

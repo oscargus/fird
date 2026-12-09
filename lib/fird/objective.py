@@ -42,6 +42,7 @@ from fird._specification import (
     _SampledAmplitudeTarget,
 )
 from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
+from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
 from fird.util import _fir_basis, _plot_mag, magnitude_response
 
@@ -52,7 +53,9 @@ if TYPE_CHECKING:
         Constraint,
         LinearConstraint,
         PiecewiseQuadraticConstraint,
+        RaisedCosineLeastSquaresConstraint,
         SharingConstraint,
+        StepResponseConstraint,
     )
 
 
@@ -1914,6 +1917,77 @@ def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
     return target
 
 
+class RaisedCosineLeastSquaresObjective(ResponseLeastSquaresObjective):
+    r"""
+    Fit a delayed raised-cosine response by sampled complex least squares.
+
+    Unlike :class:`RaisedCosineQuadraticObjective`, this objective uses the
+    full complex cascade response, including the phase of a known FIR stage.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`.
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Design frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol.
+    delay : :class:`float`, default: 0
+        Desired group delay in fast-clock samples, including any cascade.
+    amplitude : :class:`float`, default: 1
+        Desired passband amplitude. Use the samples per symbol for a
+        unit-center Nyquist pulse when the spectrum fits below Nyquist.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive squared-error weights broadcasting to the design grid.
+    """
+
+    def __init__(
+        self,
+        rolloff: float,
+        frequencies: npt.ArrayLike,
+        *,
+        sps: int = 2,
+        delay: float = 0,
+        amplitude: float = 1,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        cosine = _cosine_target(rolloff, sps, root=False)
+        if not np.isfinite(delay) or not np.isfinite(amplitude):
+            raise ValueError("delay and amplitude must be finite")
+
+        self._rolloff = rolloff
+        self._sps = sps
+        self._delay = delay
+        self._amplitude = amplitude
+
+        def target(grid: np.ndarray) -> np.ndarray:
+            envelope = np.array([cosine(abs(f)) for f in grid])
+            return amplitude * envelope * np.exp(-1j * np.pi * grid * delay)
+
+        super().__init__(frequencies, target, weights)
+
+    def to_constraint(self, bound: float) -> "RaisedCosineLeastSquaresConstraint":
+        """
+        Bound the same sampled raised-cosine squared-error sum.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative bound in squared-error units.
+        """
+        from fird.constraint import RaisedCosineLeastSquaresConstraint  # noqa: PLC0415
+
+        return RaisedCosineLeastSquaresConstraint(
+            self._rolloff,
+            self.frequencies,
+            bound,
+            sps=self._sps,
+            delay=self._delay,
+            amplitude=self._amplitude,
+            weights=self.weights,
+        )
+
+
 class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
     r"""
     Analytically integrate squared error against a raised-cosine amplitude.
@@ -3187,3 +3261,110 @@ class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
             cross * desired[0],
             (upper - lower) * weights[0] * desired[0] ** 2,
         )
+
+
+class StepResponseObjective(Objective):
+    r"""
+    Minimize the maximum weighted absolute unit-step tracking error.
+
+    Parameters
+    ----------
+    samples : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonnegative integer output samples, in causal order of the realized
+        response (including period and any real cascade).
+    desired_values : :obj:`~numpy.typing.ArrayLike`
+        Finite desired step amplitudes broadcasting to the samples.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Finite positive amplitude-error weights broadcasting to the samples.
+
+    Notes
+    -----
+    For real FIR taps and a fixed gain :math:`g`, minimize
+    :math:`\max_i w_i\left|\frac{s_{k_i}}{g}-d_i\right|`, where
+    :math:`s_k` is the cumulative sum of the realized impulse response.
+    """
+
+    _supports_complex_response = True  # Unsymmetric real FIRs also use this path.
+
+    def __init__(
+        self,
+        samples: npt.ArrayLike,
+        desired_values: npt.ArrayLike,
+        weights: npt.ArrayLike = 1,
+    ) -> None:
+        self.samples = _step_indices(samples)
+        self.desired_values = _step_values(desired_values, self.samples)
+        self.weights = _step_values(weights, self.samples)
+        if np.any(self.weights <= 0):
+            raise ValueError("step weights must be positive")
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        """
+        Build a linear peak-error epigraph.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Model containing the realized tap expressions.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent FIR variables underlying the realized taps.
+        **kwargs : :class:`object`
+            Additional designer context.
+
+        Returns
+        -------
+        :class:`~pyomo.core.expr.numeric_expr.NumericValue`
+            Peak weighted amplitude error.
+        """
+        peak = pyo.Var(domain=pyo.NonNegativeReals)
+        problem.add_component(unique_component_name(problem, "step_error"), peak)
+        for step, target, weight in zip(
+            _step_response(problem, self.samples),
+            self.desired_values,
+            self.weights,
+            strict=True,
+        ):
+            error = weight * (step - target)
+            problem.constraints.add(peak >= error)
+            problem.constraints.add(peak >= -error)
+        return peak
+
+    def to_constraint(self, bound: float) -> "StepResponseConstraint":
+        """
+        Convert a peak error tolerance to pointwise step bounds.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative bound on the weighted peak error.
+
+        Returns
+        -------
+        :class:`~fird.constraint.StepResponseConstraint`
+            Equivalent sampled step envelope.
+        """
+        from fird.constraint import StepResponseConstraint  # noqa: PLC0415
+
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        radius = bound / self.weights
+        return StepResponseConstraint(
+            self.samples,
+            lower=self.desired_values - radius,
+            upper=self.desired_values + radius,
+        )
+
+    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+        """
+        Mark desired step amplitudes at design samples.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        **kwargs : :class:`object`
+            Matplotlib line properties.
+        """
+        _plot_axes(ax).plot(self.samples, self.desired_values, ".", **kwargs)
