@@ -69,6 +69,18 @@ can produce a quartic objective. The
 sampled peak component error with linear inequalities on auxiliary taps
 and bilinear equalities defining those taps.
 
+To reuse the taps of a variable cascade in another stage, pass its ordered
+tap expressions to
+:meth:`~fird.multirate.MultirateComponentMinimaxDesigner.materialize_taps`
+(also available on the quadratic designer). It ties each quadratic tap to
+a continuous variable using one defining equality. Reuse that returned
+tuple, for example in forward and reversed order for a matched cascade.
+The definition and downstream products are each at most quadratic; the
+original stage coefficients remain coupled throughout the solve. For a
+multiphase path, select the intended input phase and preserve its lag
+spacing rather than treating all phase rows as a single FIR. See
+:ref:`sphx_glr_examples_reconfigurablenyquist.py`.
+
 An adjustable stage uses the polynomial branch order and local tap offsets of
 :class:`~fird.farrow.FarrowDesigner`. For each numeric setting, build the path
 with the same branch variables and add its response errors to one objective.

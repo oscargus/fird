@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pyomo.environ as pyo
+from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numvalue import NumericValue
 from pyomo.core.expr.relational_expr import EqualityExpression
 from pyomo.core.expr.visitor import identify_variables
@@ -605,6 +606,54 @@ class _ComponentDesigner:
         self._solved = False
         return coefficient if scale == 1 else coefficient / scale
 
+    def _lift_taps(self, taps: Iterable[Tap], block: pyo.Block) -> tuple[Tap, ...]:
+        result = []
+        for tap in taps:
+            degree = pyo.polynomial_degree(tap)
+            if degree not in (0, 1, 2):
+                raise ValueError("Intermediate taps support at most degree two.")
+            if any(var.model() is not self._model for var in identify_variables(tap)):
+                raise ValueError("Path contains a coefficient from another model.")
+            if degree == 2:
+                variable = block.taps.add()
+                variable.set_value(pyo.value(tap, exception=False))
+                block.definition.add(variable == tap)
+                result.append(variable)
+            else:
+                result.append(tap)
+        return tuple(result)
+
+    def materialize_taps(self, taps: Iterable[Tap]) -> tuple[Tap, ...]:
+        """
+        Return reusable affine taps tied to intermediate design expressions.
+
+        Parameters
+        ----------
+        taps : :class:`~collections.abc.Iterable` of real taps
+            Ordered physical taps containing constants or affine or quadratic
+            expressions in coefficients owned by this designer. Supply zeros
+            explicitly for missing lags when assembling a dense FIR stage.
+
+        Returns
+        -------
+        :class:`tuple`
+            Constants and affine taps pass through. Each quadratic tap becomes
+            a continuous auxiliary variable with a defining equality in the
+            same model. Reuse the returned tuple across paths and objectives;
+            calling this method again creates new definitions.
+        """
+        block = pyo.Block(concrete=True)
+        block.taps = pyo.VarList()
+        block.definition = pyo.ConstraintList()
+        result = self._lift_taps(taps, block)
+        if len(block.taps):
+            self._model.add_component(
+                unique_component_name(self._model, "intermediate"), block
+            )
+            self._needs_nonlinear_solver = True
+            self._solved = False
+        return result
+
     def _prepare_response(
         self,
         path: MultirateSignal | FIRExpression,
@@ -631,16 +680,7 @@ class _ComponentDesigner:
         block.definition = pyo.ConstraintList()
         errors = []
         for row in rows:
-            for lag, tap in row.items():
-                if any(
-                    var.model() is not self._model for var in identify_variables(tap)
-                ):
-                    raise ValueError("Path contains a coefficient from another model.")
-                if pyo.polynomial_degree(tap) == 2:
-                    # Define this nonlinear expression once, not once per frequency.
-                    variable = block.taps.add()
-                    block.definition.add(variable == tap)
-                    row[lag] = variable
+            row.update(zip(row, self._lift_taps(row.values(), block), strict=True))
         for frequency, target in zip(frequencies, targets, strict=True):
             real, imag = _alias_components(rows, frequency, alias)
             errors.append((real - float(target.real), imag - float(target.imag)))

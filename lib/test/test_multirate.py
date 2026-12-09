@@ -503,3 +503,34 @@ def test_multirate_grid_validation_and_mixed_reconstruction() -> None:
     np.testing.assert_allclose(
         design.tap_values([grid, continuous]), [0.5, 0.3], atol=1e-6
     )
+
+
+def test_materialized_taps_reused_in_matched_path() -> None:
+    design = MultirateComponentMinimaxDesigner()
+    a = design.coefficient(0.5, 1, initial=0.75)
+    b = design.coefficient(0.5, 1, initial=0.75)
+    source = design.input_signal(allow_bilinear=True)
+    (row,) = source.fir([a, 1]).fir([b]).phase_responses()
+    tx = design.materialize_taps(row.values())
+    assert tx[1] is row[1]
+    assert pyo.value(tx[0]) == pytest.approx(0.75**2)
+    with pytest.raises(ValueError, match="degree two"):
+        source.fir([a]).fir([b]).fir([a])
+    matched = source.fir(tx).fir(tx[::-1])
+    design.add_response(matched, [0], [4])
+    assert design.solve() == pytest.approx(0, abs=1e-6)
+    np.testing.assert_allclose(design.tap_values(tx), 1, atol=1e-6)
+    np.testing.assert_allclose(design.tap_values([a, b]), 1, atol=1e-6)
+
+
+def test_materialized_taps_validate_before_attaching() -> None:
+    design = MultirateComponentQuadraticDesigner()
+    a = design.coefficient()
+    other = MultirateComponentQuadraticDesigner().coefficient()
+    with pytest.raises(ValueError, match="another model"):
+        design.materialize_taps([a * a, other])
+    with pytest.raises(ValueError, match="degree two"):
+        design.materialize_taps([a**3])
+    numeric, affine = design.materialize_taps([3, a])
+    assert numeric == 3
+    assert affine is a

@@ -448,6 +448,16 @@ Two-stage Nyquist pulse shaping
   "`On Two-Stage Nyquist Pulse Shaping Filters <https://doi.org/10.1109/TSP.2011.2169062>`__,"
   *IEEE Transactions on Signal Processing*, vol. 60, 2012.
 
+.. _ref-reconfigurable-nyquist:
+
+Reconfigurable two-stage Nyquist filters
+----------------------------------------
+
+- A. Eghbali and H. Johansson,
+  "`A class of reconfigurable and low-complexity two-stage Nyquist filters
+  <https://doi.org/10.1016/j.sigpro.2013.09.024>`__,"
+  *Signal Processing*, vol. 96, pp. 164–172, 2014.
+
 .. _ref-sevillano2005:
 
 Receiver pulse shaping under interference
@@ -494,3 +504,31 @@ Faster-than-Nyquist signaling
 - J. E. Mazo, "`Faster-Than-Nyquist Signaling
   <https://doi.org/10.1002/j.1538-7305.1975.tb02043.x>`__,"
   *Bell System Technical Journal*, vol. 54, pp. 1451-1462, 1975.
+
+.. _ref-samueli1991:
+
+Data transmission filters with arbitrary magnitude specifications
+-----------------------------------------------------------------
+
+- H. Samueli, "`On the Design of FIR Digital Data Transmission Filters with Arbitrary Magnitude Specifications
+  <https://doi.org/10.1109/31.108512>`__,"
+  *IEEE Transactions on Circuits and Systems*, 1991.
+
+.. _ref-saramaki-neuvo1987:
+
+Cascaded Nyquist subfilters
+---------------------------
+
+- T. Saramäki and Y. Neuvo, "`A class of FIR Nyquist (Nth-band) filters with
+  zero intersymbol interference <https://doi.org/10.1109/TCS.1987.1086052>`__,"
+  *IEEE Transactions on Circuits and Systems*, vol. 34, no. 10, pp. 1182–1190, 1987.
+
+.. _ref-fcc-microwave-mask:
+
+Fixed microwave service emission limitations
+--------------------------------------------
+
+- Federal Communications Commission, “Emission limitations,”
+  *Code of Federal Regulations*, Title 47, § 101.111(a)(2)(ii),
+  `electronic edition <https://www.ecfr.gov/current/title-47/section-101.111>`__
+  (accessed 2026).
