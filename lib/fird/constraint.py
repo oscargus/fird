@@ -12,6 +12,7 @@ from fird._adder_graph import _fir_sharing_adders
 from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
+from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeSpecification,
     _piecewise_magnitude_samples,
@@ -2188,6 +2189,72 @@ class SharingConstraint(Constraint):
         from fird.objective import SharingObjective  # noqa: PLC0415 -- avoids an import cycle
 
         return SharingObjective(config=self.config)
+
+
+class HammingDistanceConstraint(Constraint):
+    r"""
+    Limit the number of bit changes between successive real FIR coefficients.
+
+    The designer must specify :math:`F` fractional bits. Each word has one
+    sign bit and represents a tap in :math:`[-1, 1-2^{-F}]`. Existing
+    coefficient bounds fix bits common to every feasible word. The count
+    excludes the last-to-first transition. See :ref:`ref-gustafsson2002-hamming`,
+    equations (6)--(8).
+
+    Parameters
+    ----------
+    max_distance : :class:`int`
+        Maximum total number of bit changes.
+    whole_filter : :class:`bool`, optional
+        Count all causal taps (default). If false, traverse independent
+        stored coefficients once in their native order.
+    """
+
+    _supports_complex_response = True
+
+    def __init__(self, max_distance: int, *, whole_filter: bool = True) -> None:
+        if not isinstance(whole_filter, bool):
+            raise TypeError("whole_filter must be a bool")
+        self.whole_filter = whole_filter
+        if (
+            isinstance(max_distance, bool)
+            or not isinstance(max_distance, Integral)
+            or max_distance < 0
+        ):
+            raise ValueError("max_distance must be a nonnegative integer")
+        self.max_distance = int(max_distance)
+
+    def add_to_problem(
+        self,
+        problem: pyo.ConcreteModel,
+        coefficients: pyo.Var,
+        *,
+        fractional_bits: int | None = None,
+        **kwargs: object,
+    ) -> None:
+        """
+        Apply the coefficient switching budget.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            FIR design model.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Independent integer tap variables.
+        fractional_bits : :class:`int`, optional
+            Fixed-point precision supplied by the designer.
+        **kwargs : :class:`object`
+            Additional designer context.
+        """
+        distance = _hamming_distance(
+            problem, coefficients, fractional_bits, self.whole_filter
+        )
+        problem.constraints.add((None, distance, self.max_distance))
+
+    def to_objective(self) -> "Objective":
+        from fird.objective import HammingDistanceObjective  # noqa: PLC0415 -- avoid import cycle
+
+        return HammingDistanceObjective(whole_filter=self.whole_filter)
 
 
 class SPTTermConstraint(Constraint):

@@ -542,3 +542,13 @@ Parallel FIR subfilter symmetry
   polyphase FIR filters using mixed integer linear programming
   <https://www.yli-kaakinen.fi/publications/EUSIPCO00/oscarg_ssocc2004.pdf>`__,"
   *Swedish System-on-Chip Conference*, 2004.
+
+.. _ref-gustafsson2002-hamming:
+
+Coefficient switching activity
+------------------------------
+
+- O. Gustafsson and L. Wanhammar, "`Design of linear-phase FIR filters with
+  minimum Hamming distance
+  <https://www.yli-kaakinen.fi/publications/EUSIPCO00/oscarg_NORSIG02_RXXXX.pdf>`__,"
+  *Nordic Signal Processing Symposium (NORSIG)*, 2002.
