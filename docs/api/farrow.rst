@@ -1,6 +1,77 @@
 Farrow filter design
 ====================
 
+:class:`~fird.farrow.FarrowDesigner` jointly optimizes all subfilters in
+
+.. math::
+
+   H\left(f,\mu\right)=\sum_{p=0}^{P}\mu^p
+     \sum_{n=0}^{L_p-1} c_{p,n}\exp\left(-j\pi f\left(n+o_p\right)\right).
+
+Frequency is normalized to Nyquist, and delays are in samples. ``lengths``
+specifies the number of taps in each branch, so the polynomial order is
+``len(lengths)-1``. Branches may have different lengths and parity.
+``tap_offsets`` specifies integer starting positions on the physical tap axis.
+By default, :math:`o_p=\left\lfloor\frac{\max_q L_q-L_p}{2}\right\rfloor`.
+For example, lengths ``[9, 7, 5]`` get offsets ``[0, 1, 2]`` and share a
+center at sample four. If the length difference is odd, the shorter branch
+is centered half a sample earlier. Pass explicit zeros for left alignment.
+
+.. figure:: ../_static/structures/farrow.svg
+   :alt: Three parallel FIR branches weighted by successive powers of delay.
+
+   A second-order Farrow filter. Changing :math:`\mu` changes the output
+   without changing the branch coefficients; branch offsets are included in each FIR.
+
+The default desired response is :math:`D\left(f,\mu\right)=\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``. The
+default ``base_delay`` is half the largest occupied tap index. Thus the delay
+grid supplies the variable part, not the complete filter delay. Symmetry is
+optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
+polynomial branches, respectively. Symmetry is local to each branch.
+
+Uniform sampled grids can be specified directly with
+:class:`~fird.farrow.FarrowUniformMinimaxObjective` and
+:class:`~fird.farrow.FarrowUniformMinimaxConstraint`. For example,
+``FarrowUniformMinimaxObjective(0.6, frequency_points=45, delay_points=11)``
+samples frequencies from zero to 0.6 and delays from -0.5 to 0.5. Use
+``delay_bounds=0.25`` for a symmetric quarter-sample range, or pass two
+endpoints to either axis for an asymmetric interval.
+Assign to ``frequency_points``, ``delay_points``, ``frequency_bounds``, or
+``delay_bounds`` to change the grid before constructing the next designer.
+Resizing an axis preserves constant sample data but rejects arrays that vary
+along that axis rather than silently interpolating them. Existing solver models
+are not rebuilt by editing a specification.
+
+Basic use
+---------
+
+.. code-block:: python
+
+   import numpy as np
+   import pyomo.environ as pyo
+   from fird.bound import FarrowBound
+   from fird.designer import FarrowDesigner
+   from fird.farrow import (
+       FarrowMinimaxObjective,
+       FarrowDCConstraint,
+   )
+
+   objective = FarrowMinimaxObjective(
+       np.linspace(0, 0.6, 25), np.linspace(-0.5, 0.5, 9)
+   )
+   designer = FarrowDesigner(
+       [5, 3, 3], objective,
+       FarrowDCConstraint(), bounds=FarrowBound(lower=-2, upper=2),
+       tap_offsets=[0, 1, 1], symmetry="alternating",
+   )
+   pyo.assert_optimal_termination(designer.solve())
+   branches = designer.get_subfilters()  # a tuple of different-length arrays
+   h = designer.get_impulse_response(0.25)  # total target delay = 2.25
+   H = designer.frequency_response([0, 0.3, 0.6], [-0.5, 0, 0.5])
+
+See :ref:`sphx_glr_examples_farrowcomplexity.py` for an error-versus-complexity
+example, including a separate validation grid.
+
 ``solve(objective_scale=..., constraint_scale=...)`` applies temporary
 :ref:`numerical scaling <solver-scaling>` to every objective type and active
 constraint equation while preserving reported objective units.
@@ -58,71 +129,6 @@ component word-length bounds and solver details.
 ``FarrowDesigner.solve(..., log=...)`` supports the same :doc:`solver logging
 interface <designer>` as FIR designs and bound solvers: quiet by default,
 or progress to stdout, a text stream, or a logger.
-
-:class:`~fird.farrow.FarrowDesigner` jointly optimizes all subfilters in
-
-.. math::
-
-   H\left(f,\mu\right)=\sum_{p=0}^{P}\mu^p
-     \sum_{n=0}^{L_p-1} c_{p,n}\exp\left(-j\pi f\left(n+o_p\right)\right).
-
-Frequency is normalized to Nyquist, and delays are in samples. ``lengths``
-specifies the number of taps in each branch, so the polynomial order is
-``len(lengths)-1``. Branches may have different lengths and parity.
-``tap_offsets`` specifies integer starting positions on the physical tap axis.
-By default, :math:`o_p=\left\lfloor\frac{\max_q L_q-L_p}{2}\right\rfloor`.
-For example, lengths ``[9, 7, 5]`` get offsets ``[0, 1, 2]`` and share a
-center at sample four. If the length difference is odd, the shorter branch
-is centered half a sample earlier. Pass explicit zeros for left alignment.
-
-The default desired response is :math:`D\left(f,\mu\right)=\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``. The
-default ``base_delay`` is half the largest occupied tap index. Thus the delay
-grid supplies the variable part, not the complete filter delay. Symmetry is
-optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
-polynomial branches, respectively. Symmetry is local to each branch.
-
-Uniform sampled grids can be specified directly with
-:class:`~fird.farrow.FarrowUniformMinimaxObjective` and
-:class:`~fird.farrow.FarrowUniformMinimaxConstraint`. For example,
-``FarrowUniformMinimaxObjective(0.6, frequency_points=45, delay_points=11)``
-samples frequencies from zero to 0.6 and delays from -0.5 to 0.5. Use
-``delay_bounds=0.25`` for a symmetric quarter-sample range, or pass two
-endpoints to either axis for an asymmetric interval.
-Assign to ``frequency_points``, ``delay_points``, ``frequency_bounds``, or
-``delay_bounds`` to change the grid before constructing the next designer.
-Resizing an axis preserves constant sample data but rejects arrays that vary
-along that axis rather than silently interpolating them. Existing solver models
-are not rebuilt by editing a specification.
-
-Basic use
----------
-
-.. code-block:: python
-
-   import numpy as np
-   import pyomo.environ as pyo
-   from fird.bound import FarrowBound
-   from fird.designer import FarrowDesigner
-   from fird.farrow import (
-       FarrowMinimaxObjective,
-       FarrowDCConstraint,
-   )
-
-   objective = FarrowMinimaxObjective(
-       np.linspace(0, 0.6, 25), np.linspace(-0.5, 0.5, 9)
-   )
-   designer = FarrowDesigner(
-       [5, 3, 3], objective,
-       FarrowDCConstraint(), bounds=FarrowBound(lower=-2, upper=2),
-       tap_offsets=[0, 1, 1], symmetry="alternating",
-   )
-   pyo.assert_optimal_termination(designer.solve())
-   branches = designer.get_subfilters()  # a tuple of different-length arrays
-   h = designer.get_impulse_response(0.25)  # total target delay = 2.25
-   H = designer.frequency_response([0, 0.3, 0.6], [-0.5, 0, 0.5])
-
-See :ref:`sphx_glr_examples_farrowcomplexity.py` for an error-versus-complexity
-example, including a separate validation grid.
 
 Error specifications and objectives
 -----------------------------------
@@ -299,6 +305,47 @@ branch has fractional bits. ``designer.coefficient(p,n)`` returns the physical
 coefficient expression and should normally be used in custom constraints.
 Farrow objectives and constraints are separate from single-FIR specifications.
 
+Signed-power-of-two terms
+-------------------------
+
+:class:`FarrowSPTTermObjective(subfilters=None) <fird.farrow.FarrowSPTTermObjective>` minimizes the nonzero CSD digits of
+selected local taps, counting symmetry copies separately. Every selected branch
+requires fixed-point precision and finite bounds on unfixed taps; unselected
+branches can remain continuous and unbounded. Mixed precisions are supported: :math:`c_{p,n}=2^{-F_p}q_{p,n}` with :math:`q_{p,n}\in\mathbb{Z}`.
+
+:class:`~fird.farrow.FarrowSPTTermConstraint` limits total and/or per-tap counts. Per-tap limits accept a
+scalar for all selected taps, or a sequence with one scalar/local-tap array per
+selected branch, in selection order. For example::
+
+    from fird.bound import FarrowBound
+    from fird.farrow import (
+        FarrowDesigner, FarrowMinimaxConstraint,
+        FarrowSPTTermObjective, FarrowSPTTermConstraint,
+    )
+
+    designer = FarrowDesigner(
+        [5, 3], FarrowSPTTermObjective(),
+        [
+            FarrowMinimaxConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.2),
+            FarrowSPTTermConstraint(
+                max_terms=12, per_coefficient_terms=[2, [1, 2, 1]]
+            ),
+        ],
+        bounds=FarrowBound(lower=-2, upper=2), fractional_bits=[8, 7],
+    )
+
+Objective-to-constraint conversion preserves the branch selection. Nonzero
+signed digits are nonadjacent. Bounds and per-tap budgets use the same
+possible-value statistics as FIR designs to tighten intervals and fix taps.
+
+For complex branches, ``component="both"`` adds real and imaginary digit counts;
+``"real"`` and ``"imag"`` select one part. A per-tap limit applies independently
+to each selected component. Conversions preserve both the branch selection and
+the component selector. Use :class:`~fird.bound.FarrowComplexBound` for finite
+component intervals, including bounds exported by
+:class:`~fird.bound.FarrowBoundSolver`. See :ref:`complex-spt` for the shared
+component formulation and its distinction from complex hardware costs.
+
 API
 ---
 
@@ -415,44 +462,3 @@ Constraints
 .. autoclass:: fird.farrow.FarrowSPTTermConstraint
    :members:
    :show-inheritance:
-
-Signed-power-of-two terms
--------------------------
-
-:class:`FarrowSPTTermObjective(subfilters=None) <fird.farrow.FarrowSPTTermObjective>` minimizes the nonzero CSD digits of
-selected local taps, counting symmetry copies separately. Every selected branch
-requires fixed-point precision and finite bounds on unfixed taps; unselected
-branches can remain continuous and unbounded. Mixed precisions are supported: :math:`c_{p,n}=2^{-F_p}q_{p,n}` with :math:`q_{p,n}\in\mathbb{Z}`.
-
-:class:`~fird.farrow.FarrowSPTTermConstraint` limits total and/or per-tap counts. Per-tap limits accept a
-scalar for all selected taps, or a sequence with one scalar/local-tap array per
-selected branch, in selection order. For example::
-
-    from fird.bound import FarrowBound
-    from fird.farrow import (
-        FarrowDesigner, FarrowMinimaxConstraint,
-        FarrowSPTTermObjective, FarrowSPTTermConstraint,
-    )
-
-    designer = FarrowDesigner(
-        [5, 3], FarrowSPTTermObjective(),
-        [
-            FarrowMinimaxConstraint([0, 0.3, 0.6], [-0.5, 0, 0.5], 0.2),
-            FarrowSPTTermConstraint(
-                max_terms=12, per_coefficient_terms=[2, [1, 2, 1]]
-            ),
-        ],
-        bounds=FarrowBound(lower=-2, upper=2), fractional_bits=[8, 7],
-    )
-
-Objective-to-constraint conversion preserves the branch selection. Nonzero
-signed digits are nonadjacent. Bounds and per-tap budgets use the same
-possible-value statistics as FIR designs to tighten intervals and fix taps.
-
-For complex branches, ``component="both"`` adds real and imaginary digit counts;
-``"real"`` and ``"imag"`` select one part. A per-tap limit applies independently
-to each selected component. Conversions preserve both the branch selection and
-the component selector. Use :class:`~fird.bound.FarrowComplexBound` for finite
-component intervals, including bounds exported by
-:class:`~fird.bound.FarrowBoundSolver`. See :ref:`complex-spt` for the shared
-component formulation and its distinction from complex hardware costs.

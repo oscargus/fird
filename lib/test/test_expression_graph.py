@@ -48,7 +48,14 @@ def test_one_tap_filter_omits_frequency_argument() -> None:
 def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:
     pytest.importorskip("graphviz")
     view = FIRView(FIRCoefficients(4))
-    graph = (FIRDelay(2) - view).to_graphviz().source
+    expression = FIRDelay(2) - view
+    branched = expression.to_graphviz().source
+    assert "shape=point" in branched
+    assert "n0 -> n0_fanout" in branched
+    assert "n0_fanout -> n1" in branched
+    assert "n0_fanout -> n2" in branched
+    graph = expression.to_graphviz(fanout_nodes=False).source
+    assert "shape=point" not in graph
     assert "n0 -> n1" in graph
     assert "n0 -> n2" in graph
     assert "n1 -> n3\n" in graph

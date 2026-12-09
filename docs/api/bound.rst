@@ -1,17 +1,17 @@
 Coefficient bounds
 ==================
 
-``solve(objective_scale=..., constraint_scale=...)`` supports temporary
-:ref:`numerical scaling <solver-scaling>` for FIR, Farrow, and joint FIR
-coefficient endpoints. Exported bounds retain physical coefficient units;
-raw solver objective bounds use scaled units.
-
 :class:`~fird.bound.BoundSolver` and :class:`~fird.bound.FarrowBoundSolver` find the feasible range of every coefficient
 by minimizing and maximizing it separately, keeping all constraints and
 variable domains unchanged. They take the same constructor arguments as
 :class:`~fird.designer.FIRDesigner` and :class:`~fird.farrow.FarrowDesigner`, respectively, except for ``objective``.
 This includes gain, fixed-point precision, symmetry, and the relevant FIR
 cascade/period or Farrow branch layout settings.
+
+``solve(objective_scale=..., constraint_scale=...)`` supports temporary
+:ref:`numerical scaling <solver-scaling>` for FIR, Farrow, and joint FIR
+coefficient endpoints. Exported bounds retain physical coefficient units;
+raw solver objective bounds use scaled units.
 
 Their ``solve(..., log=...)`` methods use the common :doc:`solver logging
 interface <designer>`: quiet by default, or output to stdout, a text stream,
@@ -292,6 +292,9 @@ solver's global bounds are used in the enclosing direction rather than relying
 only on the incumbent. ``to_bound(padding=1e-7)`` additionally expands
 each endpoint by an absolute amount in physical coefficient units. Adjust
 padding to your solver tolerances and scale, or set it to zero for raw bounds.
+
+API
+---
 
 .. automodule:: fird.bound
    :members:

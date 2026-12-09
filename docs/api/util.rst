@@ -1,6 +1,9 @@
 Utility functions
 =================
 
+Use these functions to inspect the coefficient values available on a
+fixed-point grid with a signed-power-of-two digit budget.
+
 ``coefficient_value_statistics`` works with the candidate set
 
 .. math::
@@ -33,6 +36,9 @@ all grid values. Enumeration skips empty subintervals on sparse grids and raises
 
 For coefficient-by-coefficient scatter plots with FIR symmetry and tap ordering,
 use :meth:`~fird.bound.Bound.plot_values`.
+
+API
+---
 
 .. automodule:: fird.util
    :members:

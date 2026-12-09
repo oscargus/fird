@@ -1,11 +1,9 @@
 Objective
 =========
 
-For numerical conditioning, use ``designer.solve(objective_scale=...)`` to
-scale the complete objective temporarily, including weighted sums and minimax
-combinations. This preserves specification weights and reported objective units.
-The solve-time ``constraint_scale`` similarly scales active constraint equations.
-See :ref:`solver-scaling`.
+An objective tells the designer what to minimize. Choose a response-error
+objective to fit a target, or a coefficient or hardware objective to reduce
+implementation cost. Use a :doc:`constraint` for a limit that must be met.
 
 Reading the desired response
 ----------------------------
@@ -675,12 +673,30 @@ cascade error; :class:`~fird.objective.CICDroopQuadraticObjective` minimizes
 its integrated square, using numerical quadrature for the CIC-weighted moments.
 Passband and stopband edges use the output Nyquist frequency. The stopband
 objective weight defaults to zero: this ignores it, rather than bounding it.
+
+.. figure:: ../_static/structures/cic.svg
+   :alt: Integrators precede downsampling; combs and a compensation FIR follow it.
+
+   Decimation example: the combs and designed compensation FIR run at the
+   lower sample rate. Here :math:`R` is the decimation factor, :math:`N` the
+   number of integrator/comb pairs, and :math:`M` the low-rate comb delay.
+   The CIC stages are fixed; only the FIR taps are optimized.
+
 To preserve the CIC attenuation at stopband design points, add a
 :class:`~fird.constraint.CICDroopLinearConstraint` with a stopband: by default
 it limits the compensator amplitude to unity. Choose
 ``stopband_response="cascade"`` to limit the combined response instead.
 :class:`~fird.constraint.CICDroopQuadraticConstraint` sets independent limits
 on band integrals and does not guarantee a pointwise peak.
+
+Solver scaling
+--------------
+
+For numerical conditioning, use ``designer.solve(objective_scale=...)`` to
+scale the complete objective temporarily, including weighted sums and minimax
+combinations. This preserves specification weights and reported objective units.
+The solve-time ``constraint_scale`` similarly scales active constraint equations.
+See :ref:`solver-scaling`.
 
 API
 ---

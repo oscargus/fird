@@ -3,11 +3,6 @@
 Joint FIR design
 ================
 
-``solve(objective_scale=..., constraint_scale=...)`` applies temporary
-:ref:`numerical scaling <solver-scaling>` to the complete joint objective and
-active constraints in all view and coefficient-bank blocks. Reported objective
-values retain their original units.
-
 :class:`~fird.joint.JointFIRDesigner` optimizes several named filters using
 overlapping coefficient banks. Each filter has its own tap map, gain, response
 specifications, and hardware constraints. One joint solve enforces every
@@ -22,6 +17,11 @@ Views also form :doc:`filter interconnections <expression>` using cascades,
 aligned parallel sums and differences, coefficient upsampling, and explicit
 delays. These interconnections support nonlinear joint optimization with
 coefficient warm starts and specifications on both stages and complete systems.
+
+``solve(objective_scale=..., constraint_scale=...)`` applies temporary
+:ref:`numerical scaling <solver-scaling>` to the complete joint objective and
+active constraints in all view and coefficient-bank blocks. Reported objective
+values retain their original units.
 
 Coefficient banks and views
 ---------------------------
@@ -250,5 +250,33 @@ API
 ---
 
 .. automodule:: fird.joint
-   :members: FIRCoefficients, FIRTapMap, FIRView, JointFIRDesigner, JointFIRBoundSolver, UnusedCoefficientWarning
+
+Designer
+^^^^^^^^
+
+.. autoclass:: fird.joint.JointFIRDesigner
+   :members:
+   :show-inheritance:
+
+Other
+^^^^^
+
+.. autoclass:: fird.joint.FIRCoefficients
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.joint.FIRTapMap
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.joint.FIRView
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.joint.JointFIRBoundSolver
+   :members:
+   :show-inheritance:
+
+.. autoclass:: fird.joint.UnusedCoefficientWarning
+   :members:
    :show-inheritance:

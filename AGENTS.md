@@ -1,5 +1,8 @@
 # Guidance for AI contributors
 
+All methods and functions should have type annotations for all
+arguments and return values.
+
 ## Equations
 
 Use math mode for every equation in prose: Sphinx `:math:` for inline equations

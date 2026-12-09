@@ -104,9 +104,14 @@ class MultirateSignal(_GraphDisplay):
             shift = blocks * int(len(self._rows) * self.rate)
             yield {n + shift: v for n, v in self._rows[index].items()}
 
-    def to_graphviz(self) -> Digraph:
+    def to_graphviz(self, *, fanout_nodes: bool = True) -> Digraph:
         """
         Draw the signal flow on its local sample clocks before or after solving.
+
+        Parameters
+        ----------
+        fanout_nodes : :class:`bool`, optional
+            Draw a point where a signal feeds multiple inputs (default).
 
         Returns
         -------
@@ -115,7 +120,7 @@ class MultirateSignal(_GraphDisplay):
         """
         from fird._expression_graph import multirate_graph  # noqa: PLC0415
 
-        return multirate_graph(self._flow)
+        return multirate_graph(self._flow, fanout_nodes)
 
     def fir(self, taps: Iterable[Tap] | FIRExpression) -> MultirateSignal:
         """

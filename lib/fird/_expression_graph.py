@@ -15,7 +15,28 @@ _MINUS = "\N{MINUS SIGN}"
 _TIMES = "\N{MULTIPLICATION SIGN}"
 
 
-def expression_graph(expression: FIRExpression) -> Digraph:
+def _connections(
+    graph: Digraph, fanout_nodes: bool
+) -> tuple[Callable[..., None], Callable[[], None]]:
+    outgoing = {}
+
+    def edge(source: str, target: str, **attributes: str) -> None:
+        outgoing.setdefault(source, []).append((target, attributes))
+
+    def finish() -> None:
+        for source, connections in outgoing.items():
+            tail = source
+            if fanout_nodes and len(connections) > 1:
+                tail = f"{source}_fanout"
+                graph.node(tail, shape="point", width="0.06")
+                graph.edge(source, tail, arrowhead="none")
+            for target, attributes in connections:
+                graph.edge(tail, target, **attributes)
+
+    return edge, finish
+
+
+def expression_graph(expression: FIRExpression, fanout_nodes: bool) -> Digraph:
     """
     Build a signal-flow graph, sharing filters driven by the same signal.
 
@@ -23,16 +44,22 @@ def expression_graph(expression: FIRExpression) -> Digraph:
     ----------
     expression : :class:`~fird.expression.FIRExpression`
         Root of the interconnection to draw.
+    fanout_nodes : :class:`bool`
+        Draw junction points for shared signals.
     """
     graph = Digraph("FIRExpression", graph_attr={"rankdir": "LR"})
-    node, draw = _blocks(graph)
+    edge, finish = _connections(graph, fanout_nodes)
+    node, draw = _blocks(graph, edge)
     source = node("Input", shape="plaintext")
     target = draw(expression, source)
-    graph.edge(target, node("Output", shape="plaintext"))
+    edge(target, node("Output", shape="plaintext"))
+    finish()
     return graph
 
 
-def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
+def _blocks(
+    graph: Digraph, edge: Callable[..., None]
+) -> tuple[Callable[..., str], Callable[..., str]]:
     graph.attr("node", shape="box", fontname="sans-serif")
     graph.attr("edge", fontname="sans-serif")
     filters = {}
@@ -47,7 +74,7 @@ def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
 
     def block(source: str, label: str) -> str:
         target = node(label)
-        graph.edge(source, target)
+        edge(source, target)
         return target
 
     @cache
@@ -60,11 +87,11 @@ def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
                 left = draw(first, source, factor)
                 right = draw(expr.inputs[1], source, factor)
                 total = node("+", shape="circle", width="0.35", fixedsize="true")
-                graph.edge(left, total)
+                edge(left, total)
                 if expr.kind == "subtract":
-                    graph.edge(right, total, headlabel=_MINUS)
+                    edge(right, total, headlabel=_MINUS)
                 else:
-                    graph.edge(right, total)
+                    edge(right, total)
                 return total
             if expr.kind == "upsample":
                 return draw(first, source, factor * int(expr.argument))
@@ -92,7 +119,7 @@ def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
     return node, draw
 
 
-def multirate_graph(output: "_Flow") -> Digraph:
+def multirate_graph(output: "_Flow", fanout_nodes: bool) -> Digraph:
     """
     Draw shared signal paths and expand embedded single-rate FIR stages.
 
@@ -100,9 +127,12 @@ def multirate_graph(output: "_Flow") -> Digraph:
     ----------
     output : _Flow
         Output node of the multirate path to draw.
+    fanout_nodes : :class:`bool`
+        Draw junction points for shared signals.
     """
     graph = Digraph("MultirateSignal", graph_attr={"rankdir": "LR"})
-    node, draw_stage = _blocks(graph)
+    edge, finish = _connections(graph, fanout_nodes)
+    node, draw_stage = _blocks(graph, edge)
 
     @cache
     def draw(flow: "_Flow") -> str:
@@ -112,8 +142,9 @@ def multirate_graph(output: "_Flow") -> Digraph:
             flow.operation, shape="circle" if flow.operation == "+" else "box"
         )
         for source in flow.inputs:
-            graph.edge(draw(source), target, label=str(source.rate))
+            edge(draw(source), target, label=str(source.rate))
         return target
 
-    graph.edge(draw(output), node("Output", shape="plaintext"), label=str(output.rate))
+    edge(draw(output), node("Output", shape="plaintext"), label=str(output.rate))
+    finish()
     return graph

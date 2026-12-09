@@ -164,6 +164,12 @@ selected aliases. It does not divide by the number of samples. See
 fit to this designer changes the optimization criterion: the returned value
 is no longer the peak component error.
 
+API
+---
+
+Designers
+^^^^^^^^^
+
 .. autoclass:: fird.multirate.MultirateComponentMinimaxDesigner
    :members:
    :inherited-members:
@@ -171,6 +177,9 @@ is no longer the peak component error.
 .. autoclass:: fird.multirate.MultirateComponentQuadraticDesigner
    :members:
    :inherited-members:
+
+Other
+^^^^^
 
 .. autoclass:: fird.multirate.MultirateSignal
    :members:

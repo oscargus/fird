@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="166" viewBox="0 0 720 166" role="img">
+<title>Second-order Farrow filter</title>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#243c50"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="16" fill="#243c50">
+<text x="22" y="83" text-anchor="middle" dominant-baseline="central">x</text>
+<path d="M38 83H150" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M75 83V30H150" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M75 83V136H150" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="150" y="12" width="150" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="225" y="30" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">0</tspan><tspan dy="-4">&#8203;</tspan>(z)</text>
+<rect x="150" y="65" width="150" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="225" y="83" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">1</tspan><tspan dy="-4">&#8203;</tspan>(z)</text>
+<rect x="150" y="118" width="150" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="225" y="136" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">2</tspan><tspan dy="-4">&#8203;</tspan>(z)</text>
+<path d="M300 30H565V67" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M300 83H345" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="345" y="65" width="85" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="387.5" y="83" text-anchor="middle" dominant-baseline="central">&#956;</text>
+<path d="M430 83H549" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M300 136H345" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="345" y="118" width="85" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="387.5" y="136" text-anchor="middle" dominant-baseline="central">&#956;<tspan dy="-6" font-size="12">2</tspan><tspan dy="6">&#8203;</tspan></text>
+<path d="M430 136H565V99" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="565" cy="83" r="16" stroke="#243c50" stroke-width="2" fill="white"/>
+<text x="565" y="83" text-anchor="middle" dominant-baseline="central">+</text>
+<path d="M581 83H660" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="678" y="83" text-anchor="middle" dominant-baseline="central">y</text>
+</g>
+</svg>

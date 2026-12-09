@@ -1,6 +1,10 @@
 Constraint
 ==========
 
+Constraints specify limits a design must meet independently of its
+:doc:`objective`. Choose a response constraint according to what the mask
+limits: signed amplitude, magnitude, or error relative to a complex target.
+
 Signed-amplitude limits
 -----------------------
 
@@ -261,6 +265,9 @@ target: the bound on total squared error is not a pointwise tolerance.
 .. inheritance-diagram:: fird.constraint
    :parts: 1
    :top-classes: fird.constraint.Constraint
+
+API
+---
 
 .. automodule:: fird.constraint
    :members:

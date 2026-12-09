@@ -1,6 +1,9 @@
 References
 ==========
 
+The sources below document the design methods, filter structures, and solver
+settings cited throughout the guides and API reference.
+
 .. _ref-scip-parameters:
 
 SCIP numerical tolerances

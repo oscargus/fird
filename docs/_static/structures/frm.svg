@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="125" viewBox="0 0 720 125" role="img">
+<title>Frequency-response masking with matched mask delays</title>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#243c50"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="16" fill="#243c50">
+<text x="20" y="65" text-anchor="middle" dominant-baseline="central">x</text>
+<path d="M35 65H62V32H99" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M62 65V95H99" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="99" y="14" width="144" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="171" y="32" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">a</tspan><tspan dy="-4">&#8203;</tspan>(z<tspan dy="-6" font-size="12">L</tspan><tspan dy="6">&#8203;</tspan>)</text>
+<rect x="99" y="77" width="144" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="171" y="95" text-anchor="middle" dominant-baseline="central">z<tspan dy="-6" font-size="12">&#8722;d</tspan><tspan dy="6">&#8203;</tspan></text>
+<path d="M243 32H384" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M285 32V79" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="300" y="68" text-anchor="middle" dominant-baseline="central">&#8722;</text>
+<path d="M243 95H269" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="285" cy="95" r="16" stroke="#243c50" stroke-width="2" fill="white"/>
+<text x="285" y="95" text-anchor="middle" dominant-baseline="central">+</text>
+<path d="M301 95H384" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="384" y="14" width="150" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="459" y="32" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">ma</tspan><tspan dy="-4">&#8203;</tspan>(z)</text>
+<rect x="384" y="77" width="150" height="36" rx="5" fill="#eaf4f5" stroke="#286575" stroke-width="2"/>
+<text x="459" y="95" text-anchor="middle" dominant-baseline="central">H<tspan dy="4" font-size="12">mc</tspan><tspan dy="-4">&#8203;</tspan>(z)</text>
+<path d="M534 32H593V48" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M534 95H593V80" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="593" cy="64" r="16" stroke="#243c50" stroke-width="2" fill="white"/>
+<text x="593" y="64" text-anchor="middle" dominant-baseline="central">+</text>
+<path d="M609 64H661" fill="none" stroke="#243c50" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="680" y="64" text-anchor="middle" dominant-baseline="central">y</text>
+</g>
+</svg>

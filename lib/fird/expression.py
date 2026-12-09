@@ -19,7 +19,7 @@ def _samples(value: int, name: str, minimum: int = 0) -> int:
 
 
 class _GraphDisplay:
-    def to_graphviz(self) -> "Digraph":
+    def to_graphviz(self, *, fanout_nodes: bool = True) -> "Digraph":
         raise NotImplementedError
 
     def _repr_svg_(self) -> str | None:
@@ -63,9 +63,14 @@ class FIRExpression(_GraphDisplay):
     def _layout(self) -> tuple[int, int, bool, float]:
         raise NotImplementedError
 
-    def to_graphviz(self) -> "Digraph":
+    def to_graphviz(self, *, fanout_nodes: bool = True) -> "Digraph":
         """
         Build a left-to-right signal-flow diagram of this expression.
+
+        Parameters
+        ----------
+        fanout_nodes : :class:`bool`, optional
+            Draw a point where a signal feeds multiple inputs (default).
 
         Returns
         -------
@@ -85,7 +90,7 @@ class FIRExpression(_GraphDisplay):
         """
         from fird._expression_graph import expression_graph  # noqa: PLC0415
 
-        return expression_graph(self)
+        return expression_graph(self, fanout_nodes)
 
     @property
     def group_delay(self) -> float:
