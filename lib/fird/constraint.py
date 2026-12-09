@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
 from fird._magnitude import (
@@ -16,6 +17,7 @@ from fird._magnitude import (
     _piecewise_magnitude_samples,
     _power_rows,
 )
+from fird._plot import _frequency_scale
 from fird._response import (
     _DelayTarget,
     _DerivativeTarget,
@@ -150,6 +152,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         plot_db: bool = False,
         **kwargs: object,
@@ -161,6 +164,8 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         plot_db : :class:`bool`, default: False
@@ -169,6 +174,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for values, color, label in (
             (self.lower, "b", "Lower magnitude"),
             (self.upper, "r", "Upper magnitude"),
@@ -292,6 +298,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         component: Literal[
             "real", "imag", "magnitude", "phase", "magnitude_bounds"
@@ -305,6 +312,8 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         component : {"real", "imag", "magnitude", "phase", "magnitude_bounds"}
@@ -316,6 +325,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         if component != "magnitude_bounds":
             super().plot(
                 ax, frequency_scale=frequency_scale, component=component, **kwargs
@@ -1014,6 +1024,8 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     fird.constraint.FunctionLinearConstraint
     """
 
+    _response_multiplier = 1.0
+
     __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
 
     def __init__(
@@ -1053,7 +1065,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
             self._frequencies,
             self._desired_value_points,
             self._deviation_points,
-            mag_response,
+            mag_response * self._response_multiplier,
             strict=True,
         ):
             basis = _fir_basis(
@@ -1107,16 +1119,19 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
                 "Conversion to an objective requires finite, positive deviations; "
                 "keep zero-deviation equalities as separate constraints"
             )
-        return LinearObjective(
+        converted = LinearObjective(
             self._frequencies,
             self._desired_value_points,
             np.max(self._deviation_points) / self._deviation_points,
         )
+        converted._response_multiplier = self._response_multiplier
+        return converted
 
     def plot(
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1130,6 +1145,8 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
         zero_phase : :class:`bool`, default: False
@@ -1142,6 +1159,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         plot_db : :class:`bool`, optional
             If True, plot :math:`20\log_{10}\left|A\left(f\right)\right|` for constraint amplitude :math:`A\left(f\right)`.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         if desired_line is not None:
             ax.plot(
                 self._frequencies * frequency_scale,
@@ -1289,6 +1307,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1296,6 +1315,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         plot_db: bool = False,
     ) -> None:
         # doc-string inherited
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired, deviation in zip(
             self._bound_pairs,
             self._desired_values_pairs,
@@ -1476,6 +1496,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1483,6 +1504,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         plot_db: bool = False,
     ) -> None:
         # doc-string inherited
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
@@ -2047,3 +2069,140 @@ class SPTTermConstraint(Constraint):
         from fird.objective import SPTTermObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return SPTTermObjective(component=self.component)
+
+
+class CICDroopLinearConstraint(LinearConstraint):
+    """
+    Bound sampled peak CIC compensation error.
+
+    Parameters
+    ----------
+    decimation : :class:`int`
+        CIC decimation factor.
+    stages : :class:`int`
+        Number of cascaded integrator-comb stages.
+    differential_delay : :class:`int`, optional
+        Comb differential delay at the output rate, default one.
+    passband, stopband : :class:`tuple` of :class:`float`, optional
+        Band endpoints normalized to output Nyquist. Omitted bands are ignored.
+    stopband_response : {"compensator", "cascade"}, optional
+        Apply the stopband specification to the compensator alone (default)
+        or the combined CIC and compensator. The passband always targets
+        unity for the DC-normalized, delay-removed cascade.
+    passband_bound, stopband_bound : :class:`float`, optional
+        Independent error limits. A passband requires an explicit bound.
+        The stopband limit defaults to one when a stopband is specified.
+    points : :class:`int`, optional
+        Number of equally spaced samples per band, including endpoints.
+    """
+
+    def __init__(
+        self,
+        decimation: int,
+        stages: int,
+        *,
+        differential_delay: int = 1,
+        passband: tuple[float, float] | None = None,
+        stopband: tuple[float, float] | None = None,
+        stopband_response: Literal["compensator", "cascade"] = "compensator",
+        passband_bound: float | None = None,
+        stopband_bound: float = 1,
+        points: int = 1000,
+    ) -> None:
+        bands = _CICBands(
+            decimation,
+            stages,
+            differential_delay,
+            passband=passband,
+            stopband=stopband,
+            stopband_response=stopband_response,
+            pass_value=passband_bound,
+            stop_value=stopband_bound,
+        )
+        frequencies, targets, values, multiplier = bands.samples(
+            points, objective=False
+        )
+        super().__init__(frequencies, targets, values)
+        self._cic = bands
+        self._response_multiplier = multiplier
+
+
+class CICDroopQuadraticConstraint(Constraint):
+    """
+    Bound integrated squared CIC compensation error.
+
+    Parameters
+    ----------
+    decimation : :class:`int`
+        CIC decimation factor.
+    stages : :class:`int`
+        Number of cascaded integrator-comb stages.
+    differential_delay : :class:`int`, optional
+        Comb differential delay at the output rate, default one.
+    passband, stopband : :class:`tuple` of :class:`float`, optional
+        Band endpoints normalized to output Nyquist. Omitted bands are ignored.
+    stopband_response : {"compensator", "cascade"}, optional
+        Apply the stopband specification to the compensator alone (default)
+        or the combined CIC and compensator. The passband always targets
+        unity for the DC-normalized, delay-removed cascade.
+    passband_bound, stopband_bound : :class:`float`, optional
+        Independent error limits. A passband requires an explicit bound.
+        The stopband limit defaults to one when a stopband is specified.
+    """
+
+    def __init__(
+        self,
+        decimation: int,
+        stages: int,
+        *,
+        differential_delay: int = 1,
+        passband: tuple[float, float] | None = None,
+        stopband: tuple[float, float] | None = None,
+        stopband_response: Literal["compensator", "cascade"] = "compensator",
+        passband_bound: float | None = None,
+        stopband_bound: float = 1,
+    ) -> None:
+        bands = _CICBands(
+            decimation,
+            stages,
+            differential_delay,
+            passband=passband,
+            stopband=stopband,
+            stopband_response=stopband_response,
+            pass_value=passband_bound,
+            stop_value=stopband_bound,
+        )
+        from fird.objective import CICDroopQuadraticObjective  # noqa: PLC0415
+
+        self._constraints = []
+        for edges, desired, _, bound in bands.bands:
+            objective = CICDroopQuadraticObjective(
+                decimation,
+                stages,
+                differential_delay=differential_delay,
+                passband=edges if desired else None,
+                stopband=None if desired else edges,
+                stopband_response=stopband_response,
+                stopband_weight=1,
+            )
+            self._constraints.append(objective.to_constraint(bound))
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        for constraint in self._constraints:
+            constraint.add_to_problem(problem, coefficients, **kwargs)
+
+    def plot(self, ax: "Axes", **kwargs: object) -> None:
+        """
+        Plot each band's desired response, not the integrated error bound.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        **kwargs : :class:`dict`
+            Options forwarded to each band plot.
+        """
+        for constraint in self._constraints:
+            constraint.plot(ax, **kwargs)

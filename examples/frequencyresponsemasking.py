@@ -8,7 +8,6 @@ Optimize a model filter and two masks in a complementary parallel structure.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
 from fird.bound import Bound
@@ -75,9 +74,9 @@ expanded[::3] = hp
 complement_taps = -expanded.copy()
 complement_taps[36] += 1
 initial_response = np.convolve(expanded, ha) + np.convolve(complement_taps, hc)
-solver = pyo.SolverFactory("scip_direct")
-solver.options["limits/time"] = 15
-result = designer.solve(solver, initial_coefficients=initial)
+result = designer.solve(
+    "scip_direct", solver_options={"limits/time": 15}, initial_coefficients=initial
+)
 print(f"FRM termination: {result.solver.termination_condition}")
 print(f"Sampled weighted peak error: {designer.objective_value:.6g}")
 
@@ -91,14 +90,24 @@ print(
 )
 print(f"Dense-grid stopband peak: {np.max(response[frequencies >= stop_edge]):.6g}")
 fig, ax = plt.subplots()
-freqz_fir(initial_response, ax=ax, style="magnitude", label="Initial masks")
+freqz_fir(
+    initial_response,
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    style="magnitude",
+    label="Initial masks",
+)
 freqz_fir(
     designer.get_impulse_response("total"),
+    freq_unit="fs",
+    fs=2,
     ax=ax,
     style="magnitude",
     label="Joint FRM design",
 )
-spec.plot(ax, plot_db=True, plot_range=True)
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+spec.plot(ax, frequency_scale=1, plot_db=True, plot_range=True)
 ax.set_ylim(-70, 5)
 ax.legend()
 plt.show()
@@ -119,8 +128,23 @@ for ax, (title, initial_taps, joint_taps) in zip(
     ],
     strict=True,
 ):
-    freqz_fir(initial_taps, ax=ax, style="magnitude", label="Initial design")
-    freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint FRM design")
+    freqz_fir(
+        initial_taps,
+        freq_unit="fs",
+        fs=2,
+        ax=ax,
+        style="magnitude",
+        label="Initial design",
+    )
+    freqz_fir(
+        joint_taps,
+        freq_unit="fs",
+        fs=2,
+        ax=ax,
+        style="magnitude",
+        label="Joint FRM design",
+    )
+    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
     ax.set_title(title)
     ax.set_ylim(-70, 5)
     ax.legend()

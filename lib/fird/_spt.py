@@ -22,6 +22,11 @@ def _spt_component(
     return component
 
 
+def _spt_term_counts(problem: pyo.ConcreteModel) -> dict:
+    terms = getattr(problem, "SPTTerms", {})
+    return {key: int(_solution_value(terms[key])) for key in sorted(terms)}
+
+
 def _fir_spt_entries(
     problem: pyo.ConcreteModel,
     coefficients: pyo.Var,

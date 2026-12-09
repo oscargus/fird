@@ -69,7 +69,7 @@ print(
 print(f"Dense-grid stopband peak magnitude: {np.max(abs(response[stop_mask])):.6g}")
 
 fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
-axes[0].plot(validation, np.abs(response))
+designer.plot_frequency_response(axes[0], validation)
 objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
 axes[0].plot(
     stopband,
@@ -79,7 +79,8 @@ axes[0].plot(
     label="Sampled stopband limit",
 )
 axes[0].set(
-    xlabel="Frequency / Nyquist",
+    xlim=(-1, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Magnitude",
     title="One-sided complex FIR bandpass",
 )
@@ -91,7 +92,12 @@ axes[1].plot(
         deg=True,
     ),
 )
-axes[1].set(xlabel="Frequency / Nyquist", ylabel="Phase error (degrees)", ylim=(-1, 1))
+axes[1].set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Phase error (degrees)",
+    ylim=(-1, 1),
+)
 designer.plot_impulse_response(axes[2])
 axes[2].legend()
 for ax in axes:

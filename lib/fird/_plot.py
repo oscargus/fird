@@ -1,12 +1,60 @@
-"""Stem plots for solved FIR taps and Farrow branches."""
+"""Plot solved taps and frequency responses."""
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+import numpy.typing as npt
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.lines import Line2D
+
+ResponseMode = Literal["magnitude", "db", "power", "phase", "signed"]
+
+
+def _frequency_scale(fs: float | None, default: float) -> float:
+    if fs is None:
+        return default
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("fs must be positive and finite")
+    return fs / 2
+
+
+def _plot_response(  # noqa: PLR0917
+    ax: "Axes",
+    frequencies: npt.ArrayLike,
+    response: np.ndarray,
+    mode: ResponseMode,
+    reference_delay: float | None,
+    scale: float,
+    **plot_kwargs: object,
+) -> list["Line2D"]:
+    grid = np.asarray(frequencies, dtype=float)
+    if grid.ndim != 1 or not grid.size or not np.all(np.isfinite(grid)):
+        raise ValueError("frequencies must be a nonempty finite 1D grid")
+    if reference_delay is not None and mode != "signed":
+        raise ValueError("reference_delay is only used for signed amplitude")
+    if mode == "signed":
+        if reference_delay is None or not np.isfinite(reference_delay):
+            raise ValueError("signed amplitude requires a finite reference_delay")
+        rotation = np.exp(1j * np.pi * grid * reference_delay)
+        compensated = response * (rotation[:, None] if response.ndim == 2 else rotation)
+        if not np.allclose(compensated.imag, 0, atol=1e-10):
+            raise ValueError("response is not real after removing the reference delay")
+        values = compensated.real
+    elif mode == "phase":
+        values = np.unwrap(np.angle(response), axis=0)
+    elif mode == "power":
+        values = np.abs(response) ** 2
+    elif mode == "db":
+        with np.errstate(divide="ignore"):
+            values = 20 * np.log10(np.abs(response))
+    elif mode == "magnitude":
+        values = np.abs(response)
+    else:
+        raise ValueError(f"Unknown frequency response mode: {mode!r}")
+    return ax.plot(grid * scale, values, **plot_kwargs)
 
 
 def _plot_taps(
@@ -16,6 +64,8 @@ def _plot_taps(
     x_offset: float | None = None,
     **stem_kwargs: object,
 ) -> None:
+    from matplotlib.ticker import MaxNLocator  # noqa: PLC0415 (optional dependency)
+
     traces = []
     for positions, taps, label in series:
         if np.iscomplexobj(taps):
@@ -40,4 +90,5 @@ def _plot_taps(
             **stem_kwargs,
         }
         ax.stem(positions + offset, values, label=name, **style)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     ax.set(xlabel="Tap index", ylabel="Coefficient")

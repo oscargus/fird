@@ -120,7 +120,7 @@ designer = FIRDesigner(
 pyo.assert_optimal_termination(designer.solve())
 print(f"Minimum total SPT terms: {designer.objective_value:.0f}")
 print(f"Adapted passband gain: {designer.gain:.6g}")
-term_counts = [round(pyo.value(value)) for value in designer.problem.SPTTerms.values()]
+term_counts = designer.spt_term_counts
 
 # %%
 # Plot the final response on an independent grid, plus the terms used per tap.
@@ -137,10 +137,13 @@ for ax in (axes[0], passband_ax):
 passband_ax.set(xlim=(0, passband_edge), ylim=(-0.7, 0.7), title="Passband (dB)")
 passband_ax.grid()
 axes[0].set(
-    xlabel="Frequency / Nyquist", ylabel="Normalized magnitude (dB)", ylim=(-80, 3)
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Normalized magnitude (dB)",
+    ylim=(-80, 3),
 )
 axes[0].grid()
-axes[1].bar(indices, term_counts)
+axes[1].bar(list(term_counts), list(term_counts.values()))
 axes[1].axhline(
     per_coefficient_terms, color="C1", linestyle="--", label="Per-coefficient limit"
 )

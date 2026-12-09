@@ -57,9 +57,18 @@ fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
 axes[0].plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-8)))
 mask.plot(axes[0], frequency_scale=1, plot_db=True, markersize=2)
 axes[0].legend()
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude (dB)", ylim=(-90, 2))
+axes[0].set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Magnitude (dB)",
+    ylim=(-90, 2),
+)
 axes[1].plot(frequencies[passband], np.unwrap(np.angle(response[passband])))
-axes[1].set(xlabel="Frequency / Nyquist", ylabel="Passband phase (rad)")
+axes[1].set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Passband phase (rad)",
+)
 designer.plot_impulse_response(axes[2])
 for ax in axes:
     ax.grid(True)

@@ -193,12 +193,15 @@ def tapped_cascade(
     scalars = [parts.stage(f"weight_{i}", item) for i, item in enumerate(weights)]
     if any(w.group_delay != 0 for w in scalars):
         raise ValueError("weights must be order-zero stages without delay")
-    target = sum(item.group_delay for item in chain)
-    total = _delay_by(scalars[0], target)
+    total = scalars[0]
     prefix = None
     for item, weight in zip(chain, scalars[1:], strict=True):
         prefix = item if prefix is None else prefix * item
-        total = total + prefix * _delay_by(weight, target - prefix.group_delay)
+        if item.group_delay:
+            if item.group_delay != int(item.group_delay):
+                raise ValueError("branch alignment requires a whole number of samples")
+            total = total * FIRDelay(int(item.group_delay))
+        total = total + prefix * weight
     return parts.finish(total)
 
 

@@ -64,7 +64,7 @@ phase = np.angle(centered_response, deg=True)
 phase[[0, len(phase) // 2, -1]] = np.nan
 axes[1].plot(frequencies, phase)
 axes[1].set(
-    xlabel="Frequency / Nyquist",
+    xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Phase after delay removal (degrees)",
     ylim=(-100, 100),
     yticks=[-90, 0, 90],
@@ -86,7 +86,9 @@ for sign, label in [
 ]:
     branch = (delay_response + sign * 1j * response) / 2
     axes[0].plot(frequencies, np.abs(branch), label=label)
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude", xlim=(-1, 1))
+axes[0].set(
+    xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude", xlim=(-1, 1)
+)
 axes[0].legend()
 designer.plot_impulse_response(axes[1])
 axes[1].set_title("Hilbert transformer impulse response")

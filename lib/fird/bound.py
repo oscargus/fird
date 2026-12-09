@@ -731,6 +731,7 @@ class _CoefficientBoundSolver:
         self,
         solver: str | OptSolver | None = None,
         *,
+        solver_options: dict[str, object] | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
         log: LogDestination = False,
@@ -745,6 +746,9 @@ class _CoefficientBoundSolver:
             An explicit solver name or configured instance. By default use
             SCIP for quadratic constraints and HiGHS for linear constraints,
             including integer models.
+        solver_options : :class:`dict`, optional
+            Solver-native options for this call only. The log argument controls
+            native logging settings.
         objective_scale : :class:`float`, default: 1
             Finite positive multiplier on each endpoint objective during its solve.
             Exported coefficient bounds retain their physical units, including
@@ -800,7 +804,7 @@ class _CoefficientBoundSolver:
             solver = "scip_direct" if quadratic else "highs"
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
-        with _solver_logging(solver, log, verbose) as progress:
+        with _solver_logging(solver, log, verbose, solver_options) as progress:
             _model_progress(self.problem, progress)
             progress.info(
                 "Computing %d coefficient endpoints with %s",

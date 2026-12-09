@@ -90,7 +90,7 @@ print(
 print(f"Dense-grid stopband peak magnitude: {max(abs(response[in_stop])):.6g}")
 
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
-axes[0].plot(dense, abs(response), label="Magnitude")
+designer.plot_frequency_response(axes[0], dense, label="Magnitude")
 pass_spec.plot(
     axes[0], component="magnitude_bounds", frequency_scale=1, label="Passband limits"
 )
@@ -101,7 +101,9 @@ stop_spec.plot(
     color="k",
     label="Stopband limits",
 )
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Magnitude")
+axes[0].set(
+    xlim=(-1, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude"
+)
 axes[0].legend(loc="upper left")
 center = len(passband) // 2
 region = axes[0].inset_axes([0.10, 0.27, 0.25, 0.32])

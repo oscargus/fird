@@ -16,8 +16,9 @@ o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 d = FIRDesigner(30, o)
 d.solve()
 h30 = d.get_impulse_response()
-fig = freqz_fir(h30)
-o.plot(fig.axes[0], plot_db=True, plot_range=True)
+fig = freqz_fir(h30, freq_unit="fs", fs=2)
+fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(fig.axes[0], frequency_scale=1, plot_db=True, plot_range=True)
 plt.show()
 
 # %%
@@ -25,8 +26,9 @@ plt.show()
 d = FIRDesigner(31, o)
 d.solve()
 h31 = d.get_impulse_response()
-fig = freqz_fir(h31)
-o.plot(fig.axes[0], plot_db=True, plot_range=True)
+fig = freqz_fir(h31, freq_unit="fs", fs=2)
+fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(fig.axes[0], frequency_scale=1, plot_db=True, plot_range=True)
 plt.show()
 
 # %%

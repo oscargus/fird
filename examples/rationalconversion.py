@@ -11,6 +11,7 @@ output clock before accounting for images.
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 from scipy.signal import upfirdn
 
 from fird.constraint import LinearConstraint
@@ -74,12 +75,19 @@ axes[0].plot(check_f, abs(folded) / rate, label="Folded")
 axes[0].axhline(
     tone_ceiling, linestyle=":", color="black", label="Sampled folded limit"
 )
-axes[0].set(xlabel="Normalized output frequency", ylabel="Tone gain")
+axes[0].set(
+    xlim=(-1, 1), xlabel="Normalized frequency (output Nyquist = 1)", ylabel="Tone gain"
+)
 axes[0].legend()
 for index in (1, 2):
     axes[1].plot(tones, abs(images[index]), label=f"Image {index}")
-axes[1].set(xlabel="Normalized input frequency", ylabel="Image magnitude")
+axes[1].set(
+    xlim=(-1, 1),
+    xlabel="Normalized frequency (input Nyquist = 1)",
+    ylabel="Image magnitude",
+)
 axes[1].legend()
+axes[2].xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
 axes[2].stem(np.arange(len(h)), h)
 axes[2].set(xlabel="Fast-clock tap index", ylabel="Prototype")
 plt.show()

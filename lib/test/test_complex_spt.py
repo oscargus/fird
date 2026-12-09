@@ -52,6 +52,7 @@ def test_complex_spt_digits_reconstruct_both_integer_components(
             assert positive + negative <= 1
             digits.append(positive - negative)
         assert all(not a or not b for a, b in pairwise(digits))
+        assert designer.spt_term_counts[0, component] == sum(map(abs, digits))
         assert sum(digit * 2**bit for bit, digit in enumerate(digits)) == expected
 
 

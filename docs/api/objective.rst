@@ -667,6 +667,21 @@ For sampled complex targets, select ``component="real"``, ``"imag"``,
 phase without wrapping. If the delay is implicit, pass ``physical_order``
 including the expansion due to the tap period.
 
+CIC droop compensation
+----------------------
+
+:class:`~fird.objective.CICDroopLinearObjective` minimizes the sampled peak
+cascade error; :class:`~fird.objective.CICDroopQuadraticObjective` minimizes
+its integrated square, using numerical quadrature for the CIC-weighted moments.
+Passband and stopband edges use the output Nyquist frequency. The stopband
+objective weight defaults to zero: this ignores it, rather than bounding it.
+To preserve the CIC attenuation at stopband design points, add a
+:class:`~fird.constraint.CICDroopLinearConstraint` with a stopband: by default
+it limits the compensator amplitude to unity. Choose
+``stopband_response="cascade"`` to limit the combined response instead.
+:class:`~fird.constraint.CICDroopQuadraticConstraint` sets independent limits
+on band integrals and does not guarantee a pointwise peak.
+
 API
 ---
 

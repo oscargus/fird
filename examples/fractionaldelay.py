@@ -52,18 +52,24 @@ print(f"Sampled peak complex error: {designer.objective_value:.6g}")
 frequencies = np.linspace(*frequency_range, 4001)
 response = designer.frequency_response(frequencies)
 target = objective.target_response(frequencies)
-error = np.abs(response - target)
+error = np.abs(designer.response_error(frequencies))
 print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 
 fig, axes = plt.subplots(4, 1, figsize=(9, 10), layout="constrained")
 axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
 axes[0].plot(frequencies, np.abs(target), "--", label="Ideal magnitude")
-axes[0].set(ylabel="Magnitude", title="Quarter-sample fractional-delay FIR")
+axes[0].set(
+    xlim=(-1, 1), ylabel="Magnitude", title="Quarter-sample fractional-delay FIR"
+)
 axes[0].legend()
-axes[1].plot(frequencies, error)
-axes[1].set(ylabel="Complex-error magnitude")
+designer.plot_response_error(axes[1], frequencies)
+axes[1].set(xlim=(-1, 1), ylabel="Complex-error magnitude")
 axes[2].plot(frequencies, np.unwrap(np.angle(response * target.conj())))
-axes[2].set(xlabel="Frequency / Nyquist", ylabel="Phase error (rad)")
+axes[2].set(
+    xlim=(-1, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Phase error (rad)",
+)
 designer.plot_impulse_response(axes[3], label="Taps")
 axes[3].set(xlabel="Tap index", ylabel="Coefficient")
 for ax in axes:

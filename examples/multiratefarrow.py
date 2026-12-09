@@ -12,6 +12,7 @@ full-rate impulse response limits the useful approximation band.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
+from matplotlib.ticker import MaxNLocator
 
 from fird.multirate import MultirateSignal
 
@@ -57,7 +58,12 @@ row = path.phase_responses()[0]
 lags = np.arange(max(row) + 1)
 fig, axes = plt.subplots(2, 1, layout="constrained")
 axes[0].plot(frequencies, abs(desired - target))
-axes[0].set(xlabel="Normalized input frequency", ylabel="Complex-error magnitude")
+axes[0].set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (input Nyquist = 1)",
+    ylabel="Complex-error magnitude",
+)
+axes[1].xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
 axes[1].stem(lags, [pyo.value(row.get(n, 0)) for n in lags])
 axes[1].set(xlabel="Lag (input samples)", ylabel="Impulse response")
 plt.show()

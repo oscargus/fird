@@ -192,6 +192,25 @@ including period and a known cascade. ``problem`` exposes the Pyomo model;
 actual tap in causal order, including symmetry expansion and coefficient scaling.
 These expressions allow application-specific linear or quadratic constraints.
 
+:meth:`~fird.designer.FIRDesigner.response_error` returns the designed response
+minus the target in the objective's units (signed amplitude, complex response,
+magnitude, or power). Call it without arguments for the design grid, or pass
+frequencies within the specified bands. Sampled-only targets accept their
+original samples, not interpolation. Supply an explicit target to compare
+against a different reference. A hardware-only objective falls back to the
+response constraints; use ``spec=`` to select a particular constraint or
+resolve competing response objectives. A tolerance mask without a target is
+not an error reference. A weighted residual multiplies by the specification
+weight and is not the squared or aggregated objective value.
+
+:meth:`~fird.designer.FIRDesigner.plot_response_error` shows absolute error by
+default. Use ``view="real"`` for signed ripple. Sampled targets are plotted
+as points and disjoint bands are drawn separately. The corresponding
+:meth:`~fird.farrow.FarrowDesigner.plot_response_error` accepts delay settings
+and ``over_delays="peak"`` for a worst-delay curve. For
+:meth:`~fird.joint.JointFIRDesigner.response_error`, select the named output
+first; comparisons use that output's gain-normalized response.
+
 Complex and unsymmetric designs require fixed gain and response-error
 specifications, L2 tap specifications, or SPT digit specifications, including the analytic
 chromatic-dispersion objective. Existing signed zero-phase amplitude,

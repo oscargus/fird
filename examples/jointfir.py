@@ -66,10 +66,14 @@ for factor in (1, 2, 3):
 frequencies = np.linspace(0, 1, 2001)
 fig, ax = plt.subplots(layout="constrained")
 for name in views:
-    response = designer.frequency_response(name, frequencies, normalized=True)
-    ax.plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-12)), label=name)
+    designer.plot_frequency_response(
+        ax, name, frequencies, normalized=True, mode="db", label=name
+    )
 ax.set(
-    xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)", ylim=(-80, 5)
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Magnitude (dB)",
+    ylim=(-80, 5),
 )
 ax.legend()
 plt.show()

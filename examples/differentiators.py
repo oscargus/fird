@@ -36,13 +36,20 @@ for (order, symmetry), axes in zip(
     target = objective.target_response(frequencies)
 
     objective.plot(axes[0], frequency_scale=1, linestyle="--", label="Target")
-    axes[0].plot(frequencies, abs(response), label="Designed", alpha=0.75)
+    designer.plot_frequency_response(axes[0], frequencies, label="Designed", alpha=0.75)
     axes[0].set(
-        ylabel=f"Order {order:g}", title="Magnitude", xlabel="Frequency / Nyquist"
+        ylabel=f"Order {order:g}",
+        title="Magnitude",
+        xlim=(-1, 1),
+        xlabel="Normalized frequency (Nyquist = 1)",
     )
     axes[0].legend()
     axes[1].plot(frequencies, abs(response - target))
-    axes[1].set(title="Complex-error magnitude", xlabel="Frequency / Nyquist")
+    axes[1].set(
+        title="Complex-error magnitude",
+        xlim=(-1, 1),
+        xlabel="Normalized frequency (Nyquist = 1)",
+    )
     designer.plot_impulse_response(axes[2])
     axes[2].set(title="Impulse response", xlabel="Tap index")
 plt.show()

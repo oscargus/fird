@@ -15,7 +15,15 @@ from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
 from pyomo.opt import OptSolver, SolverResults
 
 from fird._convexity import _is_convex
-from fird._plot import _plot_taps
+from fird._error import (
+    ErrorView,
+    _default_error_specs,
+    _error_data,
+    _ErrorData,
+    _plot_error,
+    _signed_taps,
+)
+from fird._plot import ResponseMode, _frequency_scale, _plot_response, _plot_taps
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -54,6 +62,7 @@ from fird.util import CoefficientValueStatistics, coefficient_value_statistics
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.lines import Line2D
 
 
 class UnusedCoefficientWarning(UserWarning):
@@ -771,6 +780,17 @@ class JointFIRDesigner:
         if any(not isinstance(spec, _BoundConstraint) for spec in constraints):
             raise TypeError("joint constraints must be bound to a view or bank")
         bindings.extend(constraints)
+        self._error_specs = {
+            node: _default_error_specs(
+                (
+                    b.spec
+                    for b in bindings
+                    if b.target is node and isinstance(b, _BoundObjective)
+                ),
+                (b.spec for b in constraints if b.target is node),
+            )
+            for node in filters.values()
+        }
         views = _nodes(tuple(filters.values()))
         self._nodes = views
         self._constant_taps: dict[FIRExpression, list] = {}
@@ -1031,6 +1051,7 @@ class JointFIRDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        solver_options: dict[str, object] | None = None,
         initial_coefficients: Mapping[FIRCoefficients, npt.ArrayLike] | None = None,
         warm_start: bool = False,
         objective_scale: float = 1,
@@ -1045,6 +1066,9 @@ class JointFIRDesigner:
         ----------
         solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance; HiGHS/SCIP selected automatically.
+        solver_options : :class:`dict`, optional
+            Solver-native options for this call only. The log argument controls
+            native logging settings.
         initial_coefficients : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :obj:`~numpy.typing.ArrayLike`, optional
             Physical independent coefficients in center-out order. Partial mappings
             are allowed. Values must satisfy bounds, fixed values and bank grids.
@@ -1097,7 +1121,7 @@ class JointFIRDesigner:
         if use_start:
             self._initialize(initial_coefficients or {})
             solver, solve_options = _start_solver(solver)
-        with _solver_logging(solver, log, verbose) as progress:
+        with _solver_logging(solver, log, verbose, solver_options) as progress:
             _model_progress(self.problem, progress)
             progress.info(
                 "Solving %d FIR views with %s", len(self.filters), _solver_name(solver)
@@ -1213,6 +1237,191 @@ class JointFIRDesigner:
                 for tap in self.filters[name].coefficients
             ],
             dtype=float,
+        )
+
+    def _response_error_data(
+        self,
+        *,
+        name: str,
+        frequencies: npt.ArrayLike | None,
+        target: npt.ArrayLike | Callable | None,
+        spec: object,
+        weighted: bool,
+    ) -> _ErrorData:
+        node = self.filters[name]
+        taps = self.get_impulse_response(name)
+        if isinstance(node, FIRView):
+            period, even, gain, cascade = (
+                node.period,
+                node.even_symmetry,
+                node.gain,
+                node.cascade_filter,
+            )
+        else:
+            _, offset, even, gain = node._layout()
+            taps = taps[offset:]
+            period, cascade = 1, None
+        return _error_data(
+            self._error_specs[node],
+            spec,
+            frequencies,
+            target,
+            weighted=weighted,
+            response=lambda f: self.frequency_response(name, f, normalized=True),
+            signed=lambda f: _signed_taps(
+                f, taps, period=period, even=even, gain=gain, cascade=cascade
+            ),
+            physical_order=(len(taps) - 1) * period,
+        )
+
+    def response_error(
+        self,
+        name: str,
+        frequencies: npt.ArrayLike | None = None,
+        target: npt.ArrayLike | Callable | None = None,
+        *,
+        spec: Objective | Constraint | None = None,
+        weighted: bool = False,
+    ) -> np.ndarray:
+        """
+        Return the gain-normalized designed response minus the target in its native units.
+
+        Parameters
+        ----------
+        name : :class:`str`
+            Named filter output.
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Frequencies in units of fs, or normalized to Nyquist by default.
+            Defaults to the design samples
+            or a grid within each specified band.
+        target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+            Override the target values on the evaluation grid. By default use
+            the selected specification; sampled targets are not interpolated.
+        spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
+            Override the response objective or resolve ambiguity. If no objective
+            defines a target, use the target-bearing constraints.
+        weighted : :class:`bool`, optional
+            Multiply the residual by the specification weight, without squaring or summing.
+
+        Returns
+        -------
+        :class:`~numpy.ndarray`
+            Residuals in frequency order.
+        """
+        data = self._response_error_data(
+            name=name,
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+        )
+        return data.residual
+
+    def plot_response_error(
+        self,
+        ax: "Axes",
+        name: str,
+        frequencies: npt.ArrayLike | None = None,
+        target: npt.ArrayLike | Callable | None = None,
+        *,
+        fs: float | None = None,
+        spec: Objective | Constraint | None = None,
+        weighted: bool = False,
+        view: ErrorView = "absolute",
+        **kwargs: object,
+    ) -> list["Line2D"]:
+        """
+        Plot the response residual without connecting disjoint specification bands.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        name : :class:`str`
+            Named filter output.
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Frequencies in units of fs, or normalized to Nyquist by default.
+            Defaults to the design samples
+            or a grid within each specified band.
+        target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+            Override the target values on the evaluation grid. By default use
+            the selected specification; sampled targets are not interpolated.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis and any input frequency grid.
+        spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
+            Override the response objective or resolve ambiguity. If no objective
+            defines a target, use the target-bearing constraints.
+        weighted : :class:`bool`, optional
+            Multiply the residual by the specification weight, without squaring or summing.
+        view : {"absolute", "real", "imag"}
+            Plot absolute error or a signed component of the residual.
+        **kwargs : :class:`object`
+            Style arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        :class:`list` of :class:`~matplotlib.lines.Line2D`
+            Plotted error curves.
+        """
+        scale = _frequency_scale(fs, 1.0)
+        if frequencies is not None:
+            frequencies = np.asarray(frequencies) / scale
+        data = self._response_error_data(
+            name=name,
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+        )
+        return _plot_error(ax, data, view, False, scale, **kwargs)
+
+    def plot_frequency_response(
+        self,
+        ax: "Axes",
+        name: str,
+        frequencies: npt.ArrayLike,
+        *,
+        fs: float | None = None,
+        normalized: bool = False,
+        mode: ResponseMode = "magnitude",
+        reference_delay: float | None = None,
+        **plot_kwargs: object,
+    ) -> list["Line2D"]:
+        """
+        Plot the solved frequency response on the supplied grid.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving the curves.
+        name : :class:`str`
+            Registered filter name.
+        frequencies : :obj:`~numpy.typing.ArrayLike`
+            Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+            contiguous band per call to unwrap each band independently.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis and any input frequency grid.
+        normalized : :class:`bool`, default: False
+            Divide by the named output's fixed gain.
+        mode : {"magnitude", "db", "power", "phase", "signed"}
+            Magnitude, magnitude in decibels, squared magnitude, unwrapped
+            phase in radians, or signed amplitude after removing linear phase.
+        reference_delay : :class:`float`, optional
+            Linear-phase delay in samples. Required for signed amplitude,
+            which is defined only when the compensated response is real.
+        **plot_kwargs : :class:`object`
+            Style arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        :class:`list` of :class:`~matplotlib.lines.Line2D`
+            Plotted response curves.
+        """
+        scale = _frequency_scale(fs, 1.0)
+        frequencies = np.asarray(frequencies) / scale
+        response = self.frequency_response(name, frequencies, normalized=normalized)
+        return _plot_response(
+            ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
         )
 
     def plot_impulse_response(

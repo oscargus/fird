@@ -18,9 +18,22 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults
 
-from fird._complexity import _adder_cost, _complexity_bound, _complexity_weights
+from fird._complexity import (
+    _adder_cost,
+    _complexity_bound,
+    _complexity_weights,
+    _direct_costs,
+    _hardware_cost_breakdown,
+)
 from fird._convexity import _is_convex
-from fird._plot import _plot_taps
+from fird._error import (
+    ErrorView,
+    _default_error_specs,
+    _error_data,
+    _ErrorData,
+    _plot_error,
+)
+from fird._plot import ResponseMode, _frequency_scale, _plot_response, _plot_taps
 from fird._response import (
     _complex_errors,
     _diagonal_quadratic,
@@ -42,12 +55,14 @@ from fird._spt import (
     _seed_spt,
     _spt_component,
     _spt_limits,
+    _spt_term_counts,
     _spt_terms,
     _term_limit,
 )
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.lines import Line2D
 
     from fird.bound import FarrowBound, FarrowComplexBound
 
@@ -1536,6 +1551,7 @@ class FarrowDesigner:
         )
         if any(not isinstance(c, FarrowConstraint) for c in constraints):
             raise TypeError("constraints must contain FarrowConstraint instances")
+        self._error_specs = _default_error_specs([objective], constraints)
         if coefficient_domain == "complex" and not all(
             s._supports_complex_coefficients for s in [objective, *constraints]
         ):
@@ -1702,6 +1718,7 @@ class FarrowDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        solver_options: dict[str, object] | None = None,
         initial_coefficients: Sequence[npt.ArrayLike] | None = None,
         objective_scale: float = 1,
         constraint_scale: float = 1,
@@ -1719,6 +1736,9 @@ class FarrowDesigner:
         ----------
         solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
+        solver_options : :class:`dict`, optional
+            Solver-native options for this call only. The log argument controls
+            native logging settings.
         initial_coefficients : :class:`~collections.abc.Sequence` of :obj:`~numpy.typing.ArrayLike`, optional
             Unpadded subfilters in physical units and increasing polynomial
             order, as returned by :meth:`get_subfilters`. Each branch is
@@ -1770,7 +1790,7 @@ class FarrowDesigner:
             start_ids = self._seed_subfilters(initial_coefficients)
             _seed_spt(self.problem, start_ids)
             solver, solve_options = _start_solver(solver, start_ids)
-        with _solver_logging(solver, log, verbose) as progress:
+        with _solver_logging(solver, log, verbose, solver_options) as progress:
             _model_progress(self.problem, progress)
             progress.info("Solving Farrow model with %s", _solver_name(solver))
             with _solver_scaling(self.problem, objective_scale, constraint_scale):
@@ -1834,6 +1854,211 @@ class FarrowDesigner:
         for values in reversed(self.get_subfilters(padded=True)):
             result = result * delay + values
         return result
+
+    @property
+    def spt_term_counts(self) -> dict:
+        """
+        Return solved digit counts for modeled coefficients, sorted by key.
+
+        Keys are (branch, local tap), with the component appended for complex taps.
+        Only modeled entries are included; no digit model gives an empty dictionary.
+        """
+        return _spt_term_counts(self.problem)
+
+    @property
+    def hardware_cost_breakdown(self) -> dict[str, int]:
+        """
+        Return unweighted counts from the solved hardware model.
+
+        Without an adder model, sum direct-form multipliers (one per nonzero
+        independent tap), structural adders, and registers across branches.
+        An adder model reports multiplier_adders instead. Counts exclude the
+        polynomial evaluation stage. Modeled register counts can have slack.
+        """
+        costs = _hardware_cost_breakdown(self.problem, 1)
+        if "structural_adders" not in costs:
+            if self.coefficient_domain == "complex":
+                raise ValueError("Hardware costs are not defined for complex taps")
+            branches = [
+                (taps, symmetry is not None)
+                for taps, symmetry in zip(
+                    self.get_subfilters(), self.symmetry, strict=True
+                )
+            ]
+            return _direct_costs(costs, branches, 1)
+        return costs
+
+    def _response_error_data(
+        self,
+        *,
+        frequencies: npt.ArrayLike | None,
+        target: npt.ArrayLike | Callable | None,
+        spec: object,
+        weighted: bool,
+        delays: npt.ArrayLike | None,
+    ) -> _ErrorData:
+        return _error_data(
+            self._error_specs,
+            spec,
+            frequencies,
+            target,
+            weighted=weighted,
+            response=self.frequency_response,
+            delays=delays,
+            base_delay=self.base_delay,
+        )
+
+    def response_error(
+        self,
+        frequencies: npt.ArrayLike | None = None,
+        target: npt.ArrayLike | Callable | None = None,
+        *,
+        spec: FarrowObjective | FarrowConstraint | None = None,
+        weighted: bool = False,
+        delays: npt.ArrayLike | None = None,
+    ) -> np.ndarray:
+        """
+        Return the gain-normalized designed response minus the target in its native units.
+
+        Parameters
+        ----------
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Frequencies in units of fs, or normalized to Nyquist by default.
+            Defaults to the design samples
+            or a grid within each specified band.
+        target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+            Override the target values on the evaluation grid. By default use
+            the selected specification; sampled targets are not interpolated.
+        spec : :class:`~fird.farrow.FarrowObjective` or :class:`~fird.farrow.FarrowConstraint`, optional
+            Override the response objective or resolve ambiguity. If no objective
+            defines a target, use the target-bearing constraints.
+        weighted : :class:`bool`, optional
+            Multiply the residual by the specification weight, without squaring or summing.
+        delays : :obj:`~numpy.typing.ArrayLike`, optional
+            Variable delays; defaults to the specification delay grid.
+
+        Returns
+        -------
+        :class:`~numpy.ndarray`
+            Residuals indexed by frequency and delay.
+        """
+        data = self._response_error_data(
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+            delays=delays,
+        )
+        return data.residual
+
+    def plot_response_error(
+        self,
+        ax: "Axes",
+        frequencies: npt.ArrayLike | None = None,
+        target: npt.ArrayLike | Callable | None = None,
+        *,
+        fs: float | None = None,
+        spec: FarrowObjective | FarrowConstraint | None = None,
+        weighted: bool = False,
+        delays: npt.ArrayLike | None = None,
+        view: ErrorView = "absolute",
+        over_delays: Literal["each", "peak"] = "each",
+        **kwargs: object,
+    ) -> list["Line2D"]:
+        """
+        Plot the response residual without connecting disjoint specification bands.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Destination axes.
+        frequencies : :obj:`~numpy.typing.ArrayLike`, optional
+            Frequencies in units of fs, or normalized to Nyquist by default.
+            Defaults to the design samples
+            or a grid within each specified band.
+        target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
+            Override the target values on the evaluation grid. By default use
+            the selected specification; sampled targets are not interpolated.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis and any input frequency grid.
+        spec : :class:`~fird.farrow.FarrowObjective` or :class:`~fird.farrow.FarrowConstraint`, optional
+            Override the response objective or resolve ambiguity. If no objective
+            defines a target, use the target-bearing constraints.
+        weighted : :class:`bool`, optional
+            Multiply the residual by the specification weight, without squaring or summing.
+        delays : :obj:`~numpy.typing.ArrayLike`, optional
+            Variable delays; defaults to the specification delay grid.
+        view : {"absolute", "real", "imag"}
+            Plot absolute error or a signed component of the residual.
+        over_delays : {"each", "peak"}
+            Show each delay or maximum absolute error over delays.
+        **kwargs : :class:`object`
+            Style arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        :class:`list` of :class:`~matplotlib.lines.Line2D`
+            Plotted error curves.
+        """
+        scale = _frequency_scale(fs, 1.0)
+        if frequencies is not None:
+            frequencies = np.asarray(frequencies) / scale
+        if over_delays not in ("each", "peak"):
+            raise ValueError("over_delays must be each or peak")
+        data = self._response_error_data(
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+            delays=delays,
+        )
+        return _plot_error(ax, data, view, over_delays == "peak", scale, **kwargs)
+
+    def plot_frequency_response(
+        self,
+        ax: "Axes",
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        *,
+        fs: float | None = None,
+        mode: ResponseMode = "magnitude",
+        reference_delay: float | None = None,
+        **plot_kwargs: object,
+    ) -> list["Line2D"]:
+        """
+        Plot the solved frequency response on the supplied grid.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`
+            Axes receiving the curves.
+        frequencies : :obj:`~numpy.typing.ArrayLike`
+            Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+            contiguous band per call to unwrap each band independently.
+        delays : :obj:`~numpy.typing.ArrayLike`
+            Variable delay settings in samples, one curve per setting.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis and any input frequency grid.
+        mode : {"magnitude", "db", "power", "phase", "signed"}
+            Magnitude, magnitude in decibels, squared magnitude, unwrapped
+            phase in radians, or signed amplitude after removing linear phase.
+        reference_delay : :class:`float`, optional
+            Linear-phase delay in samples. Required for signed amplitude,
+            which is defined only when the compensated response is real.
+        **plot_kwargs : :class:`object`
+            Style arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        :class:`list` of :class:`~matplotlib.lines.Line2D`
+            Plotted response curves.
+        """
+        scale = _frequency_scale(fs, 1.0)
+        frequencies = np.asarray(frequencies) / scale
+        response = self.frequency_response(frequencies, delays)
+        return _plot_response(
+            ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
+        )
 
     def plot_impulse_response(
         self,

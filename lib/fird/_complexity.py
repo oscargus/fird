@@ -12,6 +12,49 @@ from fird._spt import SPTEntry, _csd_digits, _spt_terms
 from fird.sharing import SharingConfig
 
 
+def _direct_costs(
+    costs: dict[str, int], branches: Sequence[tuple[np.ndarray, bool]], period: int
+) -> dict[str, int]:
+    multipliers = adders = registers = 0
+    for taps, symmetric in branches:
+        active = np.flatnonzero(taps)
+        independent = taps[len(taps) // 2 :] if symmetric else taps
+        multipliers += int(np.count_nonzero(independent))
+        adders += max(0, len(active) - 1)
+        if active.size:
+            first = active[0] if symmetric else 0
+            registers += int(active[-1] - first) * period
+    return {
+        "multipliers": multipliers,
+        "structural_adders": adders,
+        "registers": registers,
+        **costs,
+    }
+
+
+def _hardware_cost_breakdown(problem: pyo.ConcreteModel, period: int) -> dict[str, int]:
+    costs = {}
+    sharing = [
+        expr.parent_block()
+        for cache in ("_sharing_costs", "_graph_costs")
+        for expr in getattr(problem, cache, {}).values()
+    ]
+    independent = hasattr(problem, "MultiplierAdders")
+    if len(sharing) + independent > 1:
+        raise ValueError("Multiple adder realizations are modeled; no unique breakdown")
+    if sharing:
+        costs["multiplier_adders"] = sharing[0].multiplier_adders
+        costs["structural_adders"] = sharing[0].structural_adders
+    elif independent:
+        costs["multiplier_adders"] = sum(problem.MultiplierAdders.values())
+        costs["structural_adders"] = sum(problem.StructuralAdders.values())
+    if hasattr(problem, "FilterOrder"):
+        costs["registers"] = period * problem.FilterOrder
+    elif hasattr(problem, "subfilter_orders"):
+        costs["registers"] = sum(problem.subfilter_orders.values())
+    return {key: int(_solution_value(expr)) for key, expr in costs.items()}
+
+
 def _complexity_weights(
     adder_weight: float, register_weight: float
 ) -> tuple[float, float]:

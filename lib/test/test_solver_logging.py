@@ -112,14 +112,14 @@ def test_options_and_streams_restored_after_failure(kind: str) -> None:
         assert kwargs["tee"] is True
         assert solver.options["output_flag"] is True
         assert solver.options["log_to_console"] is True
-        assert solver.options["time_limit"] == 12
+        assert solver.options["time_limit"] == 3
         solver.config["tee"] = [stream]
         print("solver failed")
         raise ValueError("failure during solve")
 
     solver.solve.side_effect = fail
     with pytest.raises((ValueError, RuntimeError), match="failure during solve"):
-        _designer(kind).solve(solver, log=stream)
+        _designer(kind).solve(solver, solver_options={"time_limit": 3}, log=stream)
     assert "solver failed" in stream.getvalue()
     assert solver.options == {"output_flag": False, "time_limit": 12}
     assert solver.config["tee"] == [original_stream]

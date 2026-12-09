@@ -10,6 +10,7 @@ perfect-reconstruction requirement.
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 
 from fird.multirate import MultirateComponentQuadraticDesigner, MultirateSignal
 
@@ -34,10 +35,13 @@ desired, alias = path.alias_responses(frequencies)
 fig, axes = plt.subplots(3, 1, layout="constrained")
 axes[0].plot(frequencies, abs(desired), label="Desired path")
 axes[0].plot(frequencies, abs(alias), label="Alias path")
-axes[0].set(xlabel="Normalized frequency", ylabel="Magnitude")
+axes[0].set(
+    xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude"
+)
 axes[0].legend()
 for phase, row in enumerate(path.phase_responses()):
     lags = sorted(row)
+    axes[phase + 1].xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     axes[phase + 1].stem(lags, design.tap_values(row[lag] for lag in lags))
     axes[phase + 1].set(xlabel="Lag (input samples)", ylabel=f"Phase {phase}")
 plt.show()

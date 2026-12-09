@@ -11,8 +11,10 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.common.modeling import unique_component_name
 from pyomo.core.expr.numeric_expr import NumericValue
+from scipy.integrate import quad_vec as _quad_vec
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
 from fird._magnitude import (
@@ -20,6 +22,7 @@ from fird._magnitude import (
     _piecewise_magnitude_samples,
     _power_rows,
 )
+from fird._plot import _frequency_scale
 from fird._response import (
     _chirp_integral,
     _DelayTarget,
@@ -401,6 +404,7 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         plot_db: bool = False,
         **kwargs: object,
@@ -412,6 +416,8 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         plot_db : :class:`bool`, default: False
@@ -420,6 +426,7 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         values = _plot_mag(self.desired_values, False, plot_db)
         self._plot_curve(ax, values, frequency_scale, kwargs)
 
@@ -487,6 +494,7 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         plot_db: bool = False,
         **kwargs: object,
@@ -498,6 +506,8 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         plot_db : :class:`bool`, default: False
@@ -506,6 +516,7 @@ class PowerLeastSquaresObjective(_MagnitudeTarget, Objective):  # numpydoc ignor
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         values = self.desired_values
         if plot_db:
             with np.errstate(divide="ignore"):
@@ -1041,6 +1052,7 @@ class ChromaticDispersionObjective(Objective):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         physical_order: int | None = None,
         frequency_scale: float = np.pi,
         **kwargs: object,
@@ -1052,6 +1064,8 @@ class ChromaticDispersionObjective(Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         physical_order : :class:`int`, optional
             Filter order including period expansion. Required when the target delay is implicit.
         frequency_scale : :class:`float`, default: :math:`\pi`
@@ -1060,6 +1074,7 @@ class ChromaticDispersionObjective(Objective):
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         delay = self.delay
         if delay is None:
             if physical_order is None or physical_order < 0:
@@ -1252,6 +1267,8 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
     fird.objective.FunctionLinearObjective
     """
 
+    _response_multiplier = 1.0
+
     __slots__ = ("_desired_value_points", "_frequencies", "_weight_points")
 
     def __init__(
@@ -1291,7 +1308,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
             self._frequencies,
             self._desired_value_points,
             self._weight_points,
-            mag_response,
+            mag_response * self._response_multiplier,
             strict=True,
         ):
             basis = _fir_basis(
@@ -1345,16 +1362,19 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
             )
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
-        return LinearConstraint(
+        converted = LinearConstraint(
             self._frequencies,
             self._desired_value_points,
             bound / self._weight_points,
         )
+        converted._response_multiplier = self._response_multiplier
+        return converted
 
     def plot(
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1369,6 +1389,8 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             The Axes to plot in.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiply the frequency values (normalized 0 to 1) when plotting.
         zero_phase : :class:`bool`, default: False
@@ -1382,6 +1404,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to Matplotlib :meth:`~matplotlib.axes.Axes.plot`.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         if desired_line is not None:
             ax.plot(
                 self._frequencies * frequency_scale,
@@ -1586,6 +1609,27 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         energy = (upper - lower) * (w0 * d0**2 + (w0 * d1**2 + 2 * w1 * d0 * d1) / 3)
         return cross, float(energy)
 
+    def _band_moments(
+        self,
+        rates: np.ndarray,
+        lower: float,
+        upper: float,
+        desired: np.ndarray,
+        weights: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        moments = _exponential_moments(rates, lower, upper)
+        w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
+        weighted_cosine = (w0 * moments[0] + w1 * moments[1]).real
+        desired_moments, desired_energy = self._target_integrals(
+            rates,
+            lower,
+            upper,
+            desired,
+            weights,
+            moments=moments,
+        )
+        return weighted_cosine, desired_moments, desired_energy
+
     def expression(
         self,
         problem: pyo.ConcreteModel,
@@ -1672,22 +1716,15 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         ):
             if not np.any(weights):
                 continue
-            moments = _exponential_moments(rates, lower, upper)
-            w0, w1 = np.mean(weights), (weights[1] - weights[0]) / 2
-            weighted_cosine = (w0 * moments[0] + w1 * moments[1]).real
+            weighted_cosine, cross, desired_energy = self._band_moments(
+                rates, lower, upper, desired, weights
+            )
+            desired_moments = cross[harmonics]
             gram = (
                 weighted_cosine[differences]
                 + (1 if even_symmetry else -1) * weighted_cosine[sums]
             ) / 2
             quadratic += amplitude[:, None] * amplitude[None, :] * gram
-            desired_moments, desired_energy = self._target_integrals(
-                rates[harmonics],
-                lower,
-                upper,
-                desired,
-                weights,
-                moments=moments[:, harmonics],
-            )
             linear += amplitude * (
                 desired_moments.real if even_symmetry else desired_moments.imag
             )
@@ -1742,6 +1779,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1756,6 +1794,8 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         zero_phase : :class:`bool`, default: False
@@ -1769,6 +1809,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired, weights in zip(
             self._bound_pairs, self._desired_values_pairs, self._weights, strict=True
         ):
@@ -1979,6 +2020,7 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -1993,6 +2035,8 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Axes in which to plot.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         zero_phase : :class:`bool`, default: False
@@ -2006,6 +2050,7 @@ class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`~matplotlib.axes.Axes.plot`.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lower, upper), desired in zip(
             self._bound_pairs, self._desired_values_pairs, strict=True
         ):
@@ -2178,6 +2223,7 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -2186,6 +2232,7 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
         **kwargs,  # noqa: ANN003
     ) -> None:
         # doc-string inherited
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for bounds, desired in zip(
             self._bound_pairs,
             self._desired_values_pairs,
@@ -2296,6 +2343,7 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         zero_phase: bool = False,
         desired_line: str | None = "g",
@@ -2304,6 +2352,7 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
         **kwargs,  # noqa: ANN003
     ) -> None:
         # doc-string inherited
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
@@ -2998,3 +3047,135 @@ class SPTTermObjective(Objective):
         from fird.constraint import SPTTermConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
         return SPTTermConstraint(bound, component=self.component)
+
+
+class CICDroopLinearObjective(LinearObjective):
+    """
+    Minimize sampled peak CIC compensation error.
+
+    Parameters
+    ----------
+    decimation : :class:`int`
+        CIC decimation factor.
+    stages : :class:`int`
+        Number of cascaded integrator-comb stages.
+    differential_delay : :class:`int`, optional
+        Comb differential delay at the output rate, default one.
+    passband, stopband : :class:`tuple` of :class:`float`, optional
+        Band endpoints normalized to output Nyquist. Omitted bands are ignored.
+    stopband_response : {"compensator", "cascade"}, optional
+        Apply the stopband specification to the compensator alone (default)
+        or the combined CIC and compensator. The passband always targets
+        unity for the DC-normalized, delay-removed cascade.
+    passband_weight, stopband_weight : :class:`float`, optional
+        Nonnegative weights, default one and zero respectively. A zero weight
+        ignores a band and does not impose a bound.
+    points : :class:`int`, optional
+        Number of equally spaced samples per band, including endpoints.
+    """
+
+    def __init__(
+        self,
+        decimation: int,
+        stages: int,
+        *,
+        differential_delay: int = 1,
+        passband: tuple[float, float] | None = None,
+        stopband: tuple[float, float] | None = None,
+        stopband_response: Literal["compensator", "cascade"] = "compensator",
+        passband_weight: float = 1,
+        stopband_weight: float = 0,
+        points: int = 1000,
+    ) -> None:
+        bands = _CICBands(
+            decimation,
+            stages,
+            differential_delay,
+            passband=passband,
+            stopband=stopband,
+            stopband_response=stopband_response,
+            pass_value=passband_weight,
+            stop_value=stopband_weight,
+        )
+        frequencies, targets, values, multiplier = bands.samples(points, objective=True)
+        super().__init__(frequencies, targets, values)
+        self._cic = bands
+        self._response_multiplier = multiplier
+
+
+class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
+    """
+    Minimize integrated squared CIC compensation error.
+
+    Parameters
+    ----------
+    decimation : :class:`int`
+        CIC decimation factor.
+    stages : :class:`int`
+        Number of cascaded integrator-comb stages.
+    differential_delay : :class:`int`, optional
+        Comb differential delay at the output rate, default one.
+    passband, stopband : :class:`tuple` of :class:`float`, optional
+        Band endpoints normalized to output Nyquist. Omitted bands are ignored.
+    stopband_response : {"compensator", "cascade"}, optional
+        Apply the stopband specification to the compensator alone (default)
+        or the combined CIC and compensator. The passband always targets
+        unity for the DC-normalized, delay-removed cascade.
+    passband_weight, stopband_weight : :class:`float`, optional
+        Nonnegative weights, default one and zero respectively. A zero weight
+        ignores a band and does not impose a bound.
+    """
+
+    def __init__(
+        self,
+        decimation: int,
+        stages: int,
+        *,
+        differential_delay: int = 1,
+        passband: tuple[float, float] | None = None,
+        stopband: tuple[float, float] | None = None,
+        stopband_response: Literal["compensator", "cascade"] = "compensator",
+        passband_weight: float = 1,
+        stopband_weight: float = 0,
+    ) -> None:
+        bands = _CICBands(
+            decimation,
+            stages,
+            differential_delay,
+            passband=passband,
+            stopband=stopband,
+            stopband_response=stopband_response,
+            pass_value=passband_weight,
+            stop_value=stopband_weight,
+        )
+        self._cic = bands
+        self._cascade_bands = {edges for edges, _, cascade, _ in bands.bands if cascade}
+        edges, targets, _, weights = zip(*bands.bands, strict=True)
+        if not any(weights):
+            raise ValueError(
+                "at least one active objective band needs a positive weight"
+            )
+        super().__init__(np.ravel(edges), targets, weights)
+
+    def _band_moments(
+        self,
+        rates: np.ndarray,
+        lower: float,
+        upper: float,
+        desired: np.ndarray,
+        weights: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        if (lower, upper) not in self._cascade_bands:
+            return super()._band_moments(rates, lower, upper, desired, weights)
+
+        def integrand(f: float) -> np.ndarray:
+            cic = self._cic.response(f)
+            kernel = np.exp(1j * rates * f) * cic
+            return np.stack((kernel * cic, kernel))
+
+        gram, cross = _quad_vec(integrand, lower, upper)[0] * weights[0]
+        return (
+            gram.real,
+            cross * desired[0],
+            (upper - lower) * weights[0] * desired[0] ** 2,
+        )

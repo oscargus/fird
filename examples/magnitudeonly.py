@@ -48,14 +48,18 @@ assert np.min(abs(response)) > 0.4 - 1e-5
 assert np.max(abs(response)) < 1.1 + 1e-5
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
-axes[0].plot(frequencies, abs(response) ** 2, label="Designed")
+designer.plot_frequency_response(axes[0], frequencies, mode="power", label="Designed")
 objective.plot(
     axes[0], frequency_scale=1, markersize=2, linewidth=0.6, label="Target power"
 )
-axes[0].set(xlabel="Frequency / Nyquist", ylabel="Normalized power")
+axes[0].set(
+    xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Normalized power"
+)
 axes[0].legend()
-axes[1].plot(frequencies, np.unwrap(np.angle(response)))
-axes[1].set(xlabel="Frequency / Nyquist", ylabel="Phase (rad)")
+designer.plot_frequency_response(axes[1], frequencies, mode="phase")
+axes[1].set(
+    xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Phase (rad)"
+)
 designer.plot_impulse_response(axes[2])
 axes[2].set(xlabel="Tap index", ylabel="Coefficient (gain included)")
 for ax in axes:

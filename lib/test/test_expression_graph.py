@@ -38,6 +38,13 @@ def test_repeated_filter_in_cascade_has_separate_signal_paths() -> None:
     assert "n2 -> n3" in graph
 
 
+def test_one_tap_filter_omits_frequency_argument() -> None:
+    pytest.importorskip("graphviz")
+    scalar = FIRView(FIRCoefficients(0))
+    graph = scalar.upsample(3).to_graphviz().source
+    assert "label=<H<SUB>1</SUB>>" in graph
+
+
 def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:
     pytest.importorskip("graphviz")
     view = FIRView(FIRCoefficients(4))

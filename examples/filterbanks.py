@@ -10,6 +10,7 @@ the extra channel gives a choice of synthesis filters.
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 
 from fird.multirate import MultirateComponentQuadraticDesigner, MultirateSignal
 
@@ -47,7 +48,11 @@ for label, h, s in zip(("Sum", "Difference"), analysis, haar_taps, strict=True):
     # The two magnitudes coincide; use different line styles to show both.
     ax.plot(f, abs(branch_alias), "-" if label == "Sum" else "--", label=label)
 ax.plot(f, abs(alias), label="Recombined")
-ax.set(xlabel="Normalized output frequency", ylabel="Alias-transfer magnitude")
+ax.set(
+    xlim=(-1, 1),
+    xlabel="Normalized frequency (output Nyquist = 1)",
+    ylabel="Alias-transfer magnitude",
+)
 ax.legend()
 plt.show()
 
@@ -101,6 +106,7 @@ for ax, taps, title in zip(
 ):
     for k, branch in enumerate(taps):
         offset = 0.08 * (k - (len(taps) - 1) / 2)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
         ax.stem(
             np.arange(2) + offset,
             branch,
@@ -109,7 +115,7 @@ for ax, taps, title in zip(
             basefmt=" ",
             label=f"Channel {k + 1}",
         )
-    ax.set(title=title, xlabel="Tap index", xticks=[0, 1])
+    ax.set(title=title, xlabel="Tap index")
     ax.legend()
 axes[0].set_ylabel("Synthesis tap")
 plt.show()

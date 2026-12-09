@@ -86,6 +86,7 @@ class _MagnitudeSpecification:
             )
         self._target_function = desired_values if callable(desired_values) else None
         self.desired_values = self._values(desired_values, "desired_values")
+        self._weight_function = weights if callable(weights) else None
         self.weights = self._values(weights, "weights")
         if np.any(self.weights <= 0):
             raise ValueError("weights must be strictly positive")
@@ -472,6 +473,7 @@ class _MagnitudeDesign:
         log: LogDestination,
         verbose: bool,
         *,
+        solver_options: dict[str, object] | None = None,
         initial_coefficients: npt.ArrayLike | None = None,
     ) -> SolverResults:
         self.taps = self.value = None
@@ -505,7 +507,7 @@ class _MagnitudeDesign:
             solver, solve_options = _start_solver(
                 solver, {id(v) for v in variables.values()}
             )
-        with _solver_logging(solver, log, verbose) as progress:
+        with _solver_logging(solver, log, verbose, solver_options) as progress:
 
             def feasible() -> SolverResults:
                 return self._feasible(

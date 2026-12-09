@@ -18,8 +18,16 @@ o = FunctionLinearObjective([0, 0.3], lambda f: 1 - math.sin(f * math.pi))
 d = FIRDesigner(15, o)
 d.solve()
 fig, ax = plt.subplots()
-freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude")
-o.plot(ax, label="Desired")
+freqz_fir(
+    d.get_impulse_response(),
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    magnitude_scale="linear",
+    style="magnitude",
+)
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(ax, frequency_scale=1, label="Desired")
 ax.legend()
 plt.show()
 
@@ -33,9 +41,17 @@ c = PiecewiseLinearConstraint([0.3, 1], [0, 0], [1])
 d = FIRDesigner(15, o, c)
 d.solve()
 fig, ax = plt.subplots()
-c.plot(ax, desired_line=None, deviation_line="r--")
-freqz_fir(d.get_impulse_response(), ax=ax, magnitude_scale="linear", style="magnitude")
-o.plot(ax, label="Desired")
+c.plot(ax, frequency_scale=1, desired_line=None, deviation_line="r--")
+freqz_fir(
+    d.get_impulse_response(),
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    magnitude_scale="linear",
+    style="magnitude",
+)
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(ax, frequency_scale=1, label="Desired")
 ax.legend()
 plt.show()
 

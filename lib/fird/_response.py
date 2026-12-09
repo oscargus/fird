@@ -12,6 +12,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
+from fird._plot import _frequency_scale
 from fird._specification import _frequency_grid, _sample_indices
 
 if TYPE_CHECKING:
@@ -373,6 +374,7 @@ class _FIRResponseSpecification:
         self,
         ax: "Axes",
         *,
+        fs: float | None = None,
         frequency_scale: float = np.pi,
         component: Literal["real", "imag", "magnitude", "phase"] = "magnitude",
         **kwargs: object,
@@ -384,6 +386,8 @@ class _FIRResponseSpecification:
         ----------
         ax : :class:`~matplotlib.axes.Axes`
             Destination axes.
+        fs : :class:`float`, optional
+            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
         frequency_scale : :class:`float`, default: :math:`\pi`
             Multiplier for frequencies normalized to Nyquist.
         component : {"real", "imag", "magnitude", "phase"}
@@ -392,6 +396,7 @@ class _FIRResponseSpecification:
             Additional `Matplotlib line properties
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
+        frequency_scale = _frequency_scale(fs, frequency_scale)
         target = self._target_values()
         if component == "real":
             values = target.real

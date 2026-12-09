@@ -194,7 +194,10 @@ def _solver_name(solver: object) -> str:
 
 @contextmanager
 def _solver_logging(
-    solver: object, log: LogDestination, verbose: bool = False
+    solver: object,
+    log: LogDestination,
+    verbose: bool = False,
+    solver_options: dict[str, object] | None = None,
 ) -> Iterator[_Progress]:
     """
     Route progress while restoring caller-owned solver options and streams.
@@ -208,6 +211,8 @@ def _solver_logging(
         logger receives redirected solver output and local messages.
     verbose : :class:`bool`, default: False
         Whether to include local debug messages.
+    solver_options : :class:`dict`, optional
+        Native settings to apply temporarily for the solve.
     """
     logger_stream = None
     if log is True or log is False:
@@ -228,7 +233,7 @@ def _solver_logging(
     progress = _Progress(log, verbose)
     options = getattr(solver, "options", None)
     name = _solver_name(solver)
-    settings = _native_options(name, enabled)
+    settings = {**(solver_options or {}), **_native_options(name, enabled)}
     missing = object()
     saved = {}
     config = getattr(solver, "config", None)
@@ -244,7 +249,8 @@ def _solver_logging(
                 saved[key] = options[key] if key in options else missing  # noqa: SIM401 -- ConfigDict.get() returns mutable wrappers.
                 options[key] = value
             if name == "glpk" and enabled and "quiet" in options:
-                saved["quiet"] = options["quiet"]
+                if "quiet" not in saved:
+                    saved["quiet"] = options["quiet"]
                 del options["quiet"]
         if stream is None:
             yield progress

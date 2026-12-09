@@ -102,8 +102,18 @@ for designer, label in [
     (spt, "SPT"),
     (complexity, "Complexity"),
 ]:
-    freqz_fir(designer.get_impulse_response(), ax=ax, style="magnitude", label=label)
-constraint.plot(ax, plot_db=True, desired_line=None, deviation_line="k--")
+    freqz_fir(
+        designer.get_impulse_response(),
+        freq_unit="fs",
+        fs=2,
+        ax=ax,
+        style="magnitude",
+        label=label,
+    )
+    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+constraint.plot(
+    ax, frequency_scale=1, plot_db=True, desired_line=None, deviation_line="k--"
+)
 ax.set_ylim(-60, 5)
 ax.legend()
 plt.show()

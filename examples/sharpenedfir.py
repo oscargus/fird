@@ -11,6 +11,7 @@ redesign that fits the final response while retaining one shared tap bank.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
+from matplotlib.ticker import MaxNLocator
 
 from fird.bound import Bound
 from fird.designer import FIRDesigner
@@ -100,7 +101,12 @@ for ax, (name, title) in zip(axes, panels, strict=True):
     )
     inset.tick_params(labelsize=8)
     ax.indicate_inset_zoom(inset, edgecolor="black")
-    ax.set(title=title, xlabel="Frequency normalized to Nyquist", ylim=(-70, 3))
+    ax.set(
+        title=title,
+        xlim=(0, 1),
+        xlabel="Normalized frequency (Nyquist = 1)",
+        ylim=(-70, 3),
+    )
     ax.legend(loc="lower right")
 axes[0].set_ylabel("Magnitude (dB)")
 plt.show()
@@ -112,6 +118,7 @@ fig, axes = plt.subplots(1, 2, sharey=True, figsize=(9, 3.5), layout="constraine
 for ax, (name, title) in zip(axes, panels, strict=True):
     for (design, label, color), offset in zip(designs, [-0.08, 0.08], strict=True):
         taps = design.get_impulse_response(name)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
         ax.stem(
             np.arange(len(taps)) + offset,
             taps,

@@ -57,9 +57,9 @@ joint = JointFIRDesigner(
 )
 start = {weight: fixed.get_coefficients(weight) for weight in weights}
 start[bank] = subfilter[delay:]
-solver = pyo.SolverFactory("scip_direct")
-solver.options["limits/gap"] = 0.001
-result = joint.solve(solver, initial_coefficients=start)
+result = joint.solve(
+    "scip_direct", solver_options={"limits/gap": 0.001}, initial_coefficients=start
+)
 pyo.assert_optimal_termination(result)
 
 # %%
@@ -79,9 +79,13 @@ for label, design in [("Supplied subfilter", fixed), ("Joint design", joint)]:
     print("Outer weights:", [float(design.get_coefficients(w)[0]) for w in weights])
     ax.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
 print("Joint subfilter:", joint.get_impulse_response("stage"))
-error.plot(ax, frequency_scale=1, plot_db=True, desired_line="k--")
-ax.axvspan(pass_edge, stop_edge, color="0.9", zorder=0)
-ax.set(xlabel="Frequency normalized to Nyquist", ylabel="Magnitude (dB)", ylim=(-65, 3))
+error.plot(ax, frequency_scale=1, plot_db=True, desired_line="k--", plot_range=True)
+ax.set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Magnitude (dB)",
+    ylim=(-65, 3),
+)
 ax.legend()
 plt.show()
 

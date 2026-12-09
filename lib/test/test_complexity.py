@@ -47,8 +47,12 @@ def test_fir_zero_does_not_create_negative_adder_cost(
     )
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.objective_value == 0
-    assert pyo.value(designer._problem.MultiplierAdders[0]) == 0
-    assert pyo.value(designer._problem.StructuralAdders[0]) == 0
+    assert designer.hardware_cost_breakdown == {
+        "multiplier_adders": 0,
+        "structural_adders": 0,
+        "registers": 0,
+    }
+    assert designer.spt_term_counts == dict.fromkeys(range(order // 2 + 1), 0)
 
 
 @pytest.mark.parametrize(
@@ -80,6 +84,13 @@ def test_fir_register_only_omits_spt_and_accepts_real_coefficients() -> None:
     )
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.objective_value == 4
+    taps = designer.get_impulse_response()
+    assert designer.hardware_cost_breakdown == {
+        "multipliers": np.count_nonzero(taps[4:]),
+        "structural_adders": np.count_nonzero(taps) - 1,
+        "registers": 4,
+    }
+    assert designer.spt_term_counts == {}
     assert not hasattr(designer._problem, "SPTTerms")
 
 
@@ -157,6 +168,10 @@ def test_farrow_shared_complexity_limits(register_weight: int) -> None:
     designer.problem.coefficients[1, 2].fix(2)
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.objective_value == 2 + 4 * register_weight
+    expected = {"structural_adders": 2, "multiplier_adders": 0}
+    if register_weight:
+        expected["registers"] = 4
+    assert designer.hardware_cost_breakdown == expected
     assert hasattr(designer.problem, "subfilter_orders") == bool(register_weight)
     assert len(designer.problem.ComplexityActive) == 2
 

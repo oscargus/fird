@@ -61,7 +61,7 @@ passband_ax.set(xlim=(0, passband_edge), title="Passband")
 passband_ax.grid(True)
 axes[1].set(ylabel="Magnitude (dB)", ylim=(-120, 5))
 for ax in axes:
-    ax.set_xlabel("Frequency normalized to Nyquist")
+    ax.set(xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)")
     ax.grid(True)
     ax.legend()
 plt.show()

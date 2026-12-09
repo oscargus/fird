@@ -96,23 +96,30 @@ for power, coefficients in enumerate(sparse.get_subfilters()):
 # continuous-frequency or continuous-delay guarantee.
 fine_frequencies = np.linspace(*specification.frequency_bounds, 401)
 fine_delays = np.linspace(*specification.delay_bounds, 101)
-target = specification.target_response(
-    fine_frequencies, fine_delays, base_delay=accurate.base_delay
-)
 fig, (error_ax, count_ax) = plt.subplots(1, 2, figsize=(10, 4))
 for designer, label, displacement in [
     (accurate, "Minimum error", -0.18),
     (sparse, "Minimum fixed-point taps", 0.18),
 ]:
-    errors = np.abs(designer.frequency_response(fine_frequencies, fine_delays) - target)
+    errors = np.abs(designer.response_error(fine_frequencies, delays=fine_delays))
     print(f"{label}, dense-grid peak error: {np.max(errors):.6g}")
-    error_ax.plot(fine_frequencies, np.max(errors, axis=1), label=label)
+    designer.plot_response_error(
+        error_ax,
+        fine_frequencies,
+        delays=fine_delays,
+        over_delays="peak",
+        label=label,
+    )
     counts = [np.count_nonzero(np.abs(c) > 1e-6) for c in designer.get_subfilters()]
     count_ax.bar(
         np.arange(len(lengths)) + displacement, counts, width=0.36, label=label
     )
 error_ax.axhline(error_bound, color="k", linestyle="--", label="Sparse design bound")
-error_ax.set(xlabel="Frequency / Nyquist", ylabel="Peak complex error over delay")
+error_ax.set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Peak complex error over delay",
+)
 error_ax.legend()
 error_ax.grid()
 count_ax.set(
@@ -145,7 +152,10 @@ for ax, designer, title in zip(
         frequency, samples = group_delay((taps, [1]), w=fine_frequencies, fs=2)
         ax.plot(frequency, samples, color=color, label=f"{delay:.1f}")
     ax.set(
-        title=title, xlabel="Frequency / Nyquist", yticks=designer.base_delay + delays
+        title=title,
+        xlim=(0, 1),
+        xlabel="Normalized frequency (Nyquist = 1)",
+        yticks=designer.base_delay + delays,
     )
     ax.grid(axis="y", alpha=0.4)
 axes[0].set_ylabel("Group delay (samples)")

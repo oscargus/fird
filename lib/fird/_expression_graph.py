@@ -83,8 +83,10 @@ def _blocks(graph: Digraph) -> tuple[Callable[..., str], Callable[..., str]]:
                 label += f"<BR/>{_TIMES} {expr.gain:g}"
         else:
             index = filters.setdefault(expr, len(filters) + 1)
-            argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
-            label = f"H<SUB>{index}</SUB>({argument})"
+            label = f"H<SUB>{index}</SUB>"
+            if expr._layout()[0] > 1:
+                argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
+                label += f"({argument})"
         return block(source, f"<{label}>")
 
     return node, draw

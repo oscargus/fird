@@ -11,6 +11,7 @@ the input rate. Both stages are unknown in the same optimization.
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 
 from fird.multirate import MultirateComponentMinimaxDesigner, MultirateSignal
 
@@ -77,9 +78,14 @@ for delta in np.linspace(-0.5, 0.5, 17):
     if delta in (-0.5, 0.0, 0.375):
         axes[0].plot(check_f, error, label=f"Shift {delta:g}")
     if delta == 0.375:
+        axes[1].xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
         axes[1].stem(np.arange(len(reduced)), reduced)
 print(f"Dense-grid peak complex error: {peak:.6f}")
-axes[0].set(xlabel="Normalized input frequency", ylabel="Complex-error magnitude")
+axes[0].set(
+    xlim=(0, 1),
+    xlabel="Normalized frequency (input Nyquist = 1)",
+    ylabel="Complex-error magnitude",
+)
 axes[0].legend()
 axes[1].set(xlabel="Input-rate lag", ylabel="Impulse response (shift 0.375)")
 plt.show()

@@ -75,7 +75,8 @@ for column, delay in enumerate(delays):
     error_ax.plot(frequencies, errors[:, column], label=label, linestyle=linestyle)
 delay_ax.set(ylabel="Group delay (samples)", title="Group delay (dotted: target)")
 error_ax.set(
-    xlabel="Frequency / Nyquist",
+    xlim=(0, 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Complex-error magnitude",
     title="Complex error at each delay",
 )

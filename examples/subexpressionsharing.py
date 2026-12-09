@@ -36,9 +36,9 @@ designer = FIRDesigner(
 )
 pyo.assert_optimal_termination(designer.solve())
 h = designer.get_impulse_response()
-block = designer.problem.Sharing
-print(f"Shared multiplier adders: {pyo.value(block.multiplier_adders):g}")
-print(f"Structural adders: {pyo.value(block.structural_adders):g}")
+cost = designer.hardware_cost_breakdown
+print(f"Shared multiplier adders: {cost['multiplier_adders']}")
+print(f"Structural adders: {cost['structural_adders']}")
 print(f"Total adders with sharing: {designer.objective_value:g}")
 
 # %%
@@ -75,6 +75,8 @@ magnitude = magnitude_response(h, frequencies)
 fig, axes = plt.subplots(2, 1, layout="constrained")
 axes[0].plot(frequencies, magnitude)
 specification.plot(axes[0], frequency_scale=1, desired_line=None, deviation_line="r--")
-axes[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
+axes[0].set(
+    xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude"
+)
 designer.plot_impulse_response(axes[1])
 plt.show()

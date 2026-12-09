@@ -155,3 +155,9 @@ def test_complex_farrow_stems() -> None:
     real, imag = combined.containers
     np.testing.assert_allclose(real.markerline.get_ydata(), [1, 4], atol=1e-5)
     np.testing.assert_allclose(imag.markerline.get_ydata(), [2, 1], atol=1e-5)
+    lines = designer.plot_frequency_response(
+        Figure().subplots(), frequencies, delays, mode="phase"
+    )
+    phases = np.unwrap(np.angle(target), axis=0)
+    for line, expected in zip(lines, phases.T, strict=True):
+        np.testing.assert_allclose(line.get_ydata(), expected, atol=1e-5)

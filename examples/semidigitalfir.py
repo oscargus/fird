@@ -135,7 +135,7 @@ axes[1].set(
     ylim=(-140, stopband_level_db + 10),
 )
 for ax in axes:
-    ax.set_xlabel("Frequency normalized to Nyquist")
+    ax.set(xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)")
     ax.legend()
     ax.grid(True)
 plt.show()

@@ -64,10 +64,9 @@ designer = JointFIRDesigner(
     total.objective(stopband),
     [p.constraint(unity_dc), m.constraint(unity_dc), total.constraint(passband)],
 )
-solver = pyo.SolverFactory("scip_direct")
-solver.options["limits/time"] = 10
 result = designer.solve(
-    solver,
+    "scip_direct",
+    solver_options={"limits/time": 10},
     initial_coefficients={prototype: hp[len(hp) // 2 :], mask: hm[len(hm) // 2 :]},
 )
 print(f"IFIR termination: {result.solver.termination_condition}")
@@ -83,25 +82,33 @@ print(
 )
 print(f"Dense-grid stopband peak: {np.max(response[frequencies >= 0.1]):.6g}")
 fig, ax = plt.subplots()
-freqz_fir(initial_response, ax=ax, style="magnitude", label="Sequential design")
+freqz_fir(
+    initial_response,
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    style="magnitude",
+    label="Sequential design",
+)
 freqz_fir(
     designer.get_impulse_response("total"),
+    freq_unit="fs",
+    fs=2,
     ax=ax,
     style="magnitude",
     label="Joint design",
 )
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
 ax.set_ylim(-70, 10)
 ax.legend(loc="lower right")
 passband_ax = ax.inset_axes([0.38, 0.62, 0.56, 0.30])
 for line in ax.lines:
     passband_ax.plot(line.get_xdata(), line.get_ydata(), color=line.get_color())
-stopband.plot(ax, desired_line=None, plot_range=True)
-passband.plot(passband_ax, plot_db=True, deviation_line="r--")
-passband_ax.set_xlim(0, 0.06 * np.pi)
+stopband.plot(ax, frequency_scale=1, desired_line=None, plot_range=True)
+passband.plot(passband_ax, frequency_scale=1, plot_db=True, deviation_line="r--")
+passband_ax.set_xlim(0, 0.06)
 passband_ax.set_ylim(-0.2, 0.2)
-passband_ax.set_xticks(
-    [0, 0.03 * np.pi, 0.06 * np.pi], ["0", r"$0.03\pi$", r"$0.06\pi$"]
-)
+passband_ax.set_xticks([0, 0.03, 0.06], ["0", "0.03", "0.06"])
 passband_ax.tick_params(labelsize=8)
 ax.indicate_inset_zoom(passband_ax, edgecolor="black")
 plt.show()
@@ -117,8 +124,18 @@ for title, sequential_taps, joint_taps in [
     ("Masking filter", hm, designer.get_impulse_response("mask")),
 ]:
     fig, ax = plt.subplots()
-    freqz_fir(sequential_taps, ax=ax, style="magnitude", label="Sequential design")
-    freqz_fir(joint_taps, ax=ax, style="magnitude", label="Joint design")
+    freqz_fir(
+        sequential_taps,
+        freq_unit="fs",
+        fs=2,
+        ax=ax,
+        style="magnitude",
+        label="Sequential design",
+    )
+    freqz_fir(
+        joint_taps, freq_unit="fs", fs=2, ax=ax, style="magnitude", label="Joint design"
+    )
+    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
     ax.set_title(title)
     ax.set_ylim(-70, 10)
     ax.legend()

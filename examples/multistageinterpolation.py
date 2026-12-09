@@ -10,7 +10,6 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
 from fird.bound import Bound
@@ -36,13 +35,14 @@ h1 = firststage_designer.get_impulse_response()
 # %%
 # Plot the magnitude response of the first-stage filter.
 fig, ax = plt.subplots()
-freqz_fir(h1, ax=ax, style="magnitude")
+freqz_fir(h1, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
 axins = ax.inset_axes(
     [0.2, 0.6, 0.6, 0.3],
 )
 ax.set_ylim((-100, 5))
-freqz_fir(h1, ax=axins, style="magnitude")
-axins.set_xlim(0, 0.4 * np.pi)
+freqz_fir(h1, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -66,17 +66,18 @@ print(
 # Plot the different filters and the total response
 combined = np.convolve(upsampled_h1, h2)
 fig, ax = plt.subplots()
-freqz_fir(upsampled_h1, ax=ax, style="magnitude")
-freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(combined, ax=ax, style="magnitude")
-total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+freqz_fir(upsampled_h1, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(h2, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(combined, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+total_objective.plot(ax=ax, frequency_scale=1, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
 axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
-freqz_fir(upsampled_h1, ax=axins, style="magnitude")
-freqz_fir(h2, ax=axins, style="magnitude")
-freqz_fir(combined, ax=axins, style="magnitude")
-total_constraint.plot(ax=axins, plot_db=True)
-axins.set_xlim(0, 0.2 * math.pi)
+freqz_fir(upsampled_h1, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(h2, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(combined, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, frequency_scale=1, plot_db=True)
+axins.set_xlim(0, 0.2)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -99,13 +100,14 @@ print(
 # %%
 # Plot the new and old first-stage filters.
 fig, ax = plt.subplots()
-freqz_fir(h1_new, ax=ax, style="magnitude")
-freqz_fir(h1, ax=ax, style="magnitude")
+freqz_fir(h1_new, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(h1, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
 ax.set_ylim((-100, 5))
 axins = ax.inset_axes([0.2, 0.6, 0.6, 0.3])
-freqz_fir(h1_new, ax=axins, style="magnitude")
-freqz_fir(h1, ax=axins, style="magnitude")
-axins.set_xlim(0, 0.4 * math.pi)
+freqz_fir(h1_new, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(h1, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+axins.set_xlim(0, 0.4)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -118,17 +120,18 @@ upsampled_h1_new = expand(h1_new, 2)
 combined_new = np.convolve(upsampled_h1_new, h2)
 
 fig, ax = plt.subplots()
-freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
-freqz_fir(h2, ax=ax, style="magnitude")
-freqz_fir(combined_new, ax=ax, style="magnitude")
-total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+freqz_fir(upsampled_h1_new, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(h2, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(combined_new, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+total_objective.plot(ax=ax, frequency_scale=1, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
 axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
-freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
-freqz_fir(h2, ax=axins, style="magnitude")
-freqz_fir(combined_new, ax=axins, style="magnitude")
-total_constraint.plot(ax=axins, plot_db=True)
-axins.set_xlim(0, 0.2 * np.pi)
+freqz_fir(upsampled_h1_new, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(h2, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(combined_new, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, frequency_scale=1, plot_db=True)
+axins.set_xlim(0, 0.2)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -150,17 +153,18 @@ print(
 # Plot the different filters and the total response.
 combined = np.convolve(upsampled_h1_new, h2_new)
 fig, ax = plt.subplots()
-freqz_fir(upsampled_h1_new, ax=ax, style="magnitude")
-freqz_fir(h2_new, ax=ax, style="magnitude")
-freqz_fir(combined, ax=ax, style="magnitude")
-total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+freqz_fir(upsampled_h1_new, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(h2_new, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+freqz_fir(combined, freq_unit="fs", fs=2, ax=ax, style="magnitude")
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+total_objective.plot(ax=ax, frequency_scale=1, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
 axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
-freqz_fir(upsampled_h1_new, ax=axins, style="magnitude")
-freqz_fir(h2_new, ax=axins, style="magnitude")
-freqz_fir(combined, ax=axins, style="magnitude")
-total_constraint.plot(ax=axins, plot_db=True)
-axins.set_xlim(0, 0.2 * math.pi)
+freqz_fir(upsampled_h1_new, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(h2_new, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(combined, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, frequency_scale=1, plot_db=True)
+axins.set_xlim(0, 0.2)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
@@ -194,10 +198,9 @@ joint = JointFIRDesigner(
     overall.objective(total_objective),
     overall.constraint(total_constraint),
 )
-solver = pyo.SolverFactory("scip_direct")
-solver.options["limits/time"] = 15
 result = joint.solve(
-    solver,
+    "scip_direct",
+    solver_options={"limits/time": 15},
     initial_coefficients={
         first_bank: h1_new[len(h1_new) // 2 :],
         second_bank: h2_new[len(h2_new) // 2 :],
@@ -218,8 +221,18 @@ print(
 )
 print(f"Dense-grid stopband peak: {np.max(response_joint[stop_samples]):.6g}")
 fig, ax = plt.subplots()
-freqz_fir(combined, ax=ax, style="magnitude", label="Alternating design")
-freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint re-optimization")
+freqz_fir(
+    combined, freq_unit="fs", fs=2, ax=ax, style="magnitude", label="Alternating design"
+)
+freqz_fir(
+    combined_joint,
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    style="magnitude",
+    label="Joint re-optimization",
+)
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
 ax.set_ylim(-140, 5)
 ax.legend()
 plt.show()
@@ -231,18 +244,35 @@ h1_joint = joint.get_impulse_response("first")
 h2_joint = joint.get_impulse_response("second")
 upsampled_h1_joint = expand(h1_joint, 2)
 fig, ax = plt.subplots()
-freqz_fir(upsampled_h1_joint, ax=ax, style="magnitude", label="First stage (upsampled)")
-freqz_fir(h2_joint, ax=ax, style="magnitude", label="Second stage")
-freqz_fir(combined_joint, ax=ax, style="magnitude", label="Joint cascade")
-total_objective.plot(ax=ax, plot_db=True, plot_range=True)
+freqz_fir(
+    upsampled_h1_joint,
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    style="magnitude",
+    label="First stage (upsampled)",
+)
+freqz_fir(
+    h2_joint, freq_unit="fs", fs=2, ax=ax, style="magnitude", label="Second stage"
+)
+freqz_fir(
+    combined_joint,
+    freq_unit="fs",
+    fs=2,
+    ax=ax,
+    style="magnitude",
+    label="Joint cascade",
+)
+ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+total_objective.plot(ax=ax, frequency_scale=1, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
 ax.legend()
 axins = ax.inset_axes([0.1, 0.1, 0.6, 0.3])
-freqz_fir(upsampled_h1_joint, ax=axins, style="magnitude")
-freqz_fir(h2_joint, ax=axins, style="magnitude")
-freqz_fir(combined_joint, ax=axins, style="magnitude")
-total_constraint.plot(ax=axins, plot_db=True)
-axins.set_xlim(0, 0.2 * math.pi)
+freqz_fir(upsampled_h1_joint, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(h2_joint, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+freqz_fir(combined_joint, freq_unit="fs", fs=2, ax=axins, style="magnitude")
+total_constraint.plot(ax=axins, frequency_scale=1, plot_db=True)
+axins.set_xlim(0, 0.2)
 axins.set_ylim(-0.1, 0.1)
 axins.xaxis.label.set_visible(False)
 axins.yaxis.label.set_visible(False)
