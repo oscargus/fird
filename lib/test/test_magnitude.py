@@ -161,7 +161,7 @@ def test_infeasible_masks_and_unread_solution() -> None:
     "kwargs",
     [
         {"fractional_bits": 8},
-        {"coefficient_domain": "complex"},
+        {"coefficient_domain": "invalid"},
         {"unity_gain": False},
         {"period": 2},
         {"cascade_filter": [1]},
@@ -294,7 +294,7 @@ def test_piecewise_sampling_and_conversions() -> None:
     [
         ([], [], 2),
         ([0], [1], 2),
-        ([-1, 1], [1, 1], 2),
+        ([-1.1, 1], [1, 1], 2),
         ([0.5, 0], [1, 1], 2),
         ([0, 1], [1, 2, 3], 2),
         ([0, 1], [1, -1], 2),

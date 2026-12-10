@@ -13,14 +13,14 @@ motivates designing all configurations together. Joint FIR design also supports
 partially shared filters, prescribed zero patterns, and fixed linear
 combinations of several banks.
 
-Views form :ref:`fir-interconnections` using cascades,
+Real linear-phase views form :ref:`fir-interconnections` using cascades,
 aligned parallel sums and differences, coefficient upsampling, and explicit
 delays. These interconnections support nonlinear joint optimization with
 coefficient warm starts and specifications on both stages and complete systems.
 
-This interface supports fixed mappings, fixed gains, and structurally
-linear-phase FIR views and interconnections. Optimized tap placement, adaptive
-gains, and arbitrary nonlinear-phase responses are outside its scope.
+Complex banks support fixed mappings and fixed gains, including separate
+specifications at positive and negative frequencies. Optimized tap placement
+and adaptive gains are outside the scope of joint design.
 
 A bound on a :class:`~fird.objective.MinimaxObjective` can replace the
 objective itself: pass ``old_objective.to_constraint(bound)`` among the
@@ -31,11 +31,12 @@ Bindings on constituent views, cascades or coefficient banks are preserved.
 Coefficient banks and views
 ---------------------------
 
-:class:`~fird.joint.FIRCoefficients` describes a linear-phase prototype and its
+:class:`~fird.joint.FIRCoefficients` describes an FIR prototype and its
 independent coefficient variables. A bank is shared by object identity: reuse
 the same bank object to share coefficients. Separate banks remain independent
 even with identical settings. Bounds and returned independent arrays use the
-center-out ordering of :class:`~fird.bound.Bound`. Indexing and slicing a bank
+center-out ordering of :class:`~fird.bound.Bound` for symmetry-reduced banks,
+and causal order for unrestricted banks. Indexing and slicing a bank
 instead use its full left-to-right impulse-response tap sequence, with symmetry
 and antisymmetry already included.
 
@@ -47,9 +48,20 @@ A :class:`~fird.joint.FIRView` references a fixed tap map. For bank variables
    \mathbf h_m=T_m\mathbf c.
 
 The map may select, repeat, omit, change signs, scale, or linearly combine
-bank coefficients. Structural symmetry or antisymmetry is required. Invalid
+bank coefficients. Real-only views require structural symmetry or antisymmetry. Invalid
 maps are rejected; equality of independently allocated variables is not
 assumed. Decimation offsets and prototype parity can affect symmetry.
+
+For example, ``bank = FIRCoefficients(7, coefficient_domain="complex")``
+defines eight independent complex taps. ``FIRView(bank)`` and
+``FIRView(bank.decimate(2))`` share both components at the selected indices.
+Bind :class:`~fird.objective.ResponseLeastSquaresObjective` or
+:class:`~fird.constraint.ResponseErrorConstraint` to each view on its own
+signed frequency grid. Bounds use :class:`~fird.bound.ComplexBound` in
+physical units; the bank's fractional precision applies to both components.
+Complex banks support nonzero, norm and SPT specifications, not real FIR
+hardware costs or signed-amplitude specifications. Use named views rather
+than linear-phase interconnection or multirate expressions for complex banks.
 
 Banks, tap maps and views have immutable settings. Cascade arrays are copied.
 The designer snapshots the filter-name mapping. The same view may have several

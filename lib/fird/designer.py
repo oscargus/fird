@@ -68,6 +68,23 @@ if TYPE_CHECKING:
     from fird.bound import Bound, ComplexBound
 
 
+def _complex_fixed_array(
+    native: np.ndarray, fractional_bits: int
+) -> apy.APyCFixedArray:
+    real, imag = np.rint(native.real), np.rint(native.imag)
+    bits = max(
+        (int(v) if v >= 0 else ~int(v)).bit_length() + 1
+        for component in (real, imag)
+        for v in component
+    )
+    return (
+        apy.APyCFixedArray.from_complex(
+            real + 1j * imag, bits=max(fractional_bits + 1, bits), frac_bits=0
+        )
+        >> fractional_bits
+    )
+
+
 def _constraint_list(
     constraints: Constraint | Sequence[Constraint] | None,
 ) -> list[Constraint]:
@@ -126,7 +143,7 @@ class FIRDesigner:
         designs require response-error, L2 tap, or SPT objectives and constraints.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
     phase : {"unrestricted", "minimum"}, optional
-        Select magnitude-only design with real coefficients, explicit
+        Select magnitude-only design with real or complex coefficients, explicit
         ``symmetry="none"``, fixed gain, unit period, no cascade,
         and standalone magnitude/power specifications. Minimum phase verifies
         all zeros lie inside the unit circle. The tap formulation supports
@@ -272,7 +289,7 @@ class FIRDesigner:
             ):
                 raise ValueError("filter_order must be a nonnegative integer")
             if (
-                coefficient_domain != "real"
+                coefficient_domain not in ("real", "complex")
                 or symmetry != "none"
                 or even_symmetry is not None
                 or unity_gain is not True
@@ -282,7 +299,7 @@ class FIRDesigner:
                 or cascade_filter is not None
             ):
                 raise ValueError(
-                    'magnitude modes require real coefficients, symmetry="none", '
+                    'magnitude modes require real or complex coefficients, symmetry="none", '
                     "fixed gain, period=1, and no cascade"
                 )
             if fractional_bits is not None:
@@ -330,9 +347,10 @@ class FIRDesigner:
                 bounds=bounds,
                 formulation=formulation,
                 minimum_phase_radius=minimum_phase_radius,
+                complex_taps=coefficient_domain == "complex",
             )
             self._problem = self._magnitude.model
-            self._coefficient_domain = "real"
+            self._coefficient_domain = coefficient_domain
             self._symmetry = "none"
             self._gain = gain
             self._period = period
@@ -847,6 +865,10 @@ class FIRDesigner:
                 raise ValueError(
                     "APyTypes impulse response requires fixed-point coefficients."
                 )
+            if self._coefficient_domain == "complex":
+                return _complex_fixed_array(
+                    taps * 2**self._fractional_bits, self._fractional_bits
+                )
             integers = [round(float(v) * 2**self._fractional_bits) for v in taps]
             bits = max((v if v >= 0 else ~v).bit_length() + 1 for v in integers)
             return (
@@ -873,20 +895,7 @@ class FIRDesigner:
             impulse_response = np.hstack((left, coeffs))
         if apytypes:
             if self._coefficient_domain == "complex":
-                real = np.rint(impulse_response.real)
-                imag = np.rint(impulse_response.imag)
-                required_bits = max(
-                    (int(value) if value >= 0 else ~int(value)).bit_length() + 1
-                    for component in (real, imag)
-                    for value in component
-                )
-                apy_coeffs = apy.APyCFixedArray.from_complex(
-                    real + 1j * imag,
-                    bits=max(self._fractional_bits + 1, required_bits),
-                    frac_bits=0,
-                )
-                apy_coeffs >>= self._fractional_bits
-                return apy_coeffs
+                return _complex_fixed_array(impulse_response, self._fractional_bits)
             int_coeffs = np.rint(impulse_response).astype(np.int64)
             # Include enough signed bits for the actual coefficients, which may
             # reach or exceed one when a coefficient gain is used.
@@ -1226,7 +1235,12 @@ class FIRDesigner:
                 ):
                     raise IndexError("tap index out of range")
                 scale = 1 if self._fractional_bits is None else 2**self._fractional_bits
-                return self._problem.Coefficients[tap] / scale, 0
+                imag = (
+                    self._problem.CoefficientsImag[tap] / scale
+                    if self._coefficient_domain == "complex"
+                    else 0
+                )
+                return self._problem.Coefficients[tap] / scale, imag
             raise ValueError(
                 "tap constraints are unavailable in autocorrelation magnitude modes"
             )

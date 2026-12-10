@@ -94,7 +94,8 @@ mathematical meaning differs; avoid a duplicate hierarchy of complex designers.
 
 Continuous and fixed-point complex response design is implemented.
 Complex hardware-cost models,
-sharing, and joint-filter complex design remain future work. Reject unsupported
+and hardware subexpression sharing remain future work. Joint FIR coefficient
+banks and decimated views support complex taps. Reject unsupported
 combinations explicitly, including nested objectives. Do not silently drop
 imaginary parts or reinterpret existing signed-amplitude specifications.
 

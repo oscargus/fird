@@ -594,7 +594,7 @@ class PiecewiseLinearMagnitudeMinimaxObjective(MagnitudeMinimaxObjective):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[-1,1\right]`. Gaps are unspecified.
     desired_values : :obj:`~numpy.typing.ArrayLike`
         Nonnegative magnitudes at each endpoint, or a scalar for all endpoints.
     weights : :obj:`~numpy.typing.ArrayLike`, optional
@@ -624,7 +624,7 @@ class PiecewiseLinearPowerLeastSquaresObjective(PowerLeastSquaresObjective):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[-1,1\right]`. Gaps are unspecified.
     desired_values : :obj:`~numpy.typing.ArrayLike`
         Nonnegative powers at each endpoint, or a scalar for all endpoints.
         Interpolation is in power, not amplitude.

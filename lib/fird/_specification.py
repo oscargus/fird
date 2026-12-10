@@ -175,6 +175,8 @@ def _sample_bands(
     bounds: Sequence[float],
     functions: ResponseFunction | Sequence[ResponseFunction],
     sample_number: Sequence[int] | int,
+    *,
+    two_sided: bool = False,
 ) -> list[tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]]:
     """
     Sample each band independently, retaining both sides of shared edges.
@@ -183,7 +185,7 @@ def _sample_bands(
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
         Ordered, nonoverlapping band endpoint pairs normalized to Nyquist.
-        Endpoints lie in the closed interval from zero to one.
+        Endpoints lie between zero and one by default.
     functions : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One function for all bands, or one per band. Each receives a scalar
         frequency and returns a desired value or a pair containing the desired
@@ -192,14 +194,19 @@ def _sample_bands(
     sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`
         Number of samples per band, including both endpoints. Each count must
         be at least two; a scalar applies to all bands.
+    two_sided : :class:`bool`, default: False
+        Allow negative frequencies down to negative Nyquist.
     """
     if np.iscomplexobj(bounds):
         raise ValueError("bounds must be real")
     endpoints = np.asarray(bounds, dtype=float)
     if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
         raise ValueError("bounds must be a nonempty, even-length sequence")
-    if not np.all(np.isfinite(endpoints)) or np.any((endpoints < 0) | (endpoints > 1)):
-        raise ValueError("bounds must be finite and in [0, 1]")
+    minimum = -1 if two_sided else 0
+    if not np.all(np.isfinite(endpoints)) or np.any(
+        (endpoints < minimum) | (endpoints > 1)
+    ):
+        raise ValueError(f"bounds must be finite and in [{minimum}, 1]")
     pairs = endpoints.reshape(-1, 2)
     if np.any(pairs[:, 0] >= pairs[:, 1]) or np.any(pairs[1:, 0] < pairs[:-1, 1]):
         raise ValueError(

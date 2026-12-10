@@ -1,6 +1,7 @@
 """Shared real-variable formulations of complex sampled responses."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from numbers import Integral
 from typing import TYPE_CHECKING, Literal
 
@@ -258,6 +259,33 @@ def _diagonal_quadratic(problem: pyo.Block, expression: NumericValue) -> Numeric
         )
         + float(repn.constant)
     )
+
+
+@contextmanager
+def _factored_objective(model: pyo.ConcreteModel, enabled: bool) -> Iterator[None]:
+    if not enabled or model.objective.expr.polynomial_degree() != 2:
+        yield
+        return
+    integers = any(
+        v.is_integer() and not v.fixed
+        for v in model.component_data_objects(pyo.Var, active=True)
+    )
+    if not integers and all(
+        c.body.polynomial_degree() in (0, 1)
+        for c in model.component_data_objects(pyo.Constraint, active=True)
+    ):
+        yield
+        return
+    original = model.objective.expr
+    block = pyo.Block()
+    model.add_component(unique_component_name(model, "objective_factorization"), block)
+    try:
+        block.constraints = pyo.ConstraintList()
+        model.objective.set_value(_diagonal_quadratic(block, original))
+        yield
+    finally:
+        model.objective.set_value(original)
+        model.del_component(block)
 
 
 class _DelayTarget:

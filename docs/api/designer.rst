@@ -281,10 +281,10 @@ provide the same model inspection method.
 
 .. _fir-magnitude-design:
 
-Magnitude-only real FIR design
-------------------------------
+Magnitude-only FIR design
+-------------------------
 
-Use ``coefficient_domain="real", symmetry="none"`` and select
+Use ``symmetry="none"`` with real or complex coefficients and select
 ``phase="unrestricted"`` or ``phase="minimum"``. Both modes optimize magnitude
 without a desired phase. Unrestricted phase permits any spectral factor;
 the current implementation selects the same causal factor in both modes.
@@ -316,9 +316,12 @@ normalized autocorrelations rather than taps:
 
 .. math::
 
-   P\left(f\right)=\left|\frac{H\left(f\right)}{g}\right|^2=r_0+2\sum_{k=1}^N r_k\cos\left(\pi f k\right).
+   P\left(f\right)=\left|\frac{H\left(f\right)}{g}\right|^2
+   =r_0+2\operatorname{Re}\left(\sum_{k=1}^{N}r_k e^{-j\pi f k}\right).
 
-``problem.Autocorrelation`` exposes these normalized variables. In the
+``problem.Autocorrelation`` exposes the real parts. For complex taps,
+``problem.AutocorrelationImag`` stores the imaginary parts at positive lags.
+Their sine terms allow different magnitudes at opposite frequencies. In the
 autocorrelation formulation there are no tap variables, and
 ``coefficient_components`` raises an error.
 Returned coefficients retain the configured positive gain.
@@ -346,13 +349,15 @@ masks, and minimax error. Failure to recover an accurate factor or to verify
 strict minimum phase raises an error instead of returning an unchecked design.
 
 An initial positivity grid is refined at stationary points obtained from the
-derivative of the power polynomial in :math:`x=\cos\left(\pi f\right)`. This checks between
+derivative of the power polynomial in :math:`x=\cos\left(\pi f\right)` for real
+taps, or the unit-circle stationary points of the two-sided trigonometric
+polynomial for complex taps. This checks between
 grid points, with numerical root and solver tolerances; it is not an exact
 arithmetic certificate. Magnitude masks and error objectives still apply only
 at their supplied design points. Check a separate dense grid without claiming
 a continuous-frequency mask certificate.
 
-Both formulations require real coefficients, explicit ``symmetry="none"``,
+Both formulations require explicit ``symmetry="none"``,
 fixed gain, unit period, and no cascade. Only standalone
 magnitude/power or L2-energy objectives, and magnitude mask or L2-radius
 constraints are supported. L2 uses physical energy from lag-zero autocorrelation.
@@ -360,20 +365,24 @@ Compound or nested objectives, tap symmetry, coefficient
 L1 norms, hardware costs, and mixed full-response specifications are rejected.
 For real taps, magnitude is even in frequency; specifying :math:`\left[0,1\right]` is
 sufficient. Negative-frequency samples are accepted and retain their weights.
+For complex taps, specify each band of interest explicitly. For example,
+``MagnitudeMinimaxObjective([-0.5, 0.5], [0.2, 1.0])`` requests two
+different magnitudes without specifying either phase.
 Existing signed zero-phase amplitude and full complex-response APIs are unchanged.
 
 Fixed-point magnitude design
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The ``"taps"`` formulation requires finite :class:`~fird.bound.Bound` endpoints
+for real coefficients, or finite :class:`~fird.bound.ComplexBound` endpoints on both components,
 for every physical tap, in causal order. It supports continuous taps or
 ``fractional_bits=F`` for integer grid indices exposed as ``problem.Coefficients``.
 There is no spectral-factor recovery or post-design coefficient rounding.
-With physical taps :math:`h_n=2^{-F}u_n`, the model imposes
+With physical taps on the selected grid, the model imposes
 
 .. math::
 
-   r_k=\frac{1}{g^2}\sum_{n=0}^{N-k}h_nh_{n+k},\qquad u_n\in\mathbb Z.
+   r_k=\frac{1}{g^2}\sum_{n=0}^{N-k}\overline{h_n}h_{n+k}.
 
 These nonconvex quadratic equalities connect coefficient constraints to the
 normalized magnitude model, following the autocorrelation definition in
@@ -403,6 +412,8 @@ coefficients :math:`k_m\in\left[-1,1\right]`, initialized by :math:`a_{0,0}=1`:
    a_{m,i}=a_{m-1,i}+k_m a_{m-1,m-i}\quad\left(1\leq i<m\right),
    \qquad h_i=h_0\rho^i a_{N,i}.
 
+For complex taps, the reflected term uses
+:math:`k_m\overline{a_{m-1,m-i}}` and :math:`\left|k_m\right|\leq 1`.
 See :ref:`ref-smith2007`, the Schur-Cohn stability test and step-up recursion.
 The parameter ``minimum_phase_radius`` supplies :math:`\rho`, default
 :math:`0.999999`, strictly between zero and one. The closed reflection interval

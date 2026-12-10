@@ -1,4 +1,4 @@
-"""Magnitude models with linked taps or verified real spectral factorization."""
+"""Magnitude models with linked taps or verified spectral factorization."""
 
 from collections.abc import Callable, Sequence
 from math import comb
@@ -8,6 +8,8 @@ import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 from numpy.polynomial import Chebyshev
+from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults, TerminationCondition
 from scipy.signal import minimum_phase
 
@@ -21,7 +23,7 @@ from fird._specification import _frequency_grid, _sample_bands, _sample_indices
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from fird.bound import Bound
+    from fird.bound import Bound, ComplexBound
 
 
 def _piecewise_magnitude_samples(
@@ -31,12 +33,12 @@ def _piecewise_magnitude_samples(
     points: Sequence[int] | int | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     r"""
-    Use the existing positive-band convention and retain shared edges.
+    Sample signed-frequency magnitude bands and retain shared edges.
 
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`.
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[-1,1\right]`.
     values : :obj:`~numpy.typing.ArrayLike`
         Target values at each endpoint, or a scalar for all endpoints.
     weights : :obj:`~numpy.typing.ArrayLike` or :obj:`None`
@@ -59,7 +61,9 @@ def _piecewise_magnitude_samples(
         lambda f, b=b, v=v, w=w: (np.interp(f, b, v), w)
         for b, v, w in zip(endpoints.reshape(-1, 2), targets, band_weights, strict=True)
     ]
-    samples = _sample_bands(bounds, functions, 100 if points is None else points)
+    samples = _sample_bands(
+        bounds, functions, 100 if points is None else points, two_sided=True
+    )
     frequencies = np.concatenate([f for f, _ in samples])
     data = np.concatenate([v for _, v in samples])
     counts = np.array([len(f) for f, _ in samples])
@@ -167,12 +171,23 @@ def _power_rows(problem: pyo.ConcreteModel, frequencies: np.ndarray) -> list:
     order = len(problem.Autocorrelation) - 1
     basis = 2 * np.cos(np.pi * frequencies[:, None] * np.arange(order + 1))
     basis[:, 0] = 1
-    return [
+    rows = [
         pyo.quicksum(
             float(value) * problem.Autocorrelation[k] for k, value in enumerate(row)
         )
         for row in basis
     ]
+    if hasattr(problem, "AutocorrelationImag"):
+        sine = 2 * np.sin(np.pi * frequencies[:, None] * np.arange(1, order + 1))
+        rows = [
+            row
+            + pyo.quicksum(
+                float(value) * problem.AutocorrelationImag[k]
+                for k, value in enumerate(weights, 1)
+            )
+            for row, weights in zip(rows, sine, strict=True)
+        ]
+    return rows
 
 
 def _power_extrema(autocorrelation: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -182,8 +197,21 @@ def _power_extrema(autocorrelation: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     Parameters
     ----------
     autocorrelation : :class:`~numpy.ndarray`
-        Real nonnegative-lag autocorrelations, starting with lag zero.
+        Real or complex nonnegative-lag autocorrelations, starting with lag zero.
     """
+    if np.iscomplexobj(autocorrelation):
+        # Clear the negative powers of the derivative's Laurent polynomial.
+        # Project all nonzero roots: extra candidates are harmless and this
+        # avoids a radius tolerance discarding a repeated stationary point.
+        weighted = np.arange(1, len(autocorrelation)) * autocorrelation[1:]
+        roots = np.polynomial.polynomial.polyroots(
+            np.r_[-weighted[::-1].conj(), 0, weighted]
+        )
+        frequencies = np.r_[-1.0, -np.angle(roots[roots != 0]) / np.pi, 1.0]
+        response = np.polynomial.polynomial.polyval(
+            np.exp(-1j * np.pi * frequencies), autocorrelation
+        )
+        return frequencies, 2 * response.real - autocorrelation[0].real
     polynomial = Chebyshev(np.r_[autocorrelation[0], 2 * autocorrelation[1:]])
     roots = polynomial.deriv().roots()
     real = roots.real[(np.abs(roots.imag) < 1e-8) & (np.abs(roots.real) < 1)]
@@ -197,22 +225,35 @@ def _spectral_factor(autocorrelation: np.ndarray, strict: bool) -> np.ndarray:
     if not np.any(autocorrelation):
         if strict:
             raise RuntimeError("the zero filter is not strictly minimum phase")
-        return np.zeros(len(autocorrelation))
-    if autocorrelation[0] <= 0:
+        return np.zeros_like(autocorrelation)
+    energy = autocorrelation[0].real
+    if energy <= 0:
         raise RuntimeError("nonzero spectral factors require positive energy")
     if len(autocorrelation) == 1:
-        taps = np.sqrt(np.maximum(autocorrelation, 0))
+        taps = np.sqrt(autocorrelation)
     else:
-        symmetric = np.r_[autocorrelation[:0:-1], autocorrelation]
+        symmetric = np.r_[autocorrelation[:0:-1].conj(), autocorrelation]
         # Homomorphic factorization avoids ill-conditioned reciprocal polynomial
         # root selection. Refine the FFT until the finite factor reconstructs r.
         for exponent in (16, 18, 20):
-            taps = minimum_phase(symmetric, method="homomorphic", n_fft=2**exponent)
-            taps *= np.sqrt(autocorrelation[0] / np.dot(taps, taps))
+            size = max(2**exponent, 1 << (len(symmetric) - 1).bit_length())
+            if np.iscomplexobj(autocorrelation):
+                # log(power) has a Hermitian cepstrum, not necessarily a real
+                # one. Its causal half gives a minimum-phase spectral factor.
+                power = 2 * np.fft.fft(autocorrelation, size).real - energy
+                cepstrum = np.fft.ifft(
+                    np.log(np.maximum(power, np.finfo(float).eps * energy))
+                )
+                cepstrum[0] *= 0.5
+                cepstrum[size // 2] *= 0.5
+                cepstrum[size // 2 + 1 :] = 0
+                taps = np.fft.ifft(np.exp(np.fft.fft(cepstrum)))[: len(autocorrelation)]
+                taps *= np.exp(-1j * np.angle(taps[0]))
+            else:
+                taps = minimum_phase(symmetric, method="homomorphic", n_fft=size)
+            taps *= np.sqrt(energy / np.vdot(taps, taps).real)
             recovered = np.correlate(taps, taps, mode="full")[len(taps) - 1 :]
-            if np.max(np.abs(recovered - autocorrelation)) <= 2e-7 * max(
-                1, autocorrelation[0]
-            ):
+            if np.max(np.abs(recovered - autocorrelation)) <= 2e-7 * max(1, energy):
                 break
         else:
             raise RuntimeError(
@@ -220,7 +261,7 @@ def _spectral_factor(autocorrelation: np.ndarray, strict: bool) -> np.ndarray:
             )
     if not np.all(np.isfinite(taps)):
         raise RuntimeError("spectral factorization returned nonfinite coefficients")
-    if strict and (not taps[0] > 0 or np.any(np.abs(np.roots(taps)) >= 1)):
+    if strict and (not taps[0].real > 0 or np.any(np.abs(np.roots(taps)) >= 1)):
         raise RuntimeError(
             "spectral factorization could not verify strict minimum phase"
         )
@@ -247,12 +288,14 @@ class _MagnitudeDesign:
         Physical tap grid precision, or continuous taps when None.
     gain : :class:`float`, default: 1
         Positive physical coefficient gain.
-    bounds : :class:`~fird.bound.Bound` or :obj:`None`, default: None
+    bounds : :class:`~fird.bound.Bound`, :class:`~fird.bound.ComplexBound` or :obj:`None`, default: None
         Physical tap intervals, required and finite for the tap formulation.
     formulation : {"autocorrelation", "taps"}, default: "autocorrelation"
         Autocorrelation recovery or linked tap optimization.
     minimum_phase_radius : :class:`float`, default: 0.999999
         Maximum zero radius in the tap formulation's minimum-phase model.
+    complex_taps : :class:`bool`, default: False
+        Model complex taps using Hermitian autocorrelation lags.
     """
 
     def __init__(
@@ -265,9 +308,10 @@ class _MagnitudeDesign:
         *,
         fractional_bits: int | None = None,
         gain: float = 1,
-        bounds: "Bound | None" = None,
+        bounds: "Bound | ComplexBound | None" = None,
         formulation: Literal["autocorrelation", "taps"] = "autocorrelation",
         minimum_phase_radius: float = 0.999999,
+        complex_taps: bool = False,
     ) -> None:
         from fird.constraint import L2CoefficientsConstraint, MagnitudeBoundsConstraint  # noqa: PLC0415
         from fird.objective import (  # noqa: PLC0415
@@ -303,6 +347,7 @@ class _MagnitudeDesign:
         self.energy_objective = isinstance(objective, L2CoefficientsObjective)
         self.minimax = isinstance(objective, MagnitudeMinimaxObjective)
         self.phase = phase
+        self.complex_taps = complex_taps
         self.floor = floor
         self.formulation = formulation
         self.fractional_bits = fractional_bits
@@ -311,12 +356,18 @@ class _MagnitudeDesign:
         self.value = None
         self.model = model = pyo.ConcreteModel()
         model.Autocorrelation = pyo.Var(range(order + 1), domain=pyo.Reals)
+        if complex_taps:
+            model.AutocorrelationImag = pyo.Var(range(1, order + 1), domain=pyo.Reals)
         model.constraints = pyo.ConstraintList()
         model.positivity = pyo.ConstraintList()
         model.error_bounds = pyo.ConstraintList()
         if formulation == "taps":
             self._add_taps(order, bounds, minimum_phase_radius)
-        grid = np.linspace(0, 1, max(33, 8 * order + 1))
+        grid = np.linspace(
+            -1 if complex_taps else 0,
+            1,
+            max(33, (16 if complex_taps else 8) * order + 1),
+        )
         for row in _power_rows(model, grid):
             model.positivity.add(100 * row >= 100 * floor)
         for constraint in constraints:
@@ -332,7 +383,9 @@ class _MagnitudeDesign:
             else objective.expression(model, model.Autocorrelation)
         )
 
-    def _add_taps(self, order: int, bounds: "Bound | None", radius: float) -> None:
+    def _add_taps(
+        self, order: int, bounds: "Bound | ComplexBound | None", radius: float
+    ) -> None:
         """
         Link physical taps to normalized autocorrelations and optional Schur factors.
 
@@ -340,16 +393,17 @@ class _MagnitudeDesign:
         ----------
         order : :class:`int`
             Maximum tap index.
-        bounds : :class:`~fird.bound.Bound` or :obj:`None`
+        bounds : :class:`~fird.bound.Bound`, :class:`~fird.bound.ComplexBound` or :obj:`None`
             Finite physical intervals for every tap.
         radius : :class:`float`
             Maximum minimum-phase zero radius.
         """
-        from fird.bound import Bound  # noqa: PLC0415
+        from fird.bound import Bound, ComplexBound  # noqa: PLC0415
 
-        if not isinstance(bounds, Bound):
+        bound_type = ComplexBound if self.complex_taps else Bound
+        if not isinstance(bounds, bound_type):
             raise ValueError(
-                "tap magnitude formulation requires finite Bound endpoints"
+                f"tap magnitude formulation requires finite {bound_type.__name__} endpoints"
             )
         model = self.model
         scale = 1 if self.fractional_bits is None else 2**self.fractional_bits
@@ -357,37 +411,49 @@ class _MagnitudeDesign:
             range(order + 1),
             domain=pyo.Reals if self.fractional_bits is None else pyo.Integers,
         )
-        bounds.apply_to(model.Coefficients, self.fractional_bits)
-        for coefficient in model.Coefficients.values():
+        parts = [model.Coefficients]
+        if self.complex_taps:
+            model.CoefficientsImag = pyo.Var(
+                range(order + 1), domain=model.Coefficients[0].domain
+            )
+            parts.append(model.CoefficientsImag)
+        bounds.apply_to(*parts, self.fractional_bits)
+        for coefficient in (v for part in parts for v in part.values()):
             if coefficient.lb is None or coefficient.ub is None:
                 raise ValueError(
                     "tap magnitude formulation requires finite Bound endpoints"
                 )
         taps = [model.Coefficients[n] / (scale * self.gain) for n in range(order + 1)]
-        intervals = [
-            (v.lb / (scale * self.gain), v.ub / (scale * self.gain))
-            for v in model.Coefficients.values()
-        ]
-        if self.fractional_bits is None and all(lo <= 0 <= hi for lo, hi in intervals):
+        imag = (
+            [model.CoefficientsImag[n] / (scale * self.gain) for n in range(order + 1)]
+            if self.complex_taps
+            else [0] * len(taps)
+        )
+        if self.fractional_bits is None:
             # At zero every tap product has zero gradient. Start a continuous
             # solve with an impulse instead, skipping taps pinned to zero.
-            for n, (lo, hi) in enumerate(intervals):
-                if lo != hi:
-                    amplitude = min(1.0, hi / 2) if hi >= -lo else max(-1.0, lo / 2)
-                    model.Coefficients[n].set_value(amplitude * self.gain)
-                    break
+            for variables in parts:
+                if all(v.lb <= 0 <= v.ub for v in variables.values()):
+                    for v in variables.values():
+                        if v.lb != v.ub:
+                            v.set_value(
+                                min(self.gain, v.ub / 2)
+                                if v.ub >= -v.lb
+                                else max(-self.gain, v.lb / 2)
+                            )
+                            break
         model.tap_links = pyo.ConstraintList()
         for k in range(order + 1):
-            products = [
-                [a * b for a in intervals[n] for b in intervals[n + k]]
-                for n in range(order + 1 - k)
-            ]
-            model.Autocorrelation[k].setlb(sum(min(p) for p in products))
-            model.Autocorrelation[k].setub(sum(max(p) for p in products))
-            model.tap_links.add(
-                model.Autocorrelation[k]
-                == pyo.quicksum(taps[n] * taps[n + k] for n in range(order + 1 - k))
+            terms = range(order + 1 - k)
+            real_lag = pyo.quicksum(
+                taps[n + k] * taps[n] + imag[n + k] * imag[n] for n in terms
             )
+            self._link_lag(model.Autocorrelation[k], real_lag)
+            if self.complex_taps and k:
+                imag_lag = pyo.quicksum(
+                    imag[n + k] * taps[n] - taps[n + k] * imag[n] for n in terms
+                )
+                self._link_lag(model.AutocorrelationImag[k], imag_lag)
         if self.phase != "minimum":
             return
         # A_m(z) = A_{m-1}(z) + k_m z^-m A_{m-1}(z^-1).
@@ -396,21 +462,61 @@ class _MagnitudeDesign:
         model.Reflection = pyo.Var(range(1, order + 1), bounds=(-1, 1))
         keys = [(m, i) for m in range(order + 1) for i in range(m + 1)]
         model.Schur = pyo.Var(keys, bounds=lambda _, m, i: (-comb(m, i), comb(m, i)))
+        if self.complex_taps:
+            model.ReflectionImag = pyo.Var(range(1, order + 1), bounds=(-1, 1))
+            model.SchurImag = pyo.Var(
+                keys, bounds=lambda _, m, i: (-comb(m, i), comb(m, i))
+            )
         for m in range(order + 1):
             model.Schur[m, 0].fix(1)
+            if self.complex_taps:
+                model.SchurImag[m, 0].fix(0)
             if m:
                 model.tap_links.add(model.Schur[m, m] == model.Reflection[m])
+                if self.complex_taps:
+                    model.tap_links.add(
+                        model.SchurImag[m, m] == model.ReflectionImag[m]
+                    )
+                    model.tap_links.add(
+                        model.Reflection[m] ** 2 + model.ReflectionImag[m] ** 2 <= 1
+                    )
                 for i in range(1, m):
                     model.tap_links.add(
                         model.Schur[m, i]
                         == model.Schur[m - 1, i]
                         + model.Reflection[m] * model.Schur[m - 1, m - i]
+                        + (
+                            model.ReflectionImag[m] * model.SchurImag[m - 1, m - i]
+                            if self.complex_taps
+                            else 0
+                        )
                     )
+                    if self.complex_taps:
+                        model.tap_links.add(
+                            model.SchurImag[m, i]
+                            == model.SchurImag[m - 1, i]
+                            + model.ReflectionImag[m] * model.Schur[m - 1, m - i]
+                            - model.Reflection[m] * model.SchurImag[m - 1, m - i]
+                        )
         # Exclude an identically zero polynomial without selecting the sign.
         minimum = 1 / (scale * self.gain) if self.fractional_bits is not None else 1e-8
-        model.tap_links.add(taps[0] ** 2 >= minimum**2)
+        model.tap_links.add(taps[0] ** 2 + imag[0] ** 2 >= minimum**2)
         for i in range(1, order + 1):
-            model.tap_links.add(taps[i] == taps[0] * radius**i * model.Schur[order, i])
+            ai = model.SchurImag[order, i] if self.complex_taps else 0
+            model.tap_links.add(
+                taps[i] == radius**i * (taps[0] * model.Schur[order, i] - imag[0] * ai)
+            )
+            if self.complex_taps:
+                model.tap_links.add(
+                    imag[i]
+                    == radius**i * (imag[0] * model.Schur[order, i] + taps[0] * ai)
+                )
+
+    def _link_lag(self, variable: pyo.Var, expression: NumericValue) -> None:
+        low, high = compute_bounds_on_expr(expression)
+        variable.setlb(low)
+        variable.setub(high)
+        self.model.tap_links.add(variable == expression)
 
     def _feasible(
         self,
@@ -443,12 +549,10 @@ class _MagnitudeDesign:
             if not pyo.check_optimal_termination(result):
                 return result
             model.solutions.load_from(result)
-            correlation = np.array(
-                [pyo.value(v) for v in model.Autocorrelation.values()]
-            )
+            correlation = self._correlation()
             frequencies, values = _power_extrema(correlation)
             violating = frequencies[
-                values < self.floor - 1e-10 * max(1, correlation[0])
+                values < self.floor - 1e-10 * max(1, correlation[0].real)
             ]
             if not len(violating):
                 return result
@@ -459,6 +563,23 @@ class _MagnitudeDesign:
             f"minimum power {min(values):.6g}, required {self.floor:.6g}; "
             "tighten solver feasibility tolerances"
         )
+
+    def _correlation(self) -> np.ndarray:
+        model = self.model
+        result = np.array([pyo.value(v) for v in model.Autocorrelation.values()])
+        if self.complex_taps:
+            result = result + 1j * np.array(
+                [0, *(pyo.value(v) for v in model.AutocorrelationImag.values())]
+            )
+        return result
+
+    def _set_correlation(self, values: np.ndarray) -> None:
+        parts = [(self.model.Autocorrelation, values.real)]
+        if self.complex_taps:
+            parts.append((self.model.AutocorrelationImag, values.imag[1:]))
+        for variables, component in parts:
+            for variable, value in zip(variables.values(), component, strict=True):
+                variable.set_value(float(value))
 
     def _set_error(self, bound: float) -> None:
         self.model.error_bounds.clear()
@@ -506,17 +627,26 @@ class _MagnitudeDesign:
             )
         solve_options = {}
         if initial_coefficients is not None:
-            taps = _initial_taps(initial_coefficients, len(self.model.Autocorrelation))
+            taps = _initial_taps(
+                initial_coefficients,
+                len(self.model.Autocorrelation),
+                complex_taps=self.complex_taps,
+            )
             if self.formulation == "taps":
-                variables = self.model.Coefficients
-                _seed_component(variables, taps, self.fractional_bits)
+                parts = [self.model.Coefficients]
+                _seed_component(parts[0], taps.real, self.fractional_bits)
+                if self.complex_taps:
+                    parts.append(self.model.CoefficientsImag)
+                    _seed_component(parts[1], taps.imag, self.fractional_bits)
             else:
-                variables = self.model.Autocorrelation
+                parts = [self.model.Autocorrelation]
+                if self.complex_taps:
+                    parts.append(self.model.AutocorrelationImag)
                 normalized = taps / self.gain
                 correlation = np.correlate(normalized, normalized, mode="full")
-                _seed_component(variables, correlation[len(taps) - 1 :], None)
+                self._set_correlation(correlation[len(taps) - 1 :])
             solver, solve_options = _start_solver(
-                solver, {id(v) for v in variables.values()}
+                solver, {id(v) for part in parts for v in part.values()}
             )
         with _solver_logging(
             solver, log, verbose, solver_options, max_time
@@ -565,15 +695,17 @@ class _MagnitudeDesign:
                 result = feasible()
             if not pyo.check_optimal_termination(result):
                 return result
-            correlation = np.array(
-                [pyo.value(v) for v in self.model.Autocorrelation.values()]
-            )
+            correlation = self._correlation()
             if self.formulation == "autocorrelation":
                 taps = _spectral_factor(correlation, self.phase == "minimum")
             else:
                 native = np.array(
                     [pyo.value(v) for v in self.model.Coefficients.values()]
                 )
+                if self.complex_taps:
+                    native = native + 1j * np.array(
+                        [pyo.value(v) for v in self.model.CoefficientsImag.values()]
+                    )
                 if self.fractional_bits is not None:
                     if np.max(np.abs(native - np.rint(native))) > 1e-5:
                         raise RuntimeError(
@@ -583,7 +715,12 @@ class _MagnitudeDesign:
                 for variable, value in zip(
                     self.model.Coefficients.values(), native, strict=True
                 ):
-                    variable.set_value(float(value))
+                    variable.set_value(float(value.real))
+                if self.complex_taps:
+                    for variable, value in zip(
+                        self.model.CoefficientsImag.values(), native.imag, strict=True
+                    ):
+                        variable.set_value(float(value))
                 scale = 1 if self.fractional_bits is None else 2**self.fractional_bits
                 taps = native / (scale * self.gain)
                 if self.phase == "minimum" and (
@@ -607,10 +744,7 @@ class _MagnitudeDesign:
             # Verify recovered magnitudes against every linear model constraint,
             # including user masks and the final bisection bracket.
             recovered = np.correlate(taps, taps, mode="full")[len(taps) - 1 :]
-            for variable, value in zip(
-                self.model.Autocorrelation.values(), recovered, strict=True
-            ):
-                variable.set_value(float(value))
+            self._set_correlation(recovered)
             try:
                 for constraint in self.model.component_data_objects(
                     pyo.Constraint, active=True
@@ -629,10 +763,7 @@ class _MagnitudeDesign:
                             "recovered spectral factor violates the magnitude model"
                         )
             finally:
-                for variable, value in zip(
-                    self.model.Autocorrelation.values(), correlation, strict=True
-                ):
-                    variable.set_value(float(value))
+                self._set_correlation(correlation)
             spec = self.specification
             if not self.energy_objective:
                 magnitude = np.abs(
@@ -655,7 +786,7 @@ class _MagnitudeDesign:
                     np.sum(spec.weights * (magnitude**2 - spec.desired_values) ** 2)
                 )
             else:
-                reported_value = float(self.gain**2 * np.sum(taps**2))
+                reported_value = float(self.gain**2 * np.vdot(taps, taps).real)
             # Preserve the physical binary grid exactly, even for gains whose
             # floating-point division and multiplication do not cancel.
             self.taps = (

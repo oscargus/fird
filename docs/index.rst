@@ -95,7 +95,7 @@ Supported features
   structural adders, and word registers, with symmetry folding.
 - Joint FIR coefficient selection and CSD subexpression sharing, including
   adder budgets and a total-complexity variant with register costs.
-- :doc:`Joint FIR design <api/joint>` with shared coefficient banks, partial
+- :doc:`Joint FIR design <api/joint>` with shared real or complex coefficient banks, partial
   sharing, coefficient-decimated views, and joint coefficient bounds.
 - Automatic solver selection through Pyomo (HiGHS, SCIP, or optional IPOPT),
   with explicit solver selection and access to solver settings.
@@ -114,12 +114,14 @@ Analytic quadratic FIR objectives support only
 constant-magnitude cascades; general cascade responses remain available for
 the supported sampled FIR specifications.
 
-Magnitude-only real FIR designs support unrestricted or minimum phase through
-autocorrelation optimization and spectral factorization. Sampled magnitude
+Magnitude-only FIR designs support unrestricted or minimum phase through
+autocorrelation optimization and spectral factorization. Complex taps can,
+for example, pass a positive-frequency band and suppress its negative-frequency
+mirror without specifying phase in either band. Sampled magnitude
 masks, magnitude minimax error, and power least squares have separate
 specifications, including piecewise-linear band helpers. These modes currently
-support continuous real taps through autocorrelation optimization, or continuous
-and fixed-point real taps with finite coefficient bounds through a nonconvex
+support continuous real or complex taps through autocorrelation optimization, or continuous
+and fixed-point taps with finite component bounds through a nonconvex
 linked-tap formulation. Select ``magnitude_formulation="auto"``,
 ``"autocorrelation"``, or ``"taps"``; hardware objectives remain unsupported.
 See :ref:`fir-magnitude-design` and
@@ -140,11 +142,6 @@ Not yet supported
   stopband response.
 - Subexpression sharing across Farrow subfilters and hardware-cost models
   that account for such sharing.
-- Joint FIR design with complex-valued coefficient banks. Shared banks and
-  coefficient-decimated views currently use real coefficients.
-- Magnitude-only FIR design with complex taps. The existing magnitude-only
-  formulations use real taps and therefore cannot specify different
-  magnitudes at opposite frequencies.
 - Automatic solver selection and hardware-cost modeling for bilinear multirate designs.
 
 Outside the current scope

@@ -248,7 +248,7 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs in :math:`\left[0,1\right]`. Gaps are unspecified.
+        Ordered nonoverlapping band endpoint pairs in :math:`\left[-1,1\right]`. Gaps are unspecified.
     lower : :obj:`~numpy.typing.ArrayLike`, default: 0
         Nonnegative lower magnitudes at endpoints, or a scalar. Interpolation
         is in amplitude before conversion to power constraints.

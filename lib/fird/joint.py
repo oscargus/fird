@@ -1,11 +1,11 @@
-"""Joint linear-phase FIR design with shared coefficient banks and tap maps."""
+"""Joint FIR design with shared coefficient banks and tap maps."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Integral, Real
 from types import MappingProxyType, SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from warnings import warn
 
 import numpy as np
@@ -32,6 +32,7 @@ from fird._plot import (
     _plot_response,
     _plot_taps,
 )
+from fird._response import _factored_objective
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -42,7 +43,7 @@ from fird._solver_log import (
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initialize_epigraphs, _start_solver
-from fird.bound import Bound, _CoefficientBoundSolver
+from fird.bound import Bound, ComplexBound, _CoefficientBoundSolver
 from fird.constraint import (
     Constraint,
     L1CoefficientsConstraint,
@@ -89,7 +90,9 @@ def _integer(value: int, name: str, minimum: int = 0) -> int:
 
 @dataclass(frozen=True)
 class _Tap:
-    terms: tuple = ()
+    # Each term selects one bank component. Independent weights let a map
+    # conjugate a tap without changing its real part or duplicating the bank.
+    terms: tuple[tuple["FIRCoefficients", int, bool, float], ...] = ()
 
     def __add__(self, other: object) -> "_Tap":
         if isinstance(other, Real) and other == 0:
@@ -97,16 +100,16 @@ class _Tap:
         if not isinstance(other, _Tap):
             return NotImplemented
         weights = {}
-        for bank, index, weight in (*self.terms, *other.terms):
-            key = bank, index
+        for bank, index, imag, weight in (*self.terms, *other.terms):
+            key = bank, index, imag
             weights[key] = weights.get(key, 0) + weight
         if any(not isfinite(weight) for weight in weights.values()):
             raise ValueError("tap weights must be finite")
         return _Tap(
             tuple(
-                (b, i, w)
-                for (b, i), w in sorted(
-                    weights.items(), key=lambda item: (id(item[0][0]), item[0][1])
+                (b, i, imag, w)
+                for (b, i, imag), w in sorted(
+                    weights.items(), key=lambda item: (id(item[0][0]), *item[0][1:])
                 )
                 if w
             )
@@ -132,14 +135,23 @@ class _Tap:
         if not isinstance(weight, Real) or not isfinite(weight):
             raise ValueError("tap weights must be finite real numbers")
         result = _Tap(
-            tuple((b, i, w * float(weight)) for b, i, w in self.terms if w * weight)
+            tuple(
+                (b, i, imag, w * float(weight))
+                for b, i, imag, w in self.terms
+                if w * weight
+            )
         )
-        if any(not isfinite(w) for _, _, w in result.terms):
+        if any(not isfinite(w) for _, _, _, w in result.terms):
             raise ValueError("tap weights must be finite")
         return result
 
     def __rmul__(self, weight: float) -> "_Tap":
         return self * weight
+
+    def _conjugate(self) -> "_Tap":
+        return _Tap(
+            tuple((bank, i, imag, -w if imag else w) for bank, i, imag, w in self.terms)
+        )
 
 
 class _Frozen:
@@ -265,7 +277,7 @@ class FIRTapMap(_Frozen, Sequence):
 
 class FIRCoefficients(FIRTapMap):
     """
-    Independent coefficient bank with a linear-phase prototype tap map.
+    Independent FIR coefficient bank with a shareable prototype tap map.
 
     Parameters
     ----------
@@ -273,10 +285,17 @@ class FIRCoefficients(FIRTapMap):
         Nonnegative prototype order. Indexing uses full left-to-right tap order.
     fractional_bits : :class:`int`, optional
         Nonnegative fractional precision; None selects continuous variables.
-    bounds : :class:`~fird.bound.Bound`, optional
-        Physical bounds on independent coefficients, ordered from center out.
-    even_symmetry : :class:`bool`, default: True
-        Symmetric prototype if True, antisymmetric otherwise.
+    bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
+        Physical bounds in independent coefficient order: causal order without
+        symmetry, or center out for symmetric and antisymmetric banks.
+    even_symmetry : :class:`bool`, optional
+        Select even or odd symmetry instead of passing ``symmetry``.
+    coefficient_domain : {"real", "complex"}, default: "real"
+        Optimize real taps or both components of complex taps.
+    symmetry : {"none", "even", "odd", "conjugate"}, optional
+        Defaults to even for real banks and none for complex banks. Even and
+        odd symmetry apply to both components. Conjugate symmetry negates
+        only the mirrored imaginary component. Real banks require even or odd symmetry.
 
     Notes
     -----
@@ -289,8 +308,10 @@ class FIRCoefficients(FIRTapMap):
         filter_order: int,
         *,
         fractional_bits: int | None = None,
-        bounds: Bound | None = None,
-        even_symmetry: bool = True,
+        bounds: Bound | ComplexBound | None = None,
+        even_symmetry: bool | None = None,
+        coefficient_domain: Literal["real", "complex"] = "real",
+        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
     ) -> None:
         self.filter_order = _integer(filter_order, "filter_order")
         self.fractional_bits = (
@@ -298,18 +319,45 @@ class FIRCoefficients(FIRTapMap):
             if fractional_bits is None
             else _integer(fractional_bits, "fractional_bits")
         )
-        if bounds is not None and not isinstance(bounds, Bound):
-            raise TypeError("bounds must be a Bound")
-        if not isinstance(even_symmetry, bool):
+        if coefficient_domain not in ("real", "complex"):
+            raise ValueError("coefficient_domain must be 'real' or 'complex'")
+        self.coefficient_domain = coefficient_domain
+        bound_type = ComplexBound if coefficient_domain == "complex" else Bound
+        if bounds is not None and not isinstance(bounds, bound_type):
+            raise TypeError(f"bounds must be a {bound_type.__name__}")
+        if even_symmetry is not None and not isinstance(even_symmetry, bool):
             raise TypeError("even_symmetry must be a bool")
+        if even_symmetry is not None:
+            if symmetry is not None:
+                raise ValueError("specify symmetry or even_symmetry, not both")
+            symmetry = "even" if even_symmetry else "odd"
+        if symmetry is None:
+            symmetry = "none" if coefficient_domain == "complex" else "even"
+        if symmetry not in ("none", "odd", "even", "conjugate") or (
+            symmetry not in ("even", "odd") and coefficient_domain == "real"
+        ):
+            raise ValueError("invalid joint bank symmetry for this coefficient domain")
+        self.symmetry = symmetry
         self.bounds = bounds
-        self.even_symmetry = even_symmetry
-        right = [_Tap(((self, i, 1.0),)) for i in range(filter_order // 2 + 1)]
-        if not even_symmetry and filter_order % 2 == 0:
+        self.even_symmetry = symmetry == "even"
+        size = filter_order + 1 if symmetry == "none" else filter_order // 2 + 1
+        right = []
+        for i in range(size):
+            terms = [(self, i, False, 1.0)]
+            real_center = symmetry == "conjugate" and filter_order % 2 == 0 and i == 0
+            if coefficient_domain == "complex" and not real_center:
+                terms.append((self, i, True, 1.0))
+            right.append(_Tap(tuple(terms)))
+        if symmetry == "none":
+            super().__init__(right)
+            return
+        if symmetry == "odd" and filter_order % 2 == 0:
             right[0] = _Tap()
         left = list(reversed(right if filter_order % 2 else right[1:]))
-        if not even_symmetry:
+        if symmetry == "odd":
             left = [-tap for tap in left]
+        elif symmetry == "conjugate":
+            left = [tap._conjugate() for tap in left]
         super().__init__([*left, *right])
 
     def objective(self, objective: Objective) -> Objective:
@@ -389,11 +437,11 @@ class FIRView(_Frozen, FIRExpression):
     Parameters
     ----------
     coefficients : :class:`~fird.joint.FIRTapMap` or :class:`~collections.abc.Sequence`
-        Full tap map. It must be structurally symmetric or antisymmetric.
+        Full tap map. Real-only views must be structurally symmetric or antisymmetric.
     gain : :class:`float`, default: 1
         Fixed positive gain used to normalize specifications. Returned taps
         retain their actual gain. Does not rescale shared coefficient storage.
-    bounds : :class:`~fird.bound.Bound`, optional
+    bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Additional physical bounds on this view's independent coefficients.
     period : :class:`int`, default: 1
         Positive spacing of the tap positions in response specifications.
@@ -406,7 +454,7 @@ class FIRView(_Frozen, FIRExpression):
         coefficients: FIRTapMap | Sequence,
         *,
         gain: float = 1,
-        bounds: Bound | None = None,
+        bounds: Bound | ComplexBound | None = None,
         period: int = 1,
         cascade_filter: npt.ArrayLike | None = None,
     ) -> None:
@@ -419,12 +467,24 @@ class FIRView(_Frozen, FIRExpression):
             raise ValueError("gain must be finite and positive")
         self.gain = float(gain)
         self.period = _integer(period, "period", 1)
-        if bounds is not None and not isinstance(bounds, Bound):
-            raise TypeError("bounds must be a Bound")
+        complex_taps = (
+            any(
+                bank.coefficient_domain == "complex"
+                for tap in self.coefficients
+                for bank, _, _, _ in tap.terms
+            )
+            or getattr(self.coefficients, "coefficient_domain", None) == "complex"
+        )
+        self.coefficient_domain = "complex" if complex_taps else "real"
+        bound_type = ComplexBound if complex_taps else Bound
+        if bounds is not None and not isinstance(bounds, bound_type):
+            raise TypeError(f"bounds must be a {bound_type.__name__}")
         self.bounds = bounds
         self.cascade_filter = (
             None
             if cascade_filter is None
+            else np.array(cascade_filter, dtype=complex, copy=True)
+            if complex_taps
             else _real_array(cascade_filter, "cascade_filter").copy()
         )
         if self.cascade_filter is not None:
@@ -437,13 +497,31 @@ class FIRView(_Frozen, FIRExpression):
             self.cascade_filter.setflags(write=False)
         taps = self.coefficients._taps
         self.even_symmetry = taps == tuple(reversed(taps))
-        if not self.even_symmetry and taps != tuple(-tap for tap in reversed(taps)):
+        self.symmetry = (
+            "even"
+            if self.even_symmetry
+            else ("odd" if taps == tuple(-tap for tap in reversed(taps)) else "none")
+        )
+        if (
+            self.symmetry == "none"
+            and complex_taps
+            and taps == tuple(tap._conjugate() for tap in reversed(taps))
+        ):
+            self.symmetry = "conjugate"
+        if self.symmetry == "none" and not complex_taps:
             raise ValueError(
                 "FIRView requires a structurally symmetric or antisymmetric tap map"
             )
         self._configured = True
 
+    @property
+    def normalization_gain(self) -> float:
+        """Positive gain used to normalize this view's response."""
+        return self.gain
+
     def _layout(self) -> tuple[int, int, bool, float]:
+        if self.coefficient_domain == "complex":
+            raise ValueError("linear-phase interconnections require real FIR views")
         length = (len(self.coefficients) - 1) * self.period + 1
         symmetry = self.even_symmetry
         if self.cascade_filter is not None:
@@ -544,6 +622,9 @@ def _check_bank_objective(objective: Objective) -> None:
 class _SetupObjective(Objective):
     def __init__(self, specs: Sequence = ()) -> None:
         self._need_L1 = any(spec._need_L1 for spec in specs)
+        self._supports_complex_response = all(
+            spec._supports_complex_response for spec in specs
+        )
 
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -588,6 +669,21 @@ class _BoundConstraint(Constraint):
 
     def to_objective(self) -> Objective:
         return self.target.objective(self.spec.to_objective())
+
+
+def _component_variables(local: FIRDesigner) -> tuple[pyo.Var, ...]:
+    if local._imag_coefficients is None:
+        return (local._coefficients,)
+    return local._coefficients, local._imag_coefficients
+
+
+def _apply_bounds(local: FIRDesigner, bounds: Bound | ComplexBound) -> None:
+    if isinstance(bounds, ComplexBound):
+        bounds.apply_to(
+            local._coefficients, local._imag_coefficients, local._fractional_bits
+        )
+    else:
+        bounds.apply_to(local._coefficients, local._fractional_bits)
 
 
 def _settings(local: FIRDesigner) -> dict:
@@ -637,7 +733,7 @@ class _LocalCost(Objective):
 def _precision(taps: FIRTapMap) -> int | None:
     bits = 0
     for tap in taps:
-        for bank, _, weight in tap.terms:
+        for bank, _, _, weight in tap.terms:
             if bank.fractional_bits is None:
                 return None
             numerator, denominator = abs(weight).as_integer_ratio()
@@ -741,7 +837,7 @@ def _check_expression_spec(spec: Objective | Constraint) -> None:
 
 class JointFIRDesigner:
     """
-    Optimize several linear-phase FIR views in one shared coefficient model.
+    Optimize several FIR views in one shared coefficient model.
 
     Parameters
     ----------
@@ -753,16 +849,17 @@ class JointFIRDesigner:
         Omit for a feasibility model.
     constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Constraints bound through a view or coefficient bank.
-    bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
-        Additional bank bounds, for example from :class:`~fird.joint.JointFIRBoundSolver`.to_bound().
+    bounds : :class:`~collections.abc.Mapping`, optional
+        Additional :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`
+        instances keyed by bank, for example from :meth:`JointFIRBoundSolver.to_bound`.
         Intersect the bank's own bounds without modifying the bank object.
     bigM : :class:`float`, default: 100
         Fallback physical magnitude for sparsity and sharing, as in :class:`~fird.designer.FIRDesigner`.
 
     Notes
     -----
-    Gains and tap mappings are fixed. Views must preserve linear phase
-    structurally. Each bank owns its precision; a quantized view uses the
+    Gains and tap mappings are fixed. Real-only views and interconnections
+    preserve linear phase structurally. Each bank owns its precision; a quantized view uses the
     common grid implied by its references and exact floating-point weights.
     Bank coefficients absent from every supplied view are fixed to zero and
     reported with :class:`~fird.joint.UnusedCoefficientWarning`. Bounds excluding zero raise ValueError.
@@ -774,7 +871,7 @@ class JointFIRDesigner:
         objective: Objective | None = None,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
-        bounds: Mapping[FIRCoefficients, Bound] | None = None,
+        bounds: Mapping[FIRCoefficients, Bound | ComplexBound] | None = None,
         bigM: float = 100,
     ) -> None:
         if not isinstance(filters, Mapping) or not filters:
@@ -841,7 +938,7 @@ class JointFIRDesigner:
             for view in views
             if isinstance(view, FIRView)
             for tap in view.coefficients
-            for bank, _, _ in tap.terms
+            for bank, _, _, _ in tap.terms
         )
         for view in views:
             if isinstance(view, FIRView) and isinstance(
@@ -854,7 +951,10 @@ class JointFIRDesigner:
         self.banks = tuple(banks)
         bounds = {} if bounds is None else dict(bounds)
         if any(
-            bank not in banks or not isinstance(bound, Bound)
+            bank not in banks
+            or not isinstance(
+                bound, ComplexBound if bank.coefficient_domain == "complex" else Bound
+            )
             for bank, bound in bounds.items()
         ):
             raise ValueError("bounds must map participating banks to Bound objects")
@@ -870,42 +970,47 @@ class JointFIRDesigner:
                 _SetupObjective(specs),
                 bounds=bank.bounds,
                 fractional_bits=bank.fractional_bits,
-                even_symmetry=bank.even_symmetry,
+                coefficient_domain=bank.coefficient_domain,
+                symmetry=bank.symmetry,
                 bigM=bigM,
             )
             if bank in bounds:
-                bounds[bank].apply_to(local._coefficients, bank.fractional_bits)
+                _apply_bounds(local, bounds[bank])
             local._problem.objective.deactivate()
             model.add_component(f"bank_{index}", local._problem)
             contexts[bank] = local
         used = {
-            (bank, index)
+            (bank, index, imag)
             for view in views
             if isinstance(view, FIRView)
             for tap in view.coefficients
-            for bank, index, _ in tap.terms
+            for bank, index, imag, _ in tap.terms
         }
         unused = []
         for bank in self.banks:
             local = contexts[bank]
-            for index, var in local._coefficients.items():
-                # The antisymmetric center is a structural zero, not a bank value.
-                if (bank, index) in used or (
-                    not bank.even_symmetry and bank.filter_order % 2 == 0 and index == 0
-                ):
-                    continue
-                if (
-                    (var.lb is not None and var.lb > 0)
-                    or (var.ub is not None and var.ub < 0)
-                    or (var.fixed and _solution_value(var) != 0)
-                ):
-                    raise ValueError(
-                        f"Unused coefficient {var.name} must allow zero in its bounds"
-                    )
-                var.fix(0)
-                if local._L1_coefficients is not None:
-                    local._L1_coefficients[index].fix(0)
-                unused.append(var.name)
+            for component, variables in enumerate(_component_variables(local)):
+                for index, var in variables.items():
+                    # Symmetry-forced zeros are not unused bank components.
+                    if (bank, index, bool(component)) in used or (
+                        var.fixed and _solution_value(var) == 0
+                    ):
+                        continue
+                    if (
+                        (var.lb is not None and var.lb > 0)
+                        or (var.ub is not None and var.ub < 0)
+                        or (var.fixed and _solution_value(var) != 0)
+                    ):
+                        raise ValueError(
+                            f"Unused coefficient {var.name} must allow zero in its bounds"
+                        )
+                    var.fix(0)
+                    if (
+                        local._L1_coefficients is not None
+                        and (bank, index, not bool(component)) not in used
+                    ):
+                        local._L1_coefficients[index].fix(0)
+                    unused.append(var.name)
         if unused:
             warn(
                 f"Unused coefficients fixed to zero: {', '.join(unused)}",
@@ -918,31 +1023,42 @@ class JointFIRDesigner:
                 continue
             taps = view.coefficients
             bits = _precision(taps)
-            independent = taps._taps[len(taps) // 2 :]
-            intervals = [self._interval(tap) for tap in independent]
+            independent = (
+                taps._taps if view.symmetry == "none" else taps._taps[len(taps) // 2 :]
+            )
+
             specs = [binding.spec for binding in bindings if binding.target is view]
             local = FIRDesigner(
                 len(taps) - 1,
                 _SetupObjective(specs),
-                bounds=Bound(
-                    lower=[lo for lo, _ in intervals], upper=[hi for _, hi in intervals]
+                bounds=(
+                    ComplexBound(
+                        real=self._mapped_bound(independent),
+                        imag=self._mapped_bound(independent, imag=True),
+                    )
+                    if view.coefficient_domain == "complex"
+                    else self._mapped_bound(independent)
                 ),
                 fractional_bits=bits,
-                even_symmetry=view.even_symmetry,
+                coefficient_domain=view.coefficient_domain,
+                symmetry=view.symmetry,
                 gain=view.gain,
                 period=view.period,
                 cascade_filter=view.cascade_filter,
                 bigM=bigM,
             )
             if view.bounds is not None:
-                view.bounds.apply_to(local._coefficients, bits)
+                _apply_bounds(local, view.bounds)
             local._problem.objective.deactivate()
             model.add_component(f"view_{index}", local._problem)
             contexts[view] = local
-            for var, tap in zip(local._coefficients.values(), independent, strict=True):
-                model.tap_map.links.add(
-                    var == self._tap_expression(tap) * 2 ** (bits or 0)
-                )
+            for component, variables in enumerate(_component_variables(local)):
+                for var, tap in zip(variables.values(), independent, strict=True):
+                    model.tap_map.links.add(
+                        var
+                        == self._tap_expression(tap, imag=bool(component))
+                        * 2 ** (bits or 0)
+                    )
         indicator_targets = dict.fromkeys(
             b.target for b in bindings if b.spec._need_Linf
         )
@@ -952,13 +1068,15 @@ class JointFIRDesigner:
             # A bound on a mapped tap also applies to its aliases in other blocks.
             fbbt(model.tap_map)
         for target in indicator_targets:
-            contexts[target]._create_nonzero_indicators()
+            if contexts[target]._imag_coefficients is None:
+                contexts[target]._create_nonzero_indicators()
         mapped = (
             [
                 (var, _native_interval(var))
                 for target, local in contexts.items()
                 if isinstance(target, (FIRCoefficients, FIRView))
-                for var in local._coefficients.values()
+                for variables in _component_variables(local)
+                for var in variables.values()
             ]
             if indicator_targets
             else []
@@ -976,13 +1094,18 @@ class JointFIRDesigner:
         if any(_native_interval(var) != original for var, original in mapped):
             fbbt(model.tap_map)
         for target in indicator_targets:
-            contexts[target]._link_nonzero_indicators()
+            if contexts[target]._imag_coefficients is None:
+                contexts[target]._link_nonzero_indicators()
         if hasattr(model, "_fallback_links"):
             model._mapped_intervals = [
                 (var, _native_interval(var)) for var, _ in mapped
             ]
 
     def _core_taps(self, node: FIRExpression) -> list:
+        if isinstance(node, FIRView) and node.coefficient_domain == "complex":
+            raise ValueError(
+                "multirate and composite expressions require real FIR views"
+            )
         if node in self._constant_taps:
             return self._constant_taps[node]
         local = self.problem._joint_contexts[node]
@@ -1068,18 +1191,31 @@ class JointFIRDesigner:
         self.problem.add_component(f"view_{index}", local._problem)
         self.problem._joint_contexts[node] = local
 
-    def _tap_expression(self, tap: _Tap) -> object:
+    def _tap_expression(self, tap: _Tap, *, imag: bool = False) -> object:
         return pyo.quicksum(
             weight
-            * self._problem._joint_contexts[bank]._coefficients[index]
+            * self._bank_component(bank, imag)[index]
             / 2 ** (bank.fractional_bits or 0)
-            for bank, index, weight in tap.terms
+            for bank, index, imaginary, weight in tap.terms
+            if imaginary == imag
         )
 
-    def _interval(self, tap: _Tap) -> tuple[float, float]:
+    def _bank_component(self, bank: FIRCoefficients, imag: bool) -> pyo.Var:
+        local = self.problem._joint_contexts[bank]
+        return local._imag_coefficients if imag else local._coefficients
+
+    def _mapped_bound(self, taps: Sequence[_Tap], *, imag: bool = False) -> Bound:
+        intervals = [self._interval(tap, imag=imag) for tap in taps]
+        return Bound(
+            lower=[lo for lo, _ in intervals], upper=[hi for _, hi in intervals]
+        )
+
+    def _interval(self, tap: _Tap, *, imag: bool = False) -> tuple[float, float]:
         low = high = 0.0
-        for bank, index, weight in tap.terms:
-            var = self._problem._joint_contexts[bank]._coefficients[index]
+        for bank, index, imaginary, weight in tap.terms:
+            if imag != imaginary:
+                continue
+            var = self._bank_component(bank, imag)[index]
             lb, ub = _native_interval(var)
             a, b = sorted((weight * lb, weight * ub))
             low += a / 2 ** (bank.fractional_bits or 0)
@@ -1128,7 +1264,7 @@ class JointFIRDesigner:
             Positive time limit in seconds per solver invocation. Overrides the
             corresponding native solver option when supplied.
         initial_coefficients : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :obj:`~numpy.typing.ArrayLike`, optional
-            Physical independent coefficients in center-out order. Partial mappings
+            Physical independent coefficients in bank order. Partial mappings
             are allowed. Values must satisfy bounds, fixed values and bank grids.
             Derived coefficients and response-error variables are initialized too.
         warm_start : :class:`bool`, default: False
@@ -1174,7 +1310,13 @@ class JointFIRDesigner:
             )
             if use_start:
                 progress.info("Warm start: coefficient and derived values initialized")
-            with _solver_scaling(self.problem, objective_scale, constraint_scale):
+            with (
+                _factored_objective(
+                    self.problem,
+                    any(bank.coefficient_domain == "complex" for bank in self.banks),
+                ),
+                _solver_scaling(self.problem, objective_scale, constraint_scale),
+            ):
                 result = solver.solve(self.problem, tee=progress.tee, **solve_options)
             progress.info(
                 "Joint FIR solve finished: %s", result.solver.termination_condition
@@ -1186,71 +1328,104 @@ class JointFIRDesigner:
             raise ValueError("initial_coefficients contains an unknown bank")
         updates = []
         for bank, supplied in initial.items():
-            variables = self.problem._joint_contexts[bank]._coefficients
-            values = _real_array(supplied, "initial coefficients")
-            if values.shape != (len(variables),) or not np.all(np.isfinite(values)):
+            local = self.problem._joint_contexts[bank]
+            values = (
+                np.asarray(supplied, dtype=complex)
+                if bank.coefficient_domain == "complex"
+                else _real_array(supplied, "initial coefficients")
+            )
+            if values.shape != (len(local._coefficients),) or not np.all(
+                np.isfinite(values)
+            ):
                 raise ValueError(
-                    "initial coefficients must be finite center-out arrays"
+                    "initial coefficients must be finite arrays in independent bank order"
                 )
-            for var, value in zip(variables.values(), values, strict=True):
-                native = float(value * 2 ** (bank.fractional_bits or 0))
-                if bank.fractional_bits is not None:
-                    if not np.isclose(native, round(native), rtol=0, atol=1e-9):
+            for variables, part in zip(
+                _component_variables(local), (values.real, values.imag), strict=False
+            ):
+                for var, value in zip(variables.values(), part, strict=True):
+                    native = float(value * 2 ** (bank.fractional_bits or 0))
+                    if bank.fractional_bits is not None:
+                        if not np.isclose(native, round(native), rtol=0, atol=1e-9):
+                            raise ValueError(
+                                f"initial coefficient {var.name} is off its grid"
+                            )
+                        native = round(native)
+                    if (
+                        (var.lb is not None and native < var.lb - 1e-9)
+                        or (var.ub is not None and native > var.ub + 1e-9)
+                        or (
+                            var.fixed
+                            and not np.isclose(
+                                native, _solution_value(var), rtol=0, atol=1e-9
+                            )
+                        )
+                    ):
                         raise ValueError(
-                            f"initial coefficient {var.name} is off its grid"
+                            f"initial coefficient {var.name} violates bounds or fixed value"
                         )
-                    native = round(native)
-                if (
-                    (var.lb is not None and native < var.lb - 1e-9)
-                    or (var.ub is not None and native > var.ub + 1e-9)
-                    or (
-                        var.fixed
-                        and not np.isclose(
-                            native, _solution_value(var), rtol=0, atol=1e-9
-                        )
-                    )
-                ):
-                    raise ValueError(
-                        f"initial coefficient {var.name} violates bounds or fixed value"
-                    )
-                if var.fixed:
-                    continue
-                # Tolerance accepts roundoff, not an out-of-bounds starting value.
-                low, high = _native_interval(var)
-                updates.append((var, min(max(native, low), high)))
+                    if var.fixed:
+                        continue
+                    # Tolerance accepts roundoff, not an out-of-bounds starting value.
+                    low, high = _native_interval(var)
+                    updates.append((var, min(max(native, low), high)))
         for var, value in updates:
             var.set_value(value)
         for bank in self.banks:
             local = self.problem._joint_contexts[bank]
-            for index, var in local._coefficients.items():
-                if var.value is None and not var.fixed:
-                    value = (
-                        (1 if bank.filter_order % 2 == 0 else 0.5) if index == 0 else 0
-                    )
-                    value *= 2 ** (bank.fractional_bits or 0)
-                    value = max(value, var.lb) if var.lb is not None else value
-                    value = min(value, var.ub) if var.ub is not None else value
-                    var.set_value(
-                        round(value) if bank.fractional_bits is not None else value
-                    )
+            for component, variables in enumerate(_component_variables(local)):
+                for index, var in variables.items():
+                    if var.value is None and not var.fixed:
+                        value = (
+                            (1 if bank.filter_order % 2 == 0 else 0.5)
+                            if index == 0 and not component
+                            else 0
+                        )
+                        value *= 2 ** (bank.fractional_bits or 0)
+                        value = max(value, var.lb) if var.lb is not None else value
+                        value = min(value, var.ub) if var.ub is not None else value
+                        var.set_value(
+                            round(value) if bank.fractional_bits is not None else value
+                        )
         for node in self._nodes:
             local = self.problem._joint_contexts[node]
             if isinstance(node, FIRView):
-                taps = [self._tap_expression(tap) for tap in node.coefficients]
-                scale = 2 ** (local._fractional_bits or 0)
-            else:
-                taps = _compile_operation(node, self._core_taps)
-                scale = 1
+                independent = (
+                    node.coefficients
+                    if node.symmetry == "none"
+                    else node.coefficients[len(node.coefficients) // 2 :]
+                )
+                for component, variables in enumerate(_component_variables(local)):
+                    for var, ref in zip(variables.values(), independent, strict=True):
+                        if not var.fixed:
+                            expr = self._tap_expression(ref, imag=bool(component))
+                            var.set_value(
+                                _solution_value(expr)
+                                * 2 ** (local._fractional_bits or 0),
+                                skip_validation=True,
+                            )
+                continue
+            taps = _compile_operation(node, self._core_taps)
             for var, tap in zip(
                 local._coefficients.values(), taps[len(taps) // 2 :], strict=True
             ):
                 if var.is_variable_type() and not var.fixed:
-                    var.set_value(_solution_value(tap) * scale, skip_validation=True)
+                    var.set_value(_solution_value(tap), skip_validation=True)
         for local in self.problem._joint_contexts.values():
             if local._L1_coefficients is not None:
                 for index, var in local._L1_coefficients.items():
                     if not var.fixed:
-                        var.set_value(abs(_solution_value(local._coefficients[index])))
+                        imag = getattr(local, "_imag_coefficients", None)
+                        var.set_value(
+                            abs(
+                                complex(
+                                    _solution_value(local._coefficients[index]),
+                                    _solution_value(imag[index])
+                                    if imag is not None
+                                    else 0,
+                                )
+                            )
+                        )
             if local._Linf_coefficients is not None:
                 for index, var in local._Linf_coefficients.items():
                     if not var.fixed:
@@ -1260,7 +1435,9 @@ class JointFIRDesigner:
         self.problem.FeasibilityZero.set_value(0)
         _initialize_epigraphs(self.problem)
 
-    def get_impulse_response(self, name: str) -> npt.NDArray[np.float64]:
+    def get_impulse_response(
+        self, name: str
+    ) -> npt.NDArray[np.float64] | npt.NDArray[np.complex128]:
         """
         Return physical taps for a named view or complete interconnection.
 
@@ -1290,13 +1467,18 @@ class JointFIRDesigner:
             return np.asarray(
                 [0.0] * offset + [_solution_value(t) for t in cores[node]]
             )
-        return np.asarray(
-            [
-                _solution_value(self._tap_expression(tap))
-                for tap in self.filters[name].coefficients
-            ],
+        values = np.asarray(
+            [_solution_value(self._tap_expression(tap)) for tap in node.coefficients],
             dtype=float,
         )
+        if node.coefficient_domain == "complex":
+            values = values + 1j * np.asarray(
+                [
+                    _solution_value(self._tap_expression(tap, imag=True))
+                    for tap in node.coefficients
+                ]
+            )
+        return values
 
     def _response_error_data(
         self,
@@ -1480,7 +1662,12 @@ class JointFIRDesigner:
         """
         ax = _plot_axes(ax)
         scale = _frequency_scale(fs, 1.0)
-        frequencies = _plot_frequency_grid(frequencies, scale, two_sided=False)
+        frequencies = _plot_frequency_grid(
+            frequencies,
+            scale,
+            two_sided=getattr(self.filters[name], "coefficient_domain", "real")
+            == "complex",
+        )
         response = self.frequency_response(name, frequencies, normalized=normalized)
         return _plot_response(
             ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
@@ -1526,9 +1713,11 @@ class JointFIRDesigner:
             **stem_kwargs,
         )
 
-    def get_coefficients(self, bank: FIRCoefficients) -> npt.NDArray[np.float64]:
+    def get_coefficients(
+        self, bank: FIRCoefficients
+    ) -> npt.NDArray[np.float64] | npt.NDArray[np.complex128]:
         """
-        Return a bank's independent coefficients in center-out order.
+        Return independent bank taps in causal order, or center out for symmetry.
 
         Parameters
         ----------
@@ -1541,12 +1730,12 @@ class JointFIRDesigner:
             Independent physical coefficient values, each stored once.
         """
         local = self.problem._joint_contexts[bank]
-        return np.asarray(
-            [
-                _solution_value(var) / 2 ** (bank.fractional_bits or 0)
-                for var in local._coefficients.values()
-            ]
-        )
+        parts = [
+            np.asarray([_solution_value(var) for var in variables.values()])
+            for variables in _component_variables(local)
+        ]
+        values = parts[0] if len(parts) == 1 else parts[0] + 1j * parts[1]
+        return values / 2 ** (bank.fractional_bits or 0)
 
     def get_coefficient_statistics(
         self, bank: FIRCoefficients, *, max_spt_terms: int | None = None
@@ -1568,6 +1757,8 @@ class JointFIRDesigner:
             Joint response correlations are excluded; tighten intervals with
             :class:`~fird.joint.JointFIRBoundSolver` when useful.
         """
+        if bank.coefficient_domain == "complex":
+            raise ValueError("candidate statistics require a real coefficient bank")
         if bank.fractional_bits is None:
             raise ValueError("coefficient statistics require fixed-point coefficients")
         scale = 2**bank.fractional_bits
@@ -1637,7 +1828,7 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
     Parameters
     ----------
     filters : :class:`~collections.abc.Mapping` of :class:`str` to :class:`~fird.expression.FIRExpression`
-        Named, structurally linear-phase filter views or interconnections.
+        Named FIR views or real linear-phase interconnections.
     constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
         Bound view/bank constraints defining the joint feasible set.
     bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
@@ -1651,7 +1842,7 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
         filters: Mapping[str, FIRExpression],
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
-        bounds: Mapping[FIRCoefficients, Bound] | None = None,
+        bounds: Mapping[FIRCoefficients, Bound | ComplexBound] | None = None,
         bigM: float = 100,
     ) -> None:
         self.designer = JointFIRDesigner(
@@ -1663,15 +1854,30 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
                 "a joint bound solver requires at least one coefficient bank"
             )
         variables, scales = [], []
+        self._bank_slices = {}
         for bank in self.banks:
             local = self.designer.problem._joint_contexts[bank]
-            variables.extend(local._coefficients.values())
-            scales.extend([2 ** (bank.fractional_bits or 0)] * len(local._coefficients))
+            for name, part in zip(
+                ("real", "imag"), _component_variables(local), strict=False
+            ):
+                self._bank_slices[bank, name] = slice(
+                    len(variables), len(variables) + len(part)
+                )
+                variables.extend(part.values())
+                scales.extend([2 ** (bank.fractional_bits or 0)] * len(part))
         super().__init__(self.designer.problem, variables, scales)
 
-    def get_bounds(self) -> dict[FIRCoefficients, tuple[np.ndarray, np.ndarray]]:
+    def get_bounds(
+        self, *, component: Literal["real", "imag"] | None = None
+    ) -> dict[FIRCoefficients, tuple[np.ndarray, np.ndarray]]:
         """
-        Return physical coefficient intervals for each bank in center-out order.
+        Return physical intervals in each bank's independent coefficient order.
+
+        Parameters
+        ----------
+        component : {"real", "imag"}, optional
+            Required if any bank is complex. Imaginary endpoints are returned
+            only for banks that have imaginary variables.
 
         Returns
         -------
@@ -1679,18 +1885,21 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
             Bank keys with independent lower/upper arrays as values.
         """
         lower, upper = self._bounds()
-        result = {}
-        offset = 0
-        for bank in self.banks:
-            size = bank.filter_order // 2 + 1
-            result[bank] = (
-                lower[offset : offset + size].copy(),
-                upper[offset : offset + size].copy(),
+        if component is None and any(
+            bank.coefficient_domain == "complex" for bank in self.banks
+        ):
+            raise ValueError(
+                "Select component='real' or 'imag' for complex bank bounds"
             )
-            offset += size
-        return result
+        if component not in (None, "real", "imag"):
+            raise ValueError("component must be 'real' or 'imag'")
+        return {
+            bank: (lower[indices].copy(), upper[indices].copy())
+            for (bank, part), indices in self._bank_slices.items()
+            if part == (component or "real")
+        }
 
-    def to_bound(self) -> dict[FIRCoefficients, Bound]:
+    def to_bound(self) -> dict[FIRCoefficients, Bound | ComplexBound]:
         """
         Export bounds for a :class:`~fird.joint.JointFIRDesigner` using the same bank objects.
 
@@ -1699,7 +1908,16 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
         :class:`dict`
             Physical Bound objects keyed by bank identity.
         """
+        real = {
+            bank: Bound(lower=lo, upper=hi)
+            for bank, (lo, hi) in self.get_bounds(component="real").items()
+        }
+        imag = self.get_bounds(component="imag")
         return {
-            bank: Bound(lower=lower, upper=upper)
-            for bank, (lower, upper) in self.get_bounds().items()
+            bank: ComplexBound(
+                real=bound, imag=Bound(lower=imag[bank][0], upper=imag[bank][1])
+            )
+            if bank in imag
+            else bound
+            for bank, bound in real.items()
         }
