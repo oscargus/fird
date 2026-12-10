@@ -94,8 +94,8 @@ Supported features
   adder budgets and a total-complexity variant with register costs.
 - :doc:`Joint FIR design <api/joint>` with shared coefficient banks, partial
   sharing, coefficient-decimated views, and joint coefficient bounds.
-- Automatic HiGHS/SCIP selection through Pyomo, with explicit solver selection
-  and access to solver settings.
+- Automatic solver selection through Pyomo (HiGHS, SCIP, or optional IPOPT),
+  with explicit solver selection and access to solver settings.
 - Separate real and imaginary coefficient endpoints for complex FIR and Farrow
   designs, including fixed-point grids and symmetry; see :doc:`api/bound`.
 - Native complex component bounds and SPT digit objectives and budgets for
@@ -160,8 +160,9 @@ Choosing an optimization solver
 
 fird uses `Pyomo <https://pyomo.readthedocs.io/>`__ to formulate optimization
 models. The solver must support the objective, constraints, and variable types
-in the model. HiGHS and SCIP are installed with fird and selected automatically
-when no solver is supplied:
+in the model. HiGHS and SCIP are installed with fird; IPOPT is optional.
+When no solver is supplied, any unfixed integer variable selects SCIP.
+For continuous models, the choice depends on the objective and constraints:
 
 .. list-table:: Solver choices for fird models
    :header-rows: 1
@@ -171,11 +172,15 @@ when no solver is supplied:
      - Typical design
      - Default
      - Other suitable solvers
-   * - LP / MILP
-     - Sampled minimax or coefficient-complexity design with linear constraints
+   * - LP
+     - Sampled linear minimax design with continuous coefficients
      - HiGHS
      - SCIP, CBC, GLPK, Gurobi, CPLEX
-   * - QP
+   * - MILP
+     - Linear minimax design with fixed-point coefficients
+     - SCIP
+     - HiGHS, CBC, GLPK, Gurobi, CPLEX
+   * - Convex QP
      - Least-squares objective, continuous variables, linear constraints
      - HiGHS
      - SCIP, Gurobi, CPLEX
@@ -183,10 +188,14 @@ when no solver is supplied:
      - Least-squares objective with fixed-point coefficients or binary sparsity indicators
      - SCIP
      - Gurobi, CPLEX
-   * - QCQP / MIQCP
+   * - Convex QCQP / MIQCP
      - Quadratic FIR/Farrow error or energy bounds, including quadratic minimax components
      - SCIP
      - Gurobi, CPLEX
+   * - Continuous nonconvex quadratic or other nonlinear problem
+     - Joint design with products of variable stage coefficients
+     - IPOPT if available; otherwise SCIP
+     - SCIP
 
 LP denotes linear programming; QP has a quadratic objective and linear
 constraints. QCQP additionally allows quadratic constraints. The mixed-integer
@@ -205,23 +214,44 @@ or `CPLEX <https://www.ibm.com/docs/en/icos/22.1.1?topic=in-cplex-class>`__.
 Farrow minimax design uses convex quadratic constraints by default, including
 when all coefficients are continuous. Its ``method="linear"`` option instead
 uses a conservative polygon approximation, giving an LP or MILP when the other
-constraints are linear; those models can use HiGHS.
+constraints are linear. The LP defaults to HiGHS and the MILP to SCIP.
 
-The automatic solver names are ``highs`` and ``scip_direct``. The latter uses
-SCIP through PySCIPOpt; the name ``scip`` instead requires a separate SCIP
-executable. Pass a compatible solver name to ``designer.solve(...)`` to override
+The Pyomo interface names are ``highs``, ``scip_direct``, and ``ipopt``.
+``scip_direct`` uses SCIP through PySCIPOpt; ``scip`` instead requires a separate
+SCIP executable. Pyomo needs the ``ipopt`` executable on ``PATH``, not just the
+IPOPT shared library. On Debian 13 (trixie), install
+`coinor-ipopt <https://packages.debian.org/trixie/coinor-ipopt>`__;
+``coinor-libipopt-dev`` supplies development files, not the executable.
+
+Alternatively, from a fird checkout on Linux, use the
+`AMPL solver module <https://dev.ampl.com/solvers/ipopt/index.html>`__::
+
+    python -m pip install ".[ipopt]"
+    python -m amplpy.modules install ipopt
+    export PATH="$PATH:$(python -m amplpy.modules path)"
+    ipopt -v
+
+The pip extra installs the module installer; the second command installs the
+solver. IPOPT seeks a local solution: on a nonconvex problem, successful
+termination does not prove global optimality.
+
+Pass a compatible solver name to ``designer.solve(...)`` to override
 automatic selection, or supply a configured solver instance, for example::
 
     import pyomo.environ as pyo
 
     solver = pyo.SolverFactory("scip_direct")
-    solver.options["limits/time"] = 60
     solver.options["display/verblevel"] = 0
-    results = designer.solve(solver)
+    results = designer.solve(solver, max_time=60)
     pyo.assert_optimal_termination(results)
 
-For HiGHS, the corresponding time-limit option is ``time_limit``. Always check
-termination before reading coefficients: a time-limited solve may have an
+With automatic solver selection, use ``designer.solve(max_time=60)``.
+``max_time`` sets a finite, positive limit in seconds for each solver invocation,
+not a total budget for a design that invokes the solver repeatedly. It overrides
+the solver's native time-limit option for that call. IPOPT measures CPU time;
+GLPK accepts only whole seconds.
+
+Always check termination before reading coefficients: a time-limited solve may have an
 incumbent without proving optimality. Solver tolerances, coefficient scaling,
 and ill-conditioned quadratic forms can affect numerical accuracy.
 

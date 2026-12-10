@@ -14,6 +14,7 @@ from scipy.signal import minimum_phase
 from fird._response import _diagonal_quadratic
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
+from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._specification import _frequency_grid, _sample_bands, _sample_indices
 
@@ -484,8 +485,9 @@ class _MagnitudeDesign:
                 solver.options["primal_feasibility_tolerance"] = 1e-9
                 solver.options["dual_feasibility_tolerance"] = 1e-9
             else:
-                solver = pyo.SolverFactory("scip_direct")
-                solver.options["numerics/feastol"] = 1e-10
+                solver = pyo.SolverFactory(_default_solver(self.model, "scip_direct"))
+                if solver.name == "scip_direct":
+                    solver.options["numerics/feastol"] = 1e-10
         elif isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
             if solver.name == "scip_direct":

@@ -55,6 +55,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _solver_scaling
+from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _start_solver
 from fird._specification import _frequency_grid, _sample_indices
 from fird._spt import (
@@ -1799,7 +1800,7 @@ class FarrowDesigner:
                 _diagonal_quadratic(self.problem, self.problem.objective.expr)
             )
         if solver is None:
-            solver = "scip_direct" if quadratic_constraints or is_miqp else "highs"
+            solver = _default_solver(self.problem)
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         solve_options = {}

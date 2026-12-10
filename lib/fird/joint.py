@@ -39,6 +39,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _solver_scaling
+from fird._solver_select import _default_solver
 from fird._solver_start import _initialize_epigraphs, _start_solver
 from fird.bound import Bound, _CoefficientBoundSolver
 from fird.constraint import (
@@ -1124,22 +1125,7 @@ class JointFIRDesigner:
             Solver result; check termination before reading coefficients.
         """
         if solver is None:
-            nonlinear = any(
-                c.body.polynomial_degree() not in (0, 1)
-                for c in self.problem.component_data_objects(
-                    pyo.Constraint, active=True
-                )
-            )
-            integer = any(
-                v.is_integer() and not v.fixed
-                for v in self.problem.component_data_objects(pyo.Var, active=True)
-            )
-            degree = self.problem.objective.expr.polynomial_degree()
-            solver = (
-                "scip_direct"
-                if nonlinear or degree not in (0, 1, 2) or (integer and degree == 2)
-                else "highs"
-            )
+            solver = _default_solver(self.problem)
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         use_start = initial_coefficients is not None or warm_start

@@ -19,6 +19,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _positive_scale, _solver_scaling
+from fird._solver_select import _default_solver
 from fird.constraint import Constraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
@@ -802,13 +803,7 @@ class _CoefficientBoundSolver:
         self._lower = self._upper = None
         self.results = []
         if solver is None:
-            quadratic = any(
-                c.body.polynomial_degree() not in (0, 1)
-                for c in self.problem.component_data_objects(
-                    pyo.Constraint, active=True
-                )
-            )
-            solver = "scip_direct" if quadratic else "highs"
+            solver = _default_solver(self.problem)
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         with (

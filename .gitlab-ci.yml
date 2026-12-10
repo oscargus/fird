@@ -47,6 +47,31 @@ test-3.14:
   image: python:3.14
   extends: ".run-test"
 
+.test-ipopt:
+  stage: test
+  script:
+    - ipopt -v
+    - python -c 'import pyomo.environ as pyo; assert pyo.SolverFactory("ipopt").available(exception_flag=False)'
+    - pytest
+
+test-ipopt:
+  extends: ".test-ipopt"
+  image: python:3.12
+  before_script:
+    - apt-get update --yes
+    - apt-get install --yes graphviz
+    - python -m pip install --editable ".[test,ipopt]"
+    - python -m amplpy.modules install ipopt
+    - export PATH="$PATH:$(python -m amplpy.modules path)"
+
+test-ipopt-debian:
+  extends: ".test-ipopt"
+  image: python:3.12-trixie
+  before_script:
+    - apt-get update --yes
+    - apt-get install --yes graphviz coinor-ipopt
+    - python -m pip install --editable ".[test]"
+
 test-distribution:
   stage: test
   image: python:3.12

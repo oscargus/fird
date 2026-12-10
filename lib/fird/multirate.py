@@ -18,6 +18,7 @@ from pyomo.core.expr.visitor import identify_variables
 
 from fird._response import _response_method, _sampled_error_bounds
 from fird._solver_log import _time_limit_options, _validate_time_limit
+from fird._solver_select import _default_solver
 from fird.constraint import Constraint
 from fird.expression import FIRExpression, _GraphDisplay
 from fird.joint import JointFIRDesigner, _real_array, _stage_taps
@@ -852,17 +853,7 @@ class _ComponentDesigner:
             or self._requirements
             or pyo.polynomial_degree(self._model.objective.expr) != 0
         ):
-            integer_quadratic = pyo.polynomial_degree(
-                self._model.objective.expr
-            ) == 2 and any(
-                var.is_integer() and not var.fixed
-                for var in self._model.coefficients.values()
-            )
-            solver = pyo.SolverFactory(
-                "scip_direct"
-                if self._needs_nonlinear_solver or integer_quadratic
-                else "highs"
-            )
+            solver = pyo.SolverFactory(_default_solver(self._model))
             # A fixed bank can have only constant equalities and no solver
             # columns. Give feasibility a zero-valued objective column so
             # HiGHS still checks those rows with its feasibility tolerance.

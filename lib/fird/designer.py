@@ -36,6 +36,7 @@ from fird._solver_log import (
     _solver_name,
 )
 from fird._solver_scaling import _solver_scaling
+from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._spt import _seed_spt, _spt_term_counts
 from fird.constraint import Constraint
@@ -687,7 +688,7 @@ class FIRDesigner:
                 _diagonal_quadratic(self._problem, self._problem.objective.expr)
             )
         if solver is None:
-            solver = "scip_direct" if is_miqp or nonlinear_constraints else "highs"
+            solver = _default_solver(self._problem)
         if isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
         solve_options = {}

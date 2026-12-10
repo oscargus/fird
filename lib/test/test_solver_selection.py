@@ -16,8 +16,8 @@ from fird.objective import LinearObjective, PiecewiseQuadraticObjective
     ("quadratic", "fractional_bits", "sparse", "expected"),
     [
         (False, None, False, "highs"),
-        (False, 2, False, "highs"),
-        (False, None, True, "highs"),
+        (False, 2, False, "scip_direct"),
+        (False, None, True, "scip_direct"),
         (True, None, False, "highs"),
         (True, 2, False, "scip_direct"),
         (True, None, True, "scip_direct"),

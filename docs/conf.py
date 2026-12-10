@@ -36,7 +36,7 @@ intersphinx_mapping = {
     "numpy": ("https://numpy.org/doc/stable/", None),
     "mplsignal": ("https://mplsignal.readthedocs.io/en/stable/", None),
     "pyomo": ("https://pyomo.readthedocs.io/en/stable/", None),
-    "apytypes": ("https://apytypes.github.io/apytypes/", None),
+    "apytypes": ("https://apytypes.org/", None),
     "graphviz": ("https://graphviz.readthedocs.io/en/stable/", None),
 }
 numpydoc_show_class_members = False
