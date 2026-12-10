@@ -261,7 +261,8 @@ def test_magnitude_design_energy(formulation: str, phase: str) -> None:
     )
     pyo.assert_optimal_termination(designer.solve())
     taps = designer.get_impulse_response()
-    assert np.sum(taps) == pytest.approx(1.5, abs=3e-5)
+    assert abs(np.sum(taps)) == pytest.approx(1.5, abs=3e-5)
+    assert np.sum(taps**2) == pytest.approx(1.125, abs=1e-6)
     assert designer.objective_value == pytest.approx(np.sum(taps**2), abs=1e-7)
 
 

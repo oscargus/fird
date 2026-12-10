@@ -1053,6 +1053,31 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
         self._objective = FunctionQuadraticObjective(bounds, function, sample_number)
 
 
+def _band_point_counts(
+    points: Sequence[int] | int | None, bands: int
+) -> tuple[int, ...]:
+    """
+    Return one sample count per band, including both endpoints.
+
+    Parameters
+    ----------
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Shared count or one count per band. Defaults to 100 per band.
+    bands : :class:`int`
+        Number of specified bands.
+    """
+    if points is None:
+        points = 100
+    counts = (points,) * bands if np.isscalar(points) else tuple(points)
+    if len(counts) != bands:
+        raise ValueError(
+            f"Length of points ({len(counts)}) must be the same as number of bands ({bands})"
+        )
+    if any(not isinstance(n, Integral) or n < 2 for n in counts):
+        raise ValueError("points must contain integers of at least two per band")
+    return tuple(int(n) for n in counts)
+
+
 class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     r"""
     Bound sampled signed zero-phase amplitude.
@@ -1092,6 +1117,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     fird.constraint.FunctionLinearConstraint
     """
 
+    _points: Sequence[int] | None = None
     _response_multiplier = 1.0
 
     __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
@@ -1229,31 +1255,35 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         """
         ax = _plot_axes(ax)
         frequency_scale = _frequency_scale(fs, frequency_scale)
-        if desired_line is not None:
-            ax.plot(
-                self._frequencies * frequency_scale,
-                _plot_mag(self._desired_value_points, zero_phase, plot_db),
-                desired_line,
-            )
-        if deviation_line is not None:
-            ax.plot(
-                self._frequencies * frequency_scale,
-                _plot_mag(
-                    self._desired_value_points - self._deviation_points,
-                    zero_phase,
-                    plot_db,
-                ),
-                deviation_line,
-            )
-            ax.plot(
-                self._frequencies * frequency_scale,
-                _plot_mag(
-                    self._desired_value_points + self._deviation_points,
-                    zero_phase,
-                    plot_db,
-                ),
-                deviation_line,
-            )
+        grid = np.atleast_1d(self._frequencies) * frequency_scale
+        targets = np.atleast_1d(self._desired_value_points)
+        targets = targets.astype(np.result_type(targets, float), copy=False)
+        deviations = np.atleast_1d(self._deviation_points)
+        counts = (len(grid),) if self._points is None else self._points
+        start = 0
+        for count in counts:
+            band = slice(start, start + count)
+            start += count
+            frequencies = grid[band]
+            desired = targets[band]
+            if desired_line is not None:
+                ax.plot(
+                    frequencies, _plot_mag(desired, zero_phase, plot_db), desired_line
+                )
+            if deviation_line is not None:
+                deviation = deviations[band]
+                if zero_phase and not plot_db:
+                    lower, upper = desired - deviation, desired + deviation
+                else:
+                    magnitude = np.abs(desired)
+                    lower = np.maximum(0, magnitude - deviation)
+                    upper = magnitude + deviation
+                for limit in (lower, upper):
+                    ax.plot(
+                        frequencies,
+                        _plot_mag(limit, zero_phase, plot_db),
+                        deviation_line,
+                    )
 
 
 class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
@@ -1329,16 +1359,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
                 f"Length of deviations ({len(deviations)}) must be the same as number of bands ({self._number_of_bands})"
             )
         self._deviations = deviations
-        if points is None:
-            points = 100
-        if isinstance(points, int):
-            self._points = [points] * self._number_of_bands
-        else:
-            if len(points) != self._number_of_bands:
-                raise ValueError(
-                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
-                )
-            self._points = points
+        self._points = _band_point_counts(points, self._number_of_bands)
 
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -1371,42 +1392,6 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
             )
             dev = np.hstack((dev, deviation * np.ones(points)))
         return freqs, des, dev
-
-    def plot(
-        self,
-        ax: "Axes | None" = None,
-        *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
-        zero_phase: bool = False,
-        desired_line: str | None = "g",
-        deviation_line: str | None = "r",
-        plot_db: bool = False,
-    ) -> None:
-        ax = _plot_axes(ax)
-        # doc-string inherited
-        frequency_scale = _frequency_scale(fs, frequency_scale)
-        for bounds, desired, deviation in zip(
-            self._bound_pairs,
-            self._desired_values_pairs,
-            self._deviations,
-            strict=True,
-        ):
-            b = np.asarray(bounds) * frequency_scale
-            d = np.asarray(desired)
-            if desired_line is not None:
-                ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line)
-            if deviation_line is not None:
-                ax.plot(
-                    b,
-                    _plot_mag(d + deviation, zero_phase, plot_db),
-                    deviation_line,
-                )
-                ax.plot(
-                    b,
-                    _plot_mag(d - deviation, zero_phase, plot_db),
-                    deviation_line,
-                )
 
 
 class PiecewiseFunctionConstraint(LinearConstraint):
@@ -1490,9 +1475,8 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
 
     Notes
     -----
-    Optimization and conversion to an objective use samples stored at
-    construction. Plotting evaluates the callable again on the same grids,
-    so use a deterministic callable for consistent plots. Limits hold only
+    Optimization, plotting, and conversion to an objective use the same
+    samples stored at construction. Limits hold only
     at sampled frequencies, and touching bands keep both endpoint samples.
     Conversion to an objective requires strictly positive deviations.
 
@@ -1519,16 +1503,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
             raise ValueError(f"bounds must be of even length, not {len(bounds)}")
         self._bounds = bounds
         self._number_of_bands = len(bounds) // 2
-        if points is None:
-            points = 100
-        if isinstance(points, int):
-            self._points = [points] * self._number_of_bands
-        else:
-            if len(points) != self._number_of_bands:
-                raise ValueError(
-                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
-                )
-            self._points = points
+        self._points = _band_point_counts(points, self._number_of_bands)
         self._function = function
         self._bound_pairs = [
             tuple(self._bounds[2 * i : 2 * (i + 1)])
@@ -1562,50 +1537,6 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
             des = np.hstack((des, des_tmp))
             dev = np.hstack((dev, dev_tmp))
         return freqs, des, dev
-
-    def plot(
-        self,
-        ax: "Axes | None" = None,
-        *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
-        zero_phase: bool = False,
-        desired_line: str | None = "g",
-        deviation_line: str | None = "r",
-        plot_db: bool = False,
-    ) -> None:
-        ax = _plot_axes(ax)
-        # doc-string inherited
-        frequency_scale = _frequency_scale(fs, frequency_scale)
-        for (lbound, ubound), points in zip(
-            self._bound_pairs, self._points, strict=True
-        ):
-            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
-            des_tmp = np.empty(points)
-            dev_tmp = np.empty(points)
-            for i, freq in enumerate(freqs_tmp):
-                val = self._function(freq)
-                if isinstance(val, tuple):
-                    ds, wt = val
-                    des_tmp[i] = ds
-                    dev_tmp[i] = wt
-                else:
-                    des_tmp[i] = val
-                    dev_tmp[i] = 1
-            f = freqs_tmp * frequency_scale
-            if desired_line is not None:
-                ax.plot(f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line)
-            if deviation_line is not None:
-                ax.plot(
-                    f,
-                    _plot_mag(des_tmp + dev_tmp, zero_phase, plot_db),
-                    deviation_line,
-                )
-                ax.plot(
-                    f,
-                    _plot_mag(des_tmp - dev_tmp, zero_phase, plot_db),
-                    deviation_line,
-                )
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):

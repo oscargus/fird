@@ -26,7 +26,8 @@ endpoint pairs in ``bounds``. Supply one ``desired_values`` entry per endpoint
 and one constant ``deviations`` entry per band. Targets interpolate linearly
 within a band; repeat endpoint values for a constant target. ``points`` is a
 sample count per band, including endpoints, and defaults to 100. It accepts a
-single integer or a sequence of counts. Gaps remain unspecified. For example:
+single integer or a sequence of counts, each at least two. Gaps remain
+unspecified. For example:
 
 .. code-block:: python
 
@@ -49,8 +50,8 @@ bands and the same ``points`` sampling control. The callable takes a scalar
 frequency and returns ``(desired, deviation)``; a scalar return value uses
 deviation one. For example,
 ``FunctionLinearConstraint([0, 0.3], lambda f: (1 - f**2, 0.01), points=301)``
-samples a curved target. Optimization uses samples stored at construction,
-whereas plotting evaluates the callable again. Use
+samples a curved target. Optimization and plotting both use the samples stored
+at construction. Use
 :class:`~fird.constraint.PiecewiseFunctionConstraint` for separate callables
 per band; that class names its sample-count argument ``sample_number``.
 

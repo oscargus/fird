@@ -131,6 +131,44 @@ def test_linear_constraint_plot_envelopes() -> None:
     np.testing.assert_allclose(np.maximum(*envelopes), [1.1, 2.2])
 
 
+@pytest.mark.parametrize("points", [0, 1, [2, 0], [1, 2], [2, 2.5]])
+def test_band_counts_rejected_before_sampling(points: int | list[int | float]) -> None:
+    bounds = [0, 0.3, 0.5, 1]
+    target = Mock()
+    with pytest.raises(ValueError, match="points"):
+        FunctionLinearConstraint(bounds, target, points=points)
+    target.assert_not_called()
+    with pytest.raises(ValueError, match="points"):
+        PiecewiseLinearConstraint(bounds, [1, 1, 0, 0], [0, 0], points=points)
+
+
+@pytest.mark.parametrize("plot_db", [False, True])
+def test_magnitude_envelopes_include_zero(plot_db: bool) -> None:
+    axes = Mock()
+    constraint = LinearConstraint([0, 0.5, 1], [0.05, -0.5, 0.5], [0.1, 0.1, 0])
+    constraint.plot(axes, desired_line=None, plot_db=plot_db)
+    lower = np.array([0, 0.4, 0.5])
+    upper = np.array([0.15, 0.6, 0.5])
+    if plot_db:
+        with np.errstate(divide="ignore"):
+            lower, upper = 20 * np.log10(lower), 20 * np.log10(upper)
+    np.testing.assert_allclose(axes.plot.call_args_list[0].args[1], lower)
+    np.testing.assert_allclose(axes.plot.call_args_list[1].args[1], upper)
+
+
+def test_function_plot_uses_stored_samples_per_band() -> None:
+    target = Mock(side_effect=[1, 2, 3, 4, 5])
+    constraint = FunctionLinearConstraint([0, 0.2, 0.6, 1], target, points=[2, 3])
+    axes = Mock()
+    constraint.plot(axes, frequency_scale=1, deviation_line=None)
+    assert target.call_count == 5
+    first, second = axes.plot.call_args_list
+    np.testing.assert_allclose(first.args[0], [0, 0.2])
+    np.testing.assert_allclose(first.args[1], [1, 2])
+    np.testing.assert_allclose(second.args[0], [0.6, 0.8, 1])
+    np.testing.assert_allclose(second.args[1], [3, 4, 5])
+
+
 @pytest.mark.parametrize("m", [0, -1, 1.5])
 def test_nyquist_invalid_factor(m: int | float) -> None:
     with pytest.raises(ValueError, match="positive integer"):

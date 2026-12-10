@@ -368,6 +368,14 @@ class _MagnitudeDesign:
             (v.lb / (scale * self.gain), v.ub / (scale * self.gain))
             for v in model.Coefficients.values()
         ]
+        if self.fractional_bits is None and all(lo <= 0 <= hi for lo, hi in intervals):
+            # At zero every tap product has zero gradient. Start a continuous
+            # solve with an impulse instead, skipping taps pinned to zero.
+            for n, (lo, hi) in enumerate(intervals):
+                if lo != hi:
+                    amplitude = min(1.0, hi / 2) if hi >= -lo else max(-1.0, lo / 2)
+                    model.Coefficients[n].set_value(amplitude * self.gain)
+                    break
         model.tap_links = pyo.ConstraintList()
         for k in range(order + 1):
             products = [
