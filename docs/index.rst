@@ -56,6 +56,9 @@ Supported features
   to a unity-gain response.
 - Coefficient bounds, fixed coefficient values, :math:`\ell_1` and :math:`\ell_2` coefficient norms, and
   nonzero coefficient-count objectives and constraints.
+- Complex FIR and Farrow sparsity objectives and budgets count a tap once
+  when either component is nonzero (default). Use ``count_mode="separate"``
+  to count nonzero real and imaginary components separately.
 - :doc:`Coefficient bound solvers <api/bound>` that minimize and maximize each FIR
   or Farrow coefficient under the supplied constraints and export reusable
   coefficient bounds.
@@ -137,6 +140,11 @@ Not yet supported
   stopband response.
 - Subexpression sharing across Farrow subfilters and hardware-cost models
   that account for such sharing.
+- Joint FIR design with complex-valued coefficient banks. Shared banks and
+  coefficient-decimated views currently use real coefficients.
+- Magnitude-only FIR design with complex taps. The existing magnitude-only
+  formulations use real taps and therefore cannot specify different
+  magnitudes at opposite frequencies.
 - Automatic solver selection and hardware-cost modeling for bilinear multirate designs.
 
 Outside the current scope

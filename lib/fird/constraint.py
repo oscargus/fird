@@ -11,7 +11,14 @@ import pyomo.environ as pyo
 from fird._adder_graph import _fir_sharing_adders
 from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
-from fird._complexity import _complexity_bound, _complexity_weights, _fir_complexity
+from fird._complexity import (
+    _complexity_bound,
+    _complexity_weights,
+    _CountMode,
+    _fir_complexity,
+    _fir_nonzero_count,
+    _validate_count_mode,
+)
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeSpecification,
@@ -1527,15 +1534,26 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
     ----------
     max_nonzero_coefficients : :class:`int`
         Maximum number :math:`K` of nonzero independent coefficients.
+    count_mode : {"combined", "separate"}, default: "combined"
+        Charge one unit for a complex tap with either component nonzero, or
+        one unit per nonzero real or imaginary component.
     """
 
-    __slots__ = ("_max_nonzero",)
+    __slots__ = {
+        "_max_nonzero": "",
+        "count_mode": "How complex tap activity is counted.",
+    }
     _need_Linf = True
+    _supports_complex_response = True
 
     def __init__(
         self,
         max_nonzero_coefficients: int,
+        *,
+        count_mode: _CountMode = "combined",
     ) -> None:
+        _validate_count_mode(count_mode)
+        self.count_mode = count_mode
         self._max_nonzero = max_nonzero_coefficients
 
     def add_to_problem(
@@ -1552,18 +1570,21 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
-        if Linf_coefficients is None:
-            raise ValueError(
-                "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
-            )
         problem.constraints.add(
-            pyo.quicksum(Linf_coefficients.values()) <= self._max_nonzero
+            _fir_nonzero_count(
+                problem,
+                coefficients,
+                Linf_coefficients,
+                self.count_mode,
+                fractional_bits,
+            )
+            <= self._max_nonzero
         )
 
     def to_objective(self) -> "Objective":
         from fird.objective import MaxNonzeroCoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return MaxNonzeroCoefficientsObjective()
+        return MaxNonzeroCoefficientsObjective(count_mode=self.count_mode)
 
 
 class L2CoefficientsConstraint(Constraint):

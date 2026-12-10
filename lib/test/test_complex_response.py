@@ -427,7 +427,7 @@ def test_unsupported_specifications_rejected_recursively() -> None:
     ):
         with pytest.raises(ValueError, match="response objectives"):
             FIRDesigner(4, objective, coefficient_domain="complex")
-    with pytest.raises(ValueError, match="response objectives"):
+    with pytest.raises(ValueError, match="finite coefficient bounds"):
         FarrowDesigner(
             [2], FarrowCoefficientObjective("nonzero"), coefficient_domain="complex"
         )

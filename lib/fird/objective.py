@@ -17,7 +17,14 @@ from scipy.integrate import quad_vec as _quad_vec
 from fird._adder_graph import _fir_sharing_adders
 from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
-from fird._complexity import _complexity_weights, _fir_complexity, _fir_order
+from fird._complexity import (
+    _complexity_weights,
+    _CountMode,
+    _fir_complexity,
+    _fir_nonzero_count,
+    _fir_order,
+    _validate_count_mode,
+)
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeTarget,
@@ -2602,15 +2609,22 @@ class MaxNonzeroCoefficientsObjective(Objective):
 
     Independent FIR coefficients count once per symmetry group. Binary
     indicators identify nonzero coefficients; bounds tighten their links.
+
+    Parameters
+    ----------
+    count_mode : {"combined", "separate"}, default: "combined"
+        Count a complex tap once if either component is nonzero, or count its
+        nonzero real and imaginary components separately. Both modes give the
+        same count for real taps.
     """
 
     _need_Linf = True
     _supports_adaptive_gain = True
+    _supports_complex_response = True
 
-    def __init__(
-        self,
-    ) -> None:
-        pass
+    def __init__(self, *, count_mode: _CountMode = "combined") -> None:
+        _validate_count_mode(count_mode)
+        self.count_mode = count_mode
 
     def expression(
         self,
@@ -2626,11 +2640,9 @@ class MaxNonzeroCoefficientsObjective(Objective):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> NumericValue:
-        if Linf_coefficients is None:
-            raise ValueError(
-                "Linf_coefficients must be provided for MaxNonzeroCoefficientsConstraint"
-            )
-        return pyo.quicksum(Linf_coefficients.values())
+        return _fir_nonzero_count(
+            problem, coefficients, Linf_coefficients, self.count_mode, fractional_bits
+        )
 
     def to_constraint(self, bound: int) -> "Constraint":
         """
@@ -2654,7 +2666,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
         """
         from fird.constraint import MaxNonzeroCoefficientsConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        return MaxNonzeroCoefficientsConstraint(bound)
+        return MaxNonzeroCoefficientsConstraint(bound, count_mode=self.count_mode)
 
 
 class L1CoefficientsObjective(Objective):

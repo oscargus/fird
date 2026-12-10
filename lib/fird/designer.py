@@ -387,7 +387,7 @@ class FIRDesigner:
                 )
             if not all(s._supports_complex_response for s in [objective, *constraints]):
                 raise ValueError(
-                    "complex or unsymmetric design requires response objectives and constraints, L1/L2 tap specifications, or SPT specifications"
+                    "complex or unsymmetric design requires response objectives and constraints, L1/L2 or nonzero tap specifications, or SPT specifications"
                 )
         if not np.isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
@@ -521,7 +521,7 @@ class FIRDesigner:
             )
             self._L1_coefficients = self._problem.FilterTapAbs
         self._Linf_coefficients = None
-        if need_Linf:
+        if need_Linf and self._imag_coefficients is None:
             self._create_nonzero_indicators()
         settings = {
             "odd_order": self._odd_order,
@@ -573,7 +573,7 @@ class FIRDesigner:
                 self._problem.constraints.add(
                     self._L1_coefficients[i] >= -self._coefficients[i]
                 )
-        if need_Linf:
+        if self._Linf_coefficients is not None:
             self._link_nonzero_indicators()
 
     def _create_nonzero_indicators(self) -> None:

@@ -22,12 +22,16 @@ from pyomo.opt import OptSolver, SolverResults
 
 from fird._complexity import (
     _adder_cost,
+    _complex_nonzero_count,
     _complexity_bound,
     _complexity_weights,
+    _CountMode,
     _direct_costs,
     _hardware_cost_breakdown,
     _link_nonzero,
     _native_interval,
+    _TapInterval,
+    _validate_count_mode,
 )
 from fird._convexity import _is_convex
 from fird._error import (
@@ -1118,10 +1122,26 @@ def _indicator_taps(designer: "FarrowDesigner", p: int) -> range:
     return range(length // 2 if designer.symmetry[p] is not None else 0, length)
 
 
+def _tap_interval(
+    variables: pyo.Var, p: int, n: int, mirror: int, *, antisymmetric: bool
+) -> _TapInterval:
+    var = variables[p, n]
+    low, high = _native_interval(var)
+    if n != mirror:
+        other_low, other_high = _native_interval(variables[p, mirror])
+        if antisymmetric:
+            other_low, other_high = -other_high, -other_low
+        low, high = max(low, other_low), min(high, other_high)
+    elif antisymmetric:
+        low = high = 0
+    return var, (low, high)
+
+
 def _complexity_terms(
     designer: "FarrowDesigner",
     norm: Literal["l1", "l2", "nonzero"],
     subfilters: Sequence[int] | None,
+    count_mode: _CountMode = "combined",
 ) -> list:
     selected = _branches(designer, subfilters)
     model = designer.problem
@@ -1152,7 +1172,15 @@ def _complexity_terms(
             for p in selected
             for n in range(designer.lengths[p])
         ]
-    if not hasattr(model, "nonzero_coefficients"):
+    return _farrow_nonzero_terms(designer, selected, count_mode)
+
+
+def _farrow_nonzero_terms(
+    designer: "FarrowDesigner", selected: Sequence[int], count_mode: _CountMode
+) -> list[NumericValue]:
+    model = designer.problem
+    complex_taps = designer.coefficient_domain == "complex"
+    if not complex_taps and not hasattr(model, "nonzero_coefficients"):
         # Create indicators lazily per selected branch, so unrelated branches
         # do not require coefficient bounds.
         model.nonzero_coefficients = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
@@ -1162,24 +1190,30 @@ def _complexity_terms(
             mirror = (
                 designer.lengths[p] - 1 - n if designer.symmetry[p] is not None else n
             )
-            taps = (n,) if n == mirror else (n, mirror)
-            fresh = (p, n) not in model.nonzero_coefficients
-            indicator = model.nonzero_coefficients[p, n]
-            terms.append(len(taps) * indicator)
-            if not fresh:
-                continue
-            if designer.symmetry[p] == "odd" and n == mirror:
-                indicator.fix(0)
-                continue
-            var = model.coefficients[p, n]
-            low, high = _native_interval(var)
-            if n != mirror:
-                # The symmetry equality links both taps to the same indicator.
-                other_low, other_high = _native_interval(model.coefficients[p, mirror])
-                if designer.symmetry[p] == "odd":
-                    other_low, other_high = -other_high, -other_low
-                low, high = max(low, other_low), min(high, other_high)
-            _link_nonzero(model.constraints, var, indicator, (low, high))
+            real = _tap_interval(
+                model.coefficients,
+                p,
+                n,
+                mirror,
+                antisymmetric=designer.symmetry[p] == "odd",
+            )
+            if complex_taps:
+                imag = _tap_interval(
+                    model.coefficients_imag,
+                    p,
+                    n,
+                    mirror,
+                    antisymmetric=designer.symmetry[p] in ("odd", "conjugate"),
+                )
+                count = _complex_nonzero_count(model, (p, n), real, imag, count_mode)
+            else:
+                if (p, n) not in model.nonzero_coefficients:
+                    var, bounds = real
+                    _link_nonzero(
+                        model.constraints, var, model.nonzero_coefficients[p, n], bounds
+                    )
+                count = model.nonzero_coefficients[p, n]
+            terms.append(count if n == mirror else 2 * count)
     return terms
 
 
@@ -1204,18 +1238,27 @@ class FarrowCoefficientObjective(FarrowObjective):
         For complex taps, L1 sums tap magnitudes and L2 sums squared magnitudes.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
+    count_mode : {"combined", "separate"}, default: "combined"
+        For the nonzero count, count a complex tap once if either component
+        is nonzero, or count its nonzero components separately.
     """
+
+    _supports_complex_coefficients = True
 
     def __init__(
         self,
         norm: Literal["l1", "l2", "nonzero"] = "l1",
         *,
         subfilters: Sequence[int] | None = None,
+        count_mode: _CountMode = "combined",
     ) -> None:
         if norm not in ("l1", "l2", "nonzero"):
             raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
         self.norm, self.subfilters = norm, subfilters
-        self._supports_complex_coefficients = norm != "nonzero"
+        _validate_count_mode(count_mode)
+        if norm != "nonzero" and count_mode != "combined":
+            raise ValueError("separate counting requires norm='nonzero'")
+        self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1227,7 +1270,9 @@ class FarrowCoefficientObjective(FarrowObjective):
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         designer.problem.objective = pyo.Objective(
-            expr=pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
+            expr=pyo.quicksum(
+                _complexity_terms(designer, self.norm, self.subfilters, self.count_mode)
+            )
         )
 
     def to_constraint(self, bound: float) -> "FarrowCoefficientConstraint":
@@ -1240,7 +1285,9 @@ class FarrowCoefficientObjective(FarrowObjective):
             Finite nonnegative upper limit. For L2 this is the norm radius;
             its square bounds the energy reported by this objective.
         """
-        return FarrowCoefficientConstraint(bound, self.norm, subfilters=self.subfilters)
+        return FarrowCoefficientConstraint(
+            bound, self.norm, subfilters=self.subfilters, count_mode=self.count_mode
+        )
 
 
 def _filter_orders(
@@ -1396,11 +1443,16 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         and count all selected local taps, using magnitudes for complex taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
         Selected polynomial branch indices. Defaults to all branches.
+    count_mode : {"combined", "separate"}, default: "combined"
+        For a nonzero budget, charge one unit per active complex tap or
+        one unit per nonzero real or imaginary component.
 
     See Also
     --------
     fird.farrow.FarrowCoefficientObjective
     """
+
+    _supports_complex_coefficients = True
 
     def __init__(
         self,
@@ -1408,6 +1460,7 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         norm: Literal["l1", "l2", "nonzero"] = "l1",
         *,
         subfilters: Sequence[int] | None = None,
+        count_mode: _CountMode = "combined",
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
@@ -1416,7 +1469,10 @@ class FarrowCoefficientConstraint(FarrowConstraint):
         if norm == "l2" and bound > np.sqrt(np.finfo(float).max):
             raise ValueError("squared bound must be finite")
         self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
-        self._supports_complex_coefficients = norm != "nonzero"
+        _validate_count_mode(count_mode)
+        if norm != "nonzero" and count_mode != "combined":
+            raise ValueError("separate counting requires norm='nonzero'")
+        self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -1428,7 +1484,9 @@ class FarrowCoefficientConstraint(FarrowConstraint):
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
         designer.problem.constraints.add(
-            pyo.quicksum(_complexity_terms(designer, self.norm, self.subfilters))
+            pyo.quicksum(
+                _complexity_terms(designer, self.norm, self.subfilters, self.count_mode)
+            )
             <= (self.bound**2 if self.norm == "l2" else self.bound)
         )
 
@@ -1442,7 +1500,9 @@ class FarrowCoefficientConstraint(FarrowConstraint):
             Objective preserving the norm and selected branches. L2 objectives
             report squared energy.
         """
-        return FarrowCoefficientObjective(self.norm, subfilters=self.subfilters)
+        return FarrowCoefficientObjective(
+            self.norm, subfilters=self.subfilters, count_mode=self.count_mode
+        )
 
 
 @contextmanager
@@ -1655,7 +1715,7 @@ class FarrowDesigner:
             s._supports_complex_coefficients for s in [objective, *constraints]
         ):
             raise ValueError(
-                "complex design requires sampled response objectives and constraints, L1/L2 tap specifications, or SPT specifications"
+                "complex design requires sampled response objectives and constraints, L1/L2 or nonzero tap specifications, or SPT specifications"
             )
         # Establish native bounds before constraints or objectives need indicators.
         if bounds is not None:

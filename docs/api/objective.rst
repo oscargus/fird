@@ -524,6 +524,13 @@ L1 surrogates and iterative coefficient selection. The L1 objective alone
 minimizes the coefficient norm; the nonzero-count objective uses binary
 indicators to optimize sparsity explicitly.
 
+For complex taps, :class:`~fird.objective.MaxNonzeroCoefficientsObjective` and
+:class:`~fird.constraint.MaxNonzeroCoefficientsConstraint` default to
+``count_mode="combined"``: a tap contributes one if either component is nonzero.
+With ``count_mode="separate"``, a tap with two nonzero components contributes
+two. A purely real or purely imaginary tap contributes one in either mode.
+Mirrored FIR taps count only once per independent pair.
+
 :class:`~fird.objective.ComplexityObjective` minimizes a weighted hardware
 cost :math:`C=w_AA+w_RR`. Both weights default to one. The model uses a folded
 direct-form implementation: symmetric or antisymmetric coefficient pairs share

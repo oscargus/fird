@@ -235,6 +235,13 @@ multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 :class:`~fird.farrow.FarrowCoefficientConstraint`. The :math:`\ell_1` objective is a sparsity surrogate,
 whereas the nonzero objective counts taps directly.
 
+For complex taps, the nonzero objective and budget accept
+``count_mode="combined"`` (default) or ``count_mode="separate"``. The first
+counts active local taps; the second counts their nonzero real and imaginary
+components. For example, a conjugate pair with both components nonzero
+costs two units combined and four separately. Neither mode charges for the
+zero imaginary component of a conjugate-symmetric center tap.
+
 :class:`FarrowCoefficientObjective("l2") <fird.farrow.FarrowCoefficientObjective>`
 minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|^2` over selected branches.
 This is squared L2 energy of actual physical taps, including gain, both complex

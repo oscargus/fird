@@ -127,11 +127,11 @@ and ``over_delays="peak"`` for a worst-delay curve. For
 :meth:`~fird.joint.JointFIRDesigner.response_error`, select the named output
 first; comparisons use that output's gain-normalized response.
 
-Complex and unsymmetric designs require fixed gain and response-error
-specifications, L2 tap specifications, or SPT digit specifications, including the analytic
-chromatic-dispersion objective. Existing signed zero-phase amplitude,
-L1 coefficient-norm, sparsity, sharing, and hardware-cost specifications are rejected
-for these designs. Use :class:`~fird.bound.ComplexBound` for native component
+Complex and unsymmetric designs require fixed gain. They support response-error
+specifications (including the analytic chromatic-dispersion objective), L1 and L2
+tap norms, nonzero counts, and SPT digit counts. Existing signed zero-phase
+amplitude, sharing, and hardware-cost specifications are rejected for these
+designs. Use :class:`~fird.bound.ComplexBound` for native component
 bounds in physical coefficient units.
 Separate real/imaginary coefficient endpoints can be computed with
 :class:`~fird.bound.BoundSolver`; see :doc:`bound`.

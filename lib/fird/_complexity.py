@@ -3,6 +3,7 @@
 from collections.abc import Hashable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 import pyomo.environ as pyo
@@ -31,13 +32,14 @@ class _FallbackLink:
     magnitude: float
     lower: pyo.Constraint
     upper: pyo.Constraint
+    shared: bool
 
     def refresh(self) -> None:
         interval = _native_interval(self.tap)
         if interval == self.interval:
             return
         low, high = interval
-        if low > 0 or high < 0 or low == high == 0:
+        if low > 0 or high < 0 or (low == high == 0 and not self.shared):
             self.lower.set_value(self.indicator == int(low > 0 or high < 0))
             self.upper.set_value(
                 (
@@ -64,9 +66,11 @@ def _link_nonzero(
     indicator: pyo.Var,
     bounds: tuple[float, float],
     fallback: float | None = None,
+    *,
+    shared: bool = False,
 ) -> None:
     low, high = bounds
-    if low > 0 or high < 0 or low == high == 0:
+    if low > 0 or high < 0 or (low == high == 0 and not shared):
         indicator.fix(int(low > 0 or high < 0))
         # Keep the tap in the solver model even if only its (fixed) count is used.
         constraints.add(
@@ -90,8 +94,95 @@ def _link_nonzero(
         if not hasattr(model, "_fallback_links"):
             model._fallback_links = []
         model._fallback_links.append(
-            _FallbackLink(coefficient, indicator, bounds, fallback, lower, upper)
+            _FallbackLink(
+                coefficient, indicator, bounds, fallback, lower, upper, shared
+            )
         )
+
+
+_CountMode = Literal["combined", "separate"]
+_TapInterval = tuple[pyo.Var, tuple[float, float]]
+
+
+def _validate_count_mode(count_mode: _CountMode) -> None:
+    if count_mode not in ("combined", "separate"):
+        raise ValueError("count_mode must be 'combined' or 'separate'")
+
+
+def _complex_nonzero_count(
+    model: pyo.ConcreteModel,
+    index: tuple[int, ...],
+    real: _TapInterval,
+    imag: _TapInterval,
+    count_mode: _CountMode,
+    *,
+    fallback: float | None = None,
+) -> NumericValue:
+    if not hasattr(model, "ComplexTapNZ"):
+        model.ComplexTapNZ = pyo.Var(pyo.Any, domain=pyo.Binary, dense=False)
+    indicators = model.ComplexTapNZ
+    if count_mode == "separate":
+        for component, (var, bounds) in (("real", real), ("imag", imag)):
+            key = (*index, component)
+            if key not in indicators:
+                _link_nonzero(model.constraints, var, indicators[key], bounds, fallback)
+        return indicators[(*index, "real")] + indicators[(*index, "imag")]
+
+    key = (*index, "tap")
+    if key in indicators:
+        return indicators[key]
+    indicator = indicators[key]
+    components = (real, imag)
+    if any(low > 0 or high < 0 for _, (low, high) in components):
+        # A mandatory component makes the whole tap active, even if its other
+        # component is unbounded. Do not impose an artificial bound on it.
+        indicator.fix(1)
+        for var, (low, high) in components:
+            if np.isfinite(low) or np.isfinite(high):
+                model.constraints.add(
+                    (
+                        low if np.isfinite(low) else None,
+                        var,
+                        high if np.isfinite(high) else None,
+                    )
+                )
+            elif var.value is None:
+                # This free component need not occur elsewhere in the model.
+                var.set_value(0)
+    else:
+        if all(low == high == 0 for _, (low, high) in components):
+            indicator.fix(0)
+        for var, bounds in components:
+            _link_nonzero(
+                model.constraints, var, indicator, bounds, fallback, shared=True
+            )
+    return indicator
+
+
+def _fir_nonzero_count(
+    problem: pyo.ConcreteModel,
+    coefficients: pyo.Var,
+    indicators: pyo.Var | None,
+    count_mode: _CountMode,
+    fractional_bits: int | None,
+) -> NumericValue:
+    if not hasattr(problem, "FilterTapImag"):
+        if indicators is None:
+            raise ValueError("Linf_coefficients must be provided for nonzero counts")
+        return pyo.quicksum(indicators.values())
+    fallback = problem._sharing_big_m * 2 ** (fractional_bits or 0)
+    return pyo.quicksum(
+        _complex_nonzero_count(
+            problem,
+            (i,),
+            (var, _native_interval(var)),
+            (imag, _native_interval(imag)),
+            count_mode,
+            fallback=fallback,
+        )
+        for i, var in coefficients.items()
+        for imag in [problem.FilterTapImag[i]]
+    )
 
 
 def _refresh_sparsity_bounds(model: pyo.ConcreteModel) -> None:
