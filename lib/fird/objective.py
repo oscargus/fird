@@ -2,6 +2,7 @@ import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
+from functools import partial as _partial
 from itertools import pairwise
 from types import NotImplementedType
 from typing import TYPE_CHECKING, Literal
@@ -36,9 +37,12 @@ from fird._response import (
 )
 from fird._specification import (
     ResponseFunction,
+    _band_point_counts,
     _BandTarget,
     _frequency_grid,
     _FunctionTarget,
+    _linear_band_pairs,
+    _real_array,
     _sample_bands,
     _SampledAmplitudeTarget,
 )
@@ -1303,9 +1307,22 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         desired_values: npt.ArrayLike,
         weights: npt.ArrayLike,
     ) -> None:
-        self._frequencies = np.asarray(frequencies)
-        self._desired_value_points = np.asarray(desired_values)
-        self._weight_points = np.asarray(weights)
+        grid = _frequency_grid(frequencies)
+        if not grid.size:
+            raise ValueError("frequencies must be nonempty")
+        targets = _real_array(desired_values, "desired_values")
+        weights = _real_array(weights, "weights")
+        if targets.shape != grid.shape or weights.shape != grid.shape:
+            raise ValueError(
+                "desired_values and weights must have the same shape as frequencies"
+            )
+        if not np.all(np.isfinite(targets)):
+            raise ValueError("desired_values must be finite")
+        if not np.all(np.isfinite(weights)) or np.any(weights < 0):
+            raise ValueError("weights must be finite and nonnegative")
+        self._frequencies = grid.copy()
+        self._desired_value_points = targets.copy()
+        self._weight_points = weights.copy()
 
     def expression(
         self,
@@ -1322,18 +1339,22 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         L1_coefficients: pyo.Var | None = None,
     ) -> NumericValue:
         delta = _error_epigraph(problem, "delta", pyo.NonNegativeReals)
+        active = self._weight_points != 0
+        frequencies = self._frequencies[active]
+        if not frequencies.size:
+            return delta
         indices = list(coefficients)
         scale = gain * 2 ** (fractional_bits or 0)
-        mag_response = (
-            np.ones_like(self._frequencies)
-            if cascade_filter is None
-            else magnitude_response(cascade_filter, self._frequencies)
-        )
+        multiplier = np.broadcast_to(
+            self._response_multiplier, self._frequencies.shape
+        )[active]
+        if cascade_filter is not None:
+            multiplier = multiplier * magnitude_response(cascade_filter, frequencies)
         for freq, desired, weight, mag in zip(
-            self._frequencies,
-            self._desired_value_points,
-            self._weight_points,
-            mag_response * self._response_multiplier,
+            frequencies,
+            self._desired_value_points[active],
+            self._weight_points[active],
+            multiplier,
             strict=True,
         ):
             basis = _fir_basis(
@@ -1438,6 +1459,9 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
                 desired_line,
                 **kwargs,
             )
+        if plot_range:
+            for frequency in np.unique(self._frequencies[self._weight_points != 0]):
+                ax.axvline(frequency * frequency_scale, color="k", alpha=0.1)
 
 
 def _exponential_moments(
@@ -1550,7 +1574,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         desired_values: Sequence[float],
         weights: Sequence[float] | None = None,
     ) -> None:
-        endpoints = np.asarray(bounds, dtype=float)
+        endpoints = _real_array(bounds, "bounds")
         if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
             raise ValueError("bounds must be a nonempty, even-length sequence")
         if not np.all(np.isfinite(endpoints)) or np.any(
@@ -1575,7 +1599,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
     def _endpoint_values(
         self, values: Sequence[float], name: str
     ) -> npt.NDArray[np.float64]:
-        array = np.asarray(values, dtype=float)
+        array = _real_array(values, name)
         bands = len(self._bound_pairs)
         if array.ndim != 1 or array.size not in (bands, 2 * bands):
             raise ValueError(f"{name} must have one value per band or per endpoint")
@@ -1709,7 +1733,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         """
         cascade_gain = 1.0
         if cascade_filter is not None:
-            cascade = np.asarray(cascade_filter, dtype=float)
+            cascade = np.asarray(cascade_filter, dtype=complex)
             if (
                 cascade.ndim != 1
                 or not cascade.size
@@ -1899,7 +1923,20 @@ class FunctionQuadraticObjective(PiecewiseQuadraticObjective):
         super().__init__(intervals, desired, weights)
 
 
-def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
+def _cosine_amplitude(
+    frequency: float, *, rolloff: float, sps: int, root: bool
+) -> float:
+    if frequency <= (1 - rolloff) / sps:
+        return 1.0
+    upper = (1 + rolloff) / sps
+    if frequency >= upper:
+        return 0.0
+    # Evaluate from the stopband edge to avoid cancellation in 1 + cos(phase).
+    root_amplitude = np.sin((np.pi / 4) * ((upper - frequency) * sps / rolloff))
+    return float(root_amplitude if root else root_amplitude**2)
+
+
+def _cosine_target(rolloff: float, sps: int, *, root: bool) -> Callable[[float], float]:
     r"""
     Validate pulse parameters and return the normalized amplitude target.
 
@@ -1923,17 +1960,7 @@ def _cosine_target(rolloff: float, sps: int, *, root: bool) -> ResponseFunction:
     if isinstance(sps, bool) or not isinstance(sps, (int, np.integer)) or sps < 1:
         raise ValueError("sps must be a positive integer")
 
-    def target(frequency: float) -> float:
-        if frequency <= (1 - rolloff) / sps:
-            return 1.0
-        if frequency >= (1 + rolloff) / sps:
-            return 0.0
-        value = (
-            1 + np.cos(np.pi * (sps * frequency - (1 - rolloff)) / (2 * rolloff))
-        ) / 2
-        return float(np.sqrt(max(0.0, value)) if root else value)
-
-    return target
+    return _partial(_cosine_amplitude, rolloff=rolloff, sps=sps, root=root)
 
 
 class RaisedCosineLeastSquaresObjective(ResponseLeastSquaresObjective):
@@ -2258,42 +2285,24 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
         weights: Sequence[float] | None = None,
         points: Sequence[int] | int | None = None,
     ) -> None:
-        if len(bounds) % 2:
-            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
-        self._bounds = bounds
-        self._number_of_bands = len(bounds) // 2
-        if len(bounds) != len(desired_values):
+        self._bound_pairs = _linear_band_pairs(bounds)
+        number_of_bands = len(self._bound_pairs)
+        targets = _real_array(desired_values, "desired_values")
+        if targets.shape != (len(bounds),):
             raise ValueError(
-                f"Length of bounds ({len(bounds)}) must be the same as length of desired_values ({len(desired_values)})"
+                f"Length of bounds ({len(bounds)}) requires one desired value per endpoint"
             )
-        self._desired_values = desired_values
         if weights is None:
-            self._weights = [1] * self._number_of_bands
+            self._weights = [1] * number_of_bands
         else:
-            if len(weights) != self._number_of_bands:
+            if len(weights) != number_of_bands:
                 raise ValueError(
-                    f"Length of weights ({len(weights)}) must be the same as number of bands ({self._number_of_bands})"
+                    f"Length of weights ({len(weights)}) must be the same as number of bands ({number_of_bands})"
                 )
-            self._weights = weights
-        if points is None:
-            points = 100
-        if isinstance(points, int):
-            self._points = [points] * self._number_of_bands
-        else:
-            if len(points) != self._number_of_bands:
-                raise ValueError(
-                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
-                )
-            self._points = points
+            self._weights = tuple(weights)
+        self._points = _band_point_counts(points, number_of_bands)
 
-        self._bound_pairs = [
-            tuple(self._bounds[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
-        self._desired_values_pairs = [
-            tuple(self._desired_values[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
+        self._desired_values_pairs = targets.reshape(number_of_bands, 2).copy()
         super().__init__(*self._generate_values())
 
     def _generate_values(
@@ -2333,16 +2342,17 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
         ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
-        for bounds, desired in zip(
+        for bounds, desired, weight in zip(
             self._bound_pairs,
             self._desired_values_pairs,
+            self._weights,
             strict=True,
         ):
             b = np.asarray(bounds) * frequency_scale
             if desired_line is not None:
                 d = np.asarray(desired)
                 ax.plot(b, _plot_mag(d, zero_phase, plot_db), desired_line, **kwargs)
-            if plot_range:
+            if plot_range and weight != 0:
                 ax.axvspan(*b, color="k", alpha=0.1)
 
 
@@ -2391,53 +2401,11 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
         function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
     ) -> None:
-        if len(bounds) % 2:
-            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
-        self._bounds = bounds
-        self._number_of_bands = len(bounds) // 2
-        if points is None:
-            points = 100
-        if isinstance(points, int):
-            self._points = [points] * self._number_of_bands
-        else:
-            if len(points) != self._number_of_bands:
-                raise ValueError(
-                    f"Length of points ({len(points)}) must be the same as number of bands ({self._number_of_bands})"
-                )
-            self._points = points
+        self._bound_pairs = _linear_band_pairs(bounds)
+        number_of_bands = len(self._bound_pairs)
+        self._points = _band_point_counts(points, number_of_bands)
         self._function = function
-        self._bound_pairs = [
-            tuple(self._bounds[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
         super().__init__(*self._generate_values())
-
-    def _generate_values(
-        self,
-    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
-        freqs = np.empty(0)
-        des = np.empty(0)
-        wts = np.empty(0)
-        for (lbound, ubound), points in zip(
-            self._bound_pairs, self._points, strict=True
-        ):
-            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
-            des_tmp = np.empty(points)
-            wts_tmp = np.empty(points)
-            for i, freq in enumerate(freqs_tmp):
-                val = self._function(freq)
-                if isinstance(val, tuple):
-                    ds, wt = val
-                    des_tmp[i] = ds
-                    wts_tmp[i] = wt
-                else:
-                    des_tmp[i] = val
-                    wts_tmp[i] = 1
-
-            freqs = np.hstack((freqs, freqs_tmp))
-            des = np.hstack((des, des_tmp))
-            wts = np.hstack((wts, wts_tmp))
-        return freqs, des, wts
 
     def plot(
         self,
@@ -2454,30 +2422,35 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
         ax = _plot_axes(ax)
         # doc-string inherited
         frequency_scale = _frequency_scale(fs, frequency_scale)
+        start = 0
+        active_samples = set()
         for (lbound, ubound), points in zip(
             self._bound_pairs, self._points, strict=True
         ):
+            band = slice(start, start + points)
+            start += points
+            frequencies = self._frequencies[band] * frequency_scale
             if desired_line is not None:
-                freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
-                des_tmp = np.empty(points)
-                for i, freq in enumerate(freqs_tmp):
-                    val = self._function(freq)
-                    if isinstance(val, tuple):
-                        ds, _ = val
-                        des_tmp[i] = ds
-                    else:
-                        des_tmp[i] = val
-                f = freqs_tmp * frequency_scale
+                desired = self._callable_amplitudes(self._frequencies[band])
                 ax.plot(
-                    f, _plot_mag(des_tmp, zero_phase, plot_db), desired_line, **kwargs
+                    frequencies,
+                    _plot_mag(desired, zero_phase, plot_db),
+                    desired_line,
+                    **kwargs,
                 )
             if plot_range:
-                ax.axvspan(
-                    lbound * frequency_scale,
-                    ubound * frequency_scale,
-                    color="k",
-                    alpha=0.1,
-                )
+                active = self._weight_points[band] != 0
+                if np.all(active):
+                    ax.axvspan(
+                        lbound * frequency_scale,
+                        ubound * frequency_scale,
+                        color="k",
+                        alpha=0.1,
+                    )
+                else:
+                    active_samples.update(frequencies[active])
+        for frequency in sorted(active_samples):
+            ax.axvline(frequency, color="k", alpha=0.1)
 
 
 class RaisedCosineLinearObjective(FunctionLinearObjective):
@@ -2524,27 +2497,7 @@ class RaisedCosineLinearObjective(FunctionLinearObjective):
     """
 
     def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
-        self._rolloff = rolloff
-        self._sps = sps
-        self._points = points
-        super().__init__([0, 1], self._rc_func, points)
-
-    def _rc_func(self, freq: float) -> float:
-        if freq <= (1 - self._rolloff) / self._sps:
-            return (1, 1)
-        elif freq <= (1 + self._rolloff) / self._sps:
-            val = (
-                1
-                + np.cos(
-                    np.pi
-                    * self._sps
-                    / (self._rolloff * 2)
-                    * (freq - ((1 - self._rolloff) / self._sps))
-                )
-            ) / 2
-            return (val, 1)
-        else:
-            return (0, 1)
+        super().__init__([0, 1], _cosine_target(rolloff, sps, root=False), points)
 
 
 class RootRaisedCosineLinearObjective(FunctionLinearObjective):
@@ -2585,27 +2538,7 @@ class RootRaisedCosineLinearObjective(FunctionLinearObjective):
     """
 
     def __init__(self, rolloff: float, sps: int = 2, points: int = 1000) -> None:
-        self._rolloff = rolloff
-        self._sps = sps
-        self._points = points
-        super().__init__([0, 1], self._rrc_func, points)
-
-    def _rrc_func(self, freq: float) -> float:
-        if freq <= (1 - self._rolloff) / self._sps:
-            return (1, 1)
-        elif freq <= (1 + self._rolloff) / self._sps:
-            val = (
-                1
-                + np.cos(
-                    np.pi
-                    * self._sps
-                    / (self._rolloff * 2)
-                    * (freq - ((1 - self._rolloff) / self._sps))
-                )
-            ) / 2
-            return (np.sqrt(val), 1)
-        else:
-            return (0, 1)
+        super().__init__([0, 1], _cosine_target(rolloff, sps, root=True), points)
 
 
 class FilterOrderObjective(Objective):

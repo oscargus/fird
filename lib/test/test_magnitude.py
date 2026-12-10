@@ -29,6 +29,26 @@ def _designer(
     )
 
 
+@pytest.mark.parametrize(("lower", "upper"), [(0, 1e200), (1e-200, 1), (0, 1e-200)])
+def test_magnitude_bounds_require_representable_power(
+    lower: float, upper: float
+) -> None:
+    with pytest.raises(ValueError, match="squared magnitude bounds"):
+        MagnitudeBoundsConstraint([0], lower=lower, upper=upper)
+
+
+def test_magnitude_objective_conversion_checks_power_limits() -> None:
+    with pytest.raises(ValueError, match="squared magnitude bounds"):
+        MagnitudeMinimaxObjective([0], 1).to_constraint(1e200)
+    largest = np.sqrt(np.finfo(float).max)
+    mask = MagnitudeBoundsConstraint([0], lower=0, upper=largest)
+    model = pyo.ConcreteModel()
+    model.Autocorrelation = pyo.Var([0])
+    model.constraints = pyo.ConstraintList()
+    mask.add_to_problem(model, model.Autocorrelation)
+    assert pyo.value(model.constraints[1].upper) == largest**2
+
+
 @pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
 def test_recover_known_factor(phase: str) -> None:
     taps = np.array([0.8, -0.25, 0.1])

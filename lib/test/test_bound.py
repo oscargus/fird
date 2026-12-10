@@ -14,8 +14,10 @@ from fird.constraint import (
 )
 from fird.designer import FarrowDesigner, FIRDesigner
 from fird.farrow import (
+    FarrowCoefficientConstraint,
     FarrowCoefficientObjective,
     FarrowDCConstraint,
+    FarrowFixedCoefficientConstraint,
     FarrowLeastSquaresObjective,
     FarrowMinimaxConstraint,
 )
@@ -390,6 +392,38 @@ def test_grid_rounding_can_force_zero_and_antisymmetric_center() -> None:
         v.fixed and pyo.value(v) == 0 for v in designer._Linf_coefficients.values()
     )
     assert pyo.check_optimal_termination(designer.solve())
+
+
+@pytest.mark.parametrize("bits", [None, 2])
+def test_one_sided_mandatory_nonzeros_need_no_fallback(bits: int | None) -> None:
+    bounds = Bound(lower=[150, None], upper=[None, -150])
+    target = LinearConstraint([0], [-170], [0])
+    cost = MaxNonzeroCoefficientsObjective()
+    # DC response requires the negative tap to extend below its explicit upper bound.
+    designer = FIRDesigner(2, cost, target, bounds=bounds, fractional_bits=bits, bigM=1)
+    pyo.assert_optimal_termination(designer.solve())
+    assert designer.objective_value == 2
+    assert designer.get_impulse_response()[0] <= -160
+
+
+def test_farrow_fixed_coefficient_precedes_nonzero_budget() -> None:
+    fixed = FarrowFixedCoefficientConstraint(0, 0, 150)
+    constraints = [FarrowCoefficientConstraint(2, "nonzero"), fixed]
+    solver = FarrowBoundSolver([2], constraints, fractional_bits=2, symmetry=["odd"])
+    solver.solve()
+    lower, upper = solver.get_bounds()
+    np.testing.assert_array_equal(lower[0], [150, -150])
+    np.testing.assert_array_equal(upper[0], lower[0])
+
+
+def test_bound_solver_rechecks_explicit_endpoints_on_each_solve() -> None:
+    solver = BoundSolver(0, MaxNonzeroCoefficientsConstraint(1), bigM=1)
+    var = solver.problem.FilterTap[0]
+    for lower, upper in [(None, 180), (-170, None), (None, None)]:
+        var.setlb(lower)
+        var.setub(upper)
+        solver.solve()
+        np.testing.assert_allclose(solver.get_bounds(), [[lower or -1], [upper or 1]])
 
 
 def test_native_bounds_reuse_unbounded_entries_and_intersection() -> None:

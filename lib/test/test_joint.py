@@ -26,6 +26,7 @@ from fird.objective import (
     ComplexityObjective,
     CompoundObjective,
     L1CoefficientsObjective,
+    L2CoefficientsObjective,
     LinearObjective,
     MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
@@ -213,6 +214,86 @@ def test_view_bounds_and_nyquist_constraint_propagate_to_shared_bank() -> None:
     _solve(designer)
     np.testing.assert_array_equal(designer.get_coefficients(bank), [0.5, 0, 0])
     np.testing.assert_array_equal(designer.get_impulse_response("d"), [0, 0.5, 0])
+
+
+@pytest.mark.parametrize("bits", [None, 2])
+@pytest.mark.parametrize("source", ["bank", "joint", "view"])
+def test_explicit_bounds_take_precedence_over_joint_big_m(
+    bits: int | None, source: str
+) -> None:
+    # Include fixed, sign-definite, and switchable taps beyond the fallback.
+    lower, upper = [150, -180, -200], [150, -140, 250]
+    limits = Bound(lower=lower, upper=upper)
+    bank = FIRCoefficients(
+        4, fractional_bits=bits, bounds=limits if source == "bank" else None
+    )
+    alias = FIRView(bank)
+    view = FIRView(bank, bounds=limits if source == "view" else None)
+    filters = {"alias": alias, "h": view}
+    bounds = {bank: limits} if source == "joint" else None
+    constraints = [
+        target.constraint(MaxNonzeroCoefficientsObjective().to_constraint(3))
+        for target in (bank, alias, view)
+    ]
+    designer = JointFIRDesigner(
+        filters,
+        bank.objective(MaxNonzeroCoefficientsObjective()),
+        constraints,
+        bounds=bounds,
+        bigM=1,
+    )
+    result = designer.solve(initial_coefficients={bank: [150, -140, 0]})
+    pyo.assert_optimal_termination(result)
+    assert designer.objective_value == 2
+    endpoint_solver = JointFIRBoundSolver(filters, constraints, bounds=bounds, bigM=1)
+    endpoint_solver.solve()
+    np.testing.assert_allclose(endpoint_solver.get_bounds()[bank], [lower, upper])
+
+
+@pytest.mark.parametrize(
+    ("cost", "expected", "limit"),
+    [
+        (L1CoefficientsObjective(), 5, 5),
+        (L1CoefficientsObjective(whole_filter=False), 3, 3),
+        (L2CoefficientsObjective(), 9, 3),
+        (L2CoefficientsObjective(whole_filter=False), 5, np.sqrt(5)),
+        (MaxNonzeroCoefficientsObjective(), 2, 2),
+        (SPTTermObjective(), 2, 2),
+    ],
+)
+def test_bank_cost_counts_symmetry_copies_only_for_full_norms(
+    cost: Objective, expected: int, limit: float
+) -> None:
+    # Physical taps [2, 1, 2] come from two stored one-digit coefficients.
+    bank = FIRCoefficients(
+        2, fractional_bits=0, bounds=Bound(lower=[1, 2], upper=[1, 2])
+    )
+    view = FIRView(bank)
+    designer = JointFIRDesigner(
+        {"base": view, "alias": FIRView(bank)},
+        bank.objective(cost),
+        bank.constraint(cost.to_constraint(limit)),
+    )
+    _solve(designer)
+    assert designer.objective_value == pytest.approx(expected)
+
+
+def test_late_fix_replaces_fallback_in_aliased_views_only_while_fixed() -> None:
+    bank = FIRCoefficients(0)
+    view = FIRView(bank)
+    designer = JointFIRDesigner(
+        {"h": view}, view.objective(MaxNonzeroCoefficientsObjective()), bigM=1
+    )
+    var = designer.problem._joint_contexts[bank]._coefficients[0]
+    for fixed in (150, -180):
+        var.fix(fixed)
+        pyo.assert_optimal_termination(designer.solve(warm_start=True))
+        assert designer.objective_value == 1
+        assert designer.get_impulse_response("h")[0] == fixed
+    var.unfix()
+    _solve(designer)
+    assert designer.objective_value == 0
+    assert var.bounds == (None, None)
 
 
 def test_bank_and_view_spt_counts_have_explicit_scope() -> None:

@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._complexity import _refresh_sparsity_bounds
 from fird._plot import _plot_axes
 from fird._solution import _solution_value
 from fird._solver_log import (
@@ -802,6 +803,7 @@ class _CoefficientBoundSolver:
         constraint_scale = _positive_scale(constraint_scale, "constraint_scale")
         self._lower = self._upper = None
         self.results = []
+        _refresh_sparsity_bounds(self.problem)
         if solver is None:
             solver = _default_solver(self.problem)
         if isinstance(solver, str):

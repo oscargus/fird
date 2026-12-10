@@ -311,6 +311,8 @@ SPT and sharing costs require a fixed-point target with finite bounds. Bank
 bounds supply valid interval bounds for mapped view coefficients. Additional
 ``FIRView(bounds=...)`` intervals constrain the mapped coefficients themselves.
 Known-zero combinations and singleton intervals are fixed during construction.
+Sparsity costs and budgets use these intervals before resorting to ``bigM``.
+A fixed tap, or a tap whose interval excludes zero, needs no fallback.
 
 Bank coefficients absent from every supplied view are fixed to zero, including
 when they appear in a bank-level cost or budget. Construction emits
@@ -421,7 +423,10 @@ coefficient arrays, ordered from the center outwards::
 
 Values must be finite and satisfy the bank's bounds, fixed values, and
 fixed-point grid. Unspecified bank entries retain current values; uninitialized
-entries use a bounded, grid-compatible impulse-like default. Mapped stage and
+entries use a bounded, grid-compatible impulse-like default. A supplied value
+within roundoff tolerance of a fixed tap leaves the tap unchanged. Roundoff
+just outside an unfixed tap's bounds is clamped to the corresponding endpoint.
+Mapped stage and
 convolved coefficients, absolute values, nonzero indicators, and response error
 envelopes are initialized from the bank values. Initial responses need not
 satisfy every specification; the solver may reject an infeasible incumbent.

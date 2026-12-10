@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -5,7 +7,11 @@ from scipy.integrate import quad
 
 from fird._response import _chirp_integral
 from fird.bound import Bound, FarrowBound
-from fird.constraint import ResponseErrorConstraint
+from fird.constraint import (
+    DifferentiatorConstraint,
+    FractionalDelayConstraint,
+    ResponseErrorConstraint,
+)
 from fird.designer import FIRDesigner
 from fird.farrow import (
     FarrowCoefficientObjective,
@@ -147,6 +153,60 @@ def test_response_conversion_round_trip(kind: str) -> None:
     np.testing.assert_array_equal(objective.weights, [1, 3])
     designer = FIRDesigner(0, objective, constraint, coefficient_domain="complex")
     _solve(designer)
+
+
+@pytest.mark.parametrize("method", ["linear", "quadratic"])
+@pytest.mark.parametrize(
+    "cls",
+    [ResponseErrorConstraint, FractionalDelayConstraint, DifferentiatorConstraint],
+)
+def test_response_conversion_respects_sample_tolerances(
+    cls: type[ResponseErrorConstraint], method: Literal["linear", "quadratic"]
+) -> None:
+    options = {} if cls is ResponseErrorConstraint else {"points": 2}
+    for bounds, expected in (([0.01, 1], [200, 3]), ([0, 0], [2, 3])):
+        constraint = cls([0, 1], 0, bounds, weights=[2, 3], method=method, **options)
+        objective = constraint.to_objective()
+        np.testing.assert_allclose(objective.weights, expected)
+        recovered = objective.to_constraint(max(bounds))
+        np.testing.assert_allclose(
+            recovered.error_bounds / recovered.weights,
+            constraint.error_bounds / constraint.weights,
+        )
+    mixed = cls([0, 1], 0, [0, 1], method=method, **options)
+    with pytest.raises(ValueError, match="keep zero-bound equalities"):
+        mixed.to_objective()
+
+
+def test_response_conversion_avoids_intermediate_overflow() -> None:
+    constraint = ResponseErrorConstraint(
+        [0, 1], 1j, [1e-250, 1e250], weights=[1e-250, 1]
+    )
+    np.testing.assert_allclose(constraint.to_objective().weights, [1e250, 1])
+
+
+def test_response_conversion_prioritizes_tight_sample() -> None:
+    constraint = ResponseErrorConstraint([0, 1], [0, 1], [0.01, 1], method="linear")
+    designer = FIRDesigner(0, constraint.to_objective())
+    _solve(designer)
+    np.testing.assert_allclose(designer.get_impulse_response(), [1 / 101])
+
+
+@pytest.mark.parametrize("name", ["frequencies", "weights", "error_bounds"])
+def test_response_rejects_complex_grid_parameters(name: str) -> None:
+    options = {"frequencies": [0.25], "weights": 1, "error_bounds": 0.1}
+    options[name] = np.array([0.25 + 0.75j])
+    with pytest.raises(ValueError, match=f"{name} must be real"):
+        ResponseErrorConstraint(desired_values=1j, **options)
+    if name != "error_bounds":
+        del options["error_bounds"]
+        with pytest.raises(ValueError, match=f"{name} must be real"):
+            ResponseMinimaxObjective(desired_values=1j, **options)
+
+
+def test_delay_rejects_complex_frequency_range() -> None:
+    with pytest.raises(ValueError, match="frequency_range must be real"):
+        FractionalDelayConstraint(np.array([0.25j, 1]), 1, 0.1)
 
 
 def test_compound_and_nested_minimax_objectives() -> None:

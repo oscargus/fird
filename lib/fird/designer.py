@@ -8,7 +8,13 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
-from fird._complexity import _direct_costs, _hardware_cost_breakdown
+from fird._complexity import (
+    _direct_costs,
+    _hardware_cost_breakdown,
+    _link_nonzero,
+    _native_interval,
+    _refresh_sparsity_bounds,
+)
 from fird._convexity import _is_convex
 from fird._error import (
     ErrorView,
@@ -516,13 +522,7 @@ class FIRDesigner:
             self._L1_coefficients = self._problem.FilterTapAbs
         self._Linf_coefficients = None
         if need_Linf:
-            self._problem.FilterTapNZ = pyo.Var(
-                range(filter_order // 2 + 1),
-                domain=pyo.Binary,
-            )
-            self._Linf_coefficients = self._problem.FilterTapNZ
-            if not even_symmetry and not self._odd_order:
-                self._Linf_coefficients[0].fix(0)
+            self._create_nonzero_indicators()
         settings = {
             "odd_order": self._odd_order,
             "fractional_bits": fractional_bits,
@@ -574,22 +574,26 @@ class FIRDesigner:
                     self._L1_coefficients[i] >= -self._coefficients[i]
                 )
         if need_Linf:
-            frac_scale = 2**fractional_bits if fractional_bits is not None else 1
-            for i, coefficient in self._coefficients.items():
-                indicator = self._Linf_coefficients[i]
-                low, high = coefficient.bounds
-                if coefficient.fixed:
-                    low = high = _solution_value(coefficient)
-                if (low is not None and low > 0) or (high is not None and high < 0):
-                    indicator.fix(1)
-                elif low == high == 0:
-                    indicator.fix(0)
-                # Explicit finite bounds replace the fallback M independently
-                # on each side, including when their magnitudes exceed bigM.
-                low = -self._bigM * frac_scale if low is None else low
-                high = self._bigM * frac_scale if high is None else high
-                self._problem.constraints.add(coefficient >= low * indicator)
-                self._problem.constraints.add(coefficient <= high * indicator)
+            self._link_nonzero_indicators()
+
+    def _create_nonzero_indicators(self) -> None:
+        self._problem.FilterTapNZ = pyo.Var(
+            self._coefficients.index_set(), domain=pyo.Binary
+        )
+        self._Linf_coefficients = self._problem.FilterTapNZ
+        if not self._even_symmetry and not self._odd_order:
+            self._Linf_coefficients[0].fix(0)
+
+    def _link_nonzero_indicators(self) -> None:
+        scale = 2 ** (self._fractional_bits or 0)
+        for i, coefficient in self._coefficients.items():
+            _link_nonzero(
+                self._problem.constraints,
+                coefficient,
+                self._Linf_coefficients[i],
+                _native_interval(coefficient),
+                self._bigM * scale,
+            )
 
     def _add_product_constraints(
         self, constraints: Sequence[FlatnessConstraint | NyquistConstraint]
@@ -757,6 +761,7 @@ class FIRDesigner:
                 max_time=max_time,
                 initial_coefficients=initial_coefficients,
             )
+        _refresh_sparsity_bounds(self._problem)
         is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
             variable.is_integer() and not variable.fixed
             for variable in self._problem.component_data_objects(pyo.Var, active=True)

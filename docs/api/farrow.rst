@@ -226,8 +226,9 @@ ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 
 :class:`FarrowCoefficientObjective("l1") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|` over selected branches.
 :class:`FarrowCoefficientObjective("nonzero") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\mathbf{1}_{c_{p,n}\ne0}` using
-binary indicators. The latter requires finite coefficient bounds on the selected
-branches. A mirrored pair shares one indicator but contributes two taps when
+binary indicators. A selected tap needs finite bounds only if it can be either
+zero or nonzero. A fixed tap or an interval excluding zero determines the
+indicator without a fallback. A mirrored pair shares one indicator but contributes two taps when
 active; an unpaired center contributes one. This is not a hardware-specific
 multiplier or adder cost. Both objectives support ``subfilters=[...]`` and
 ``to_constraint(bound)``; the corresponding explicit constraint is

@@ -40,8 +40,12 @@ limit. If :math:`N_i=1`, the coefficient is fixed to :math:`L_i2^{-F}`.
 A sign-definite interval, :math:`l_i>0` or :math:`u_i<0`, forces the sparsity
 indicator to one. The interval :math:`\left[0,0\right]` forces it to zero. For an indicator
 :math:`z_i\in\left\{0,1\right\}`, the linking bounds are
-:math:`L_i z_i\leq q_i\leq U_i z_i`; unbounded sides use the fallback ``bigM``.
-Farrow uses the same formulas with branch-specific precision :math:`F_p`.
+:math:`L_i z_i\leq q_i\leq U_i z_i`. FIR and joint designs use ``bigM`` only
+for a missing endpoint when the tap can be either zero or nonzero. A fixed
+tap or a bound that rules out zero needs no fallback, and a finite endpoint
+is never clipped to ``bigM``. This also applies to coefficient endpoint solves.
+Farrow uses branch-specific precision :math:`F_p` and requires both endpoints
+when the nonzero indicator cannot be determined; it does not invent a limit.
 
 Fixed-point intervals containing only one grid value fix that coefficient.
 The utility ``fird.util.coefficient_value_statistics`` reports grid-value

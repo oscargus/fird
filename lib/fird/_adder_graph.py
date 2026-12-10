@@ -56,6 +56,14 @@ def _prepare_sharing(
                         "sharing without bounds requires finite positive bigM"
                     )
                 low, high = ceil(-magnitude * scale), floor(magnitude * scale)
+                if (var.lb is not None and var.lb > high) or (
+                    var.ub is not None and var.ub < low
+                ):
+                    raise ValueError(
+                        f"Sharing needs a finite interval for {var.name}; supply the "
+                        "missing endpoint or coefficient_values because the explicit "
+                        "bound lies outside the bigM fallback."
+                    )
             if var.lb is None:
                 var.setlb(low)
             if var.ub is None:

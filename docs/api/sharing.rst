@@ -199,7 +199,10 @@ Explicit native bounds are recommended. If a coefficient side is unbounded,
 an explicit ``coefficient_values`` set supplies its finite endpoint where
 possible. Otherwise the designer's ``bigM`` (default 100 in physical
 coefficient units) supplies the missing endpoint. Existing finite endpoints
-are retained. This fallback restricts the coefficient search and may still
+are retained. Fixed taps use their actual value without a fallback. If an
+explicit endpoint lies beyond the fallback for the missing side, supply that
+side or a finite coefficient set rather than clipping the explicit endpoint.
+This fallback restricts the coefficient search and may still
 exceed ``max_candidates``; tight explicit bounds are preferable.
 
 A :class:`~fird.sharing.SharingBoundsWarning` is emitted once per model when

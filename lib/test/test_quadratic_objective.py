@@ -108,9 +108,10 @@ def test_quadratic_narrow_band(width: float) -> None:
     assert designer.objective_value == pytest.approx(integral, rel=1e-11)
 
 
-def test_quadratic_constant_cascade_gain() -> None:
+@pytest.mark.parametrize("tap", [-2, 2j, 1.2 + 1.6j])
+def test_quadratic_constant_cascade_gain(tap: complex) -> None:
     designer = FIRDesigner(
-        0, PiecewiseQuadraticObjective([0, 1], [1]), gain=3, cascade_filter=[0, -2, 0]
+        0, PiecewiseQuadraticObjective([0, 1], [1]), gain=3, cascade_filter=[0, tap, 0]
     )
     assert pyo.check_optimal_termination(designer.solve())
     np.testing.assert_allclose(designer.get_impulse_response(), [1.5], atol=1e-6)
@@ -168,10 +169,11 @@ def test_quadratic_invalid_specifications(
         PiecewiseQuadraticObjective(bounds, desired, weights)
 
 
-def test_quadratic_rejects_nonconstant_cascade() -> None:
+@pytest.mark.parametrize("tap", [0.5, 0.5j])
+def test_quadratic_rejects_nonconstant_cascade(tap: complex) -> None:
     with pytest.raises(NotImplementedError, match="constant cascade magnitude"):
         FIRDesigner(
-            4, PiecewiseQuadraticObjective([0, 1], [1]), cascade_filter=[0.5, 0.5]
+            4, PiecewiseQuadraticObjective([0, 1], [1]), cascade_filter=[0.5, tap]
         )
 
 

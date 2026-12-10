@@ -26,8 +26,9 @@ endpoint pairs in ``bounds``. Supply one ``desired_values`` entry per endpoint
 and one constant ``deviations`` entry per band. Targets interpolate linearly
 within a band; repeat endpoint values for a constant target. ``points`` is a
 sample count per band, including endpoints, and defaults to 100. It accepts a
-single integer or a sequence of counts, each at least two. Gaps remain
-unspecified. For example:
+single integer or a sequence of counts, each at least two. Supply the bands
+in frequency order without overlap. Touching bands keep both specifications
+at the shared endpoint; gaps remain unspecified. For example:
 
 .. code-block:: python
 
@@ -69,7 +70,9 @@ Magnitude-only masks
 and upper magnitude masks without a phase target. Scalars, arrays and callables
 receiving the frequency grid are accepted. Endpoints are specified in
 gain-normalized amplitude units and squared internally in the autocorrelation
-model. See :ref:`fir-magnitude-design` and :ref:`ref-wu1998`, equation (1.3).
+model. Bounds whose squares overflow, or positive bounds whose squares
+round to zero, are rejected at construction. See :ref:`fir-magnitude-design`
+and :ref:`ref-wu1998`, equation (1.3).
 
 :class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` accepts
 paired frequency ``bounds`` and corresponding ``lower`` and ``upper`` endpoint
@@ -94,6 +97,15 @@ gives a magnitude limit. For example, ``ResponseErrorConstraint(frequencies, 0, 
 limits magnitude to :math:`1.1` at those points. ``method="linear"`` uses a
 conservative inscribed polygon; the default quadratic formulation is exact at
 the grid points. Neither method guarantees bounds between points.
+
+:meth:`~fird.constraint.ResponseErrorConstraint.to_objective` preserves the
+relative tolerances. For positive bounds, the converted minimax weights are
+:math:`W_i\frac{\max_j\delta_j}{\delta_i}`. Bounding this objective at the
+largest original tolerance recovers the original sampled limits. Uniform
+bounds, including all-zero bounds, leave the original weights unchanged.
+When zero and positive bounds are mixed, conversion raises :exc:`ValueError`:
+keep exact equalities as separate constraints and convert the positive bounds
+only. The fractional-delay and differentiator conversions follow the same rule.
 
 See :ref:`Liang et al. <ref-complex2006>`, equations (11)-(12), for the equivalent
 second-order cone formulation of circular complex-error bounds. fird's default

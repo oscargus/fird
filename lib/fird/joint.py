@@ -11,9 +11,10 @@ from warnings import warn
 import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
-from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr, fbbt
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._complexity import _native_interval, _refresh_sparsity_bounds
 from fird._convexity import _is_convex
 from fird._error import (
     ErrorView,
@@ -313,13 +314,16 @@ class FIRCoefficients(FIRTapMap):
 
     def objective(self, objective: Objective) -> Objective:
         """
-        Bind a coefficient cost to this bank, counting each independent once.
+        Bind a coefficient cost to this bank.
 
         Parameters
         ----------
         objective : :class:`~fird.objective.Objective`
             L1, squared L2, nonzero, SPT, or sharing cost, or a compound of those costs.
-            Sharing counts multiplier adders only at bank scope.
+            L1 and squared L2 include symmetry copies of the bank's taps by
+            default; set ``whole_filter=False`` on the objective to omit the copies.
+            Nonzero and SPT costs count each independent coefficient once.
+            Sharing counts multiplier adders for the bank, not structural FIR additions.
 
         Returns
         -------
@@ -331,13 +335,16 @@ class FIRCoefficients(FIRTapMap):
 
     def constraint(self, constraint: Constraint) -> Constraint:
         """
-        Bind an independent-coefficient budget to the bank.
+        Bind a coefficient budget to this bank.
 
         Parameters
         ----------
         constraint : :class:`~fird.constraint.Constraint`
-            L1, L2, nonzero, SPT, or sharing constraint. Sharing bounds multiplier
-            adders only, without structural FIR additions.
+            L1 and L2 limits include symmetry copies of the bank's taps by default;
+            set ``whole_filter=False`` on the constraint to omit the copies.
+            The L2 limit is a norm radius, not squared energy. Nonzero and SPT
+            budgets count each independent coefficient once. Sharing bounds
+            multiplier adders for the bank, not structural FIR additions.
 
         Returns
         -------
@@ -537,7 +544,6 @@ def _check_bank_objective(objective: Objective) -> None:
 class _SetupObjective(Objective):
     def __init__(self, specs: Sequence = ()) -> None:
         self._need_L1 = any(spec._need_L1 for spec in specs)
-        self._need_Linf = any(spec._need_Linf for spec in specs)
 
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -854,6 +860,8 @@ class JointFIRDesigner:
             raise ValueError("bounds must map participating banks to Bound objects")
         model = self._problem = self.problem = pyo.ConcreteModel(name="JointFIR")
         model.constraints = pyo.ConstraintList()
+        model.tap_map = pyo.Block()
+        model.tap_map.links = pyo.ConstraintList()
         contexts = model._joint_contexts = {}
         for index, bank in enumerate(self.banks):
             specs = [binding.spec for binding in bindings if binding.target is bank]
@@ -895,8 +903,6 @@ class JointFIRDesigner:
                         f"Unused coefficient {var.name} must allow zero in its bounds"
                     )
                 var.fix(0)
-                if local._Linf_coefficients is not None:
-                    local._Linf_coefficients[index].fix(0)
                 if local._L1_coefficients is not None:
                     local._L1_coefficients[index].fix(0)
                 unused.append(var.name)
@@ -934,9 +940,29 @@ class JointFIRDesigner:
             model.add_component(f"view_{index}", local._problem)
             contexts[view] = local
             for var, tap in zip(local._coefficients.values(), independent, strict=True):
-                model.constraints.add(
+                model.tap_map.links.add(
                     var == self._tap_expression(tap) * 2 ** (bits or 0)
                 )
+        indicator_targets = dict.fromkeys(
+            b.target for b in bindings if b.spec._need_Linf
+        )
+        if indicator_targets and any(
+            isinstance(view, FIRView) and view.bounds is not None for view in views
+        ):
+            # A bound on a mapped tap also applies to its aliases in other blocks.
+            fbbt(model.tap_map)
+        for target in indicator_targets:
+            contexts[target]._create_nonzero_indicators()
+        mapped = (
+            [
+                (var, _native_interval(var))
+                for target, local in contexts.items()
+                if isinstance(target, (FIRCoefficients, FIRView))
+                for var in local._coefficients.values()
+            ]
+            if indicator_targets
+            else []
+        )
         # Keep fully fixed feasibility models nonempty for solver interfaces.
         model.FeasibilityZero = pyo.Var(bounds=(0, 0))
         model.objective = pyo.Objective(
@@ -945,6 +971,16 @@ class JointFIRDesigner:
         )
         for constraint in constraints:
             constraint.add_to_problem(model, None)
+        # Sharing and digit budgets can further bound or fix taps while building
+        # their expressions. Use those endpoints before resorting to bigM.
+        if any(_native_interval(var) != original for var, original in mapped):
+            fbbt(model.tap_map)
+        for target in indicator_targets:
+            contexts[target]._link_nonzero_indicators()
+        if hasattr(model, "_fallback_links"):
+            model._mapped_intervals = [
+                (var, _native_interval(var)) for var, _ in mapped
+            ]
 
     def _core_taps(self, node: FIRExpression) -> list:
         if node in self._constant_taps:
@@ -1044,13 +1080,8 @@ class JointFIRDesigner:
         low = high = 0.0
         for bank, index, weight in tap.terms:
             var = self._problem._joint_contexts[bank]._coefficients[index]
-            lb, ub = (
-                (_solution_value(var), _solution_value(var))
-                if var.fixed
-                else var.bounds
-            )
-            a, b = (-np.inf if lb is None else lb), (np.inf if ub is None else ub)
-            a, b = sorted((weight * a, weight * b))
+            lb, ub = _native_interval(var)
+            a, b = sorted((weight * lb, weight * ub))
             low += a / 2 ** (bank.fractional_bits or 0)
             high += b / 2 ** (bank.fractional_bits or 0)
         return low, high
@@ -1124,6 +1155,7 @@ class JointFIRDesigner:
         :class:`~pyomo.opt.results.results_.SolverResults`
             Solver result; check termination before reading coefficients.
         """
+        _refresh_sparsity_bounds(self.problem)
         if solver is None:
             solver = _default_solver(self.problem)
         if isinstance(solver, str):
@@ -1181,13 +1213,17 @@ class JointFIRDesigner:
                     raise ValueError(
                         f"initial coefficient {var.name} violates bounds or fixed value"
                     )
-                updates.append((var, native))
+                if var.fixed:
+                    continue
+                # Tolerance accepts roundoff, not an out-of-bounds starting value.
+                low, high = _native_interval(var)
+                updates.append((var, min(max(native, low), high)))
         for var, value in updates:
             var.set_value(value)
         for bank in self.banks:
             local = self.problem._joint_contexts[bank]
             for index, var in local._coefficients.items():
-                if var.value is None:
+                if var.value is None and not var.fixed:
                     value = (
                         (1 if bank.filter_order % 2 == 0 else 0.5) if index == 0 else 0
                     )
@@ -1213,10 +1249,14 @@ class JointFIRDesigner:
         for local in self.problem._joint_contexts.values():
             if local._L1_coefficients is not None:
                 for index, var in local._L1_coefficients.items():
-                    var.set_value(abs(_solution_value(local._coefficients[index])))
+                    if not var.fixed:
+                        var.set_value(abs(_solution_value(local._coefficients[index])))
             if local._Linf_coefficients is not None:
                 for index, var in local._Linf_coefficients.items():
-                    var.set_value(int(_solution_value(local._coefficients[index]) != 0))
+                    if not var.fixed:
+                        var.set_value(
+                            int(_solution_value(local._coefficients[index]) != 0)
+                        )
         self.problem.FeasibilityZero.set_value(0)
         _initialize_epigraphs(self.problem)
 

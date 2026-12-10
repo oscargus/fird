@@ -1,15 +1,119 @@
 """Linear hardware-cost expressions shared by FIR and Farrow designs."""
 
 from collections.abc import Hashable, Sequence
+from contextlib import ExitStack
+from dataclasses import dataclass
 
 import numpy as np
 import pyomo.environ as pyo
+from pyomo.contrib.fbbt.fbbt import fbbt
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._solution import _solution_value
 from fird._spt import SPTEntry, _csd_digits, _spt_terms
 from fird.sharing import SharingConfig
+
+
+def _native_interval(var: pyo.Var) -> tuple[float, float]:
+    if var.fixed:
+        value = _solution_value(var)
+        return value, value
+    low, high = var.bounds
+    return -np.inf if low is None else low, np.inf if high is None else high
+
+
+@dataclass
+class _FallbackLink:
+    tap: pyo.Var
+    indicator: pyo.Var
+    interval: tuple[float, float]
+    magnitude: float
+    lower: pyo.Constraint
+    upper: pyo.Constraint
+
+    def refresh(self) -> None:
+        interval = _native_interval(self.tap)
+        if interval == self.interval:
+            return
+        low, high = interval
+        if low > 0 or high < 0 or low == high == 0:
+            self.lower.set_value(self.indicator == int(low > 0 or high < 0))
+            self.upper.set_value(
+                (
+                    low if np.isfinite(low) else None,
+                    self.tap,
+                    high if np.isfinite(high) else None,
+                )
+            )
+        else:
+            self.lower.set_value(
+                self.tap
+                >= (low if np.isfinite(low) else -self.magnitude) * self.indicator
+            )
+            self.upper.set_value(
+                self.tap
+                <= (high if np.isfinite(high) else self.magnitude) * self.indicator
+            )
+        self.interval = interval
+
+
+def _link_nonzero(
+    constraints: pyo.ConstraintList,
+    coefficient: pyo.Var,
+    indicator: pyo.Var,
+    bounds: tuple[float, float],
+    fallback: float | None = None,
+) -> None:
+    low, high = bounds
+    if low > 0 or high < 0 or low == high == 0:
+        indicator.fix(int(low > 0 or high < 0))
+        # Keep the tap in the solver model even if only its (fixed) count is used.
+        constraints.add(
+            (
+                low if np.isfinite(low) else None,
+                coefficient,
+                high if np.isfinite(high) else None,
+            )
+        )
+        return
+    missing = not (np.isfinite(low) and np.isfinite(high))
+    if missing:
+        if fallback is None:
+            raise ValueError("nonzero complexity requires finite coefficient bounds")
+        low = low if np.isfinite(low) else -fallback
+        high = high if np.isfinite(high) else fallback
+    lower = constraints.add(coefficient >= low * indicator)
+    upper = constraints.add(coefficient <= high * indicator)
+    if missing:
+        model = coefficient.model()
+        if not hasattr(model, "_fallback_links"):
+            model._fallback_links = []
+        model._fallback_links.append(
+            _FallbackLink(coefficient, indicator, bounds, fallback, lower, upper)
+        )
+
+
+def _refresh_sparsity_bounds(model: pyo.ConcreteModel) -> None:
+    """
+    Honor tap fixes and bounds set on the public Pyomo model after construction.
+
+    Parameters
+    ----------
+    model : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+        Model with nonzero indicators linked using fallback bounds.
+    """
+    with ExitStack() as restore:
+        mapped = getattr(model, "_mapped_intervals", ())
+        if any(_native_interval(var) != original for var, original in mapped):
+            # Propagate through tap equalities only, and do not leave a temporary
+            # fixing on a bank or sibling view after the caller unfixes a tap.
+            for var, _ in mapped:
+                restore.callback(var.setlb, var.lower)
+                restore.callback(var.setub, var.upper)
+            fbbt(model.tap_map)
+        for link in getattr(model, "_fallback_links", ()):
+            link.refresh()
 
 
 def _direct_costs(

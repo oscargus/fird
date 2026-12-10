@@ -14,7 +14,9 @@ from fird.expression import FIRDelay, _nodes
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import (
     CompoundObjective,
+    L1CoefficientsObjective,
     LinearObjective,
+    MaxNonzeroCoefficientsObjective,
     MinimaxObjective,
     PiecewiseQuadraticObjective,
 )
@@ -187,6 +189,37 @@ def test_fixed_point_start_must_be_on_grid() -> None:
     designer = JointFIRDesigner({"a": view}, CompoundObjective([]))
     with pytest.raises(ValueError, match="off its grid"):
         designer.solve(initial_coefficients={bank: [0.1]})
+
+
+@pytest.mark.parametrize("bits", [None, 2])
+def test_joint_warm_start_preserves_fixed_taps_and_clamps_roundoff(
+    bits: int | None,
+) -> None:
+    bank = FIRCoefficients(
+        4, fractional_bits=bits, bounds=Bound(lower=[1, -2, -3], upper=[1, 2, 3])
+    )
+    designer = JointFIRDesigner({"h": FIRView(bank)})
+    epsilon = 5e-10 / 2 ** (bits or 0)
+    start = {bank: [1 + epsilon, -2 - epsilon, 3 + epsilon]}
+
+    # Inspect the values passed to the solver, before it can move the free taps.
+    designer._initialize(start)
+    np.testing.assert_array_equal(designer.get_coefficients(bank), [1, -2, 3])
+    np.testing.assert_array_equal(designer.get_impulse_response("h"), [3, -2, 1, -2, 3])
+    pyo.assert_optimal_termination(designer.solve(initial_coefficients=start))
+    assert designer.get_coefficients(bank)[0] == 1
+
+
+def test_joint_warm_start_leaves_fixed_cost_variables_alone() -> None:
+    bank = FIRCoefficients(0, bounds=Bound(lower=-2, upper=2))
+    view = FIRView(bank)
+    cost = view.objective(L1CoefficientsObjective() + MaxNonzeroCoefficientsObjective())
+    designer = JointFIRDesigner({"h": view}, cost)
+    local = designer.problem._joint_contexts[view]
+    local._L1_coefficients[0].fix(2)
+    local._Linf_coefficients[0].fix(1)
+    pyo.assert_optimal_termination(designer.solve(initial_coefficients={bank: [0]}))
+    assert designer.objective_value == 3
 
 
 def test_scip_receives_continuous_values_before_optimization(

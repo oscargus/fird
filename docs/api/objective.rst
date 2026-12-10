@@ -42,7 +42,8 @@ separate dense grid for peaks between design samples.
 
 :class:`~fird.objective.PiecewiseLinearObjective` specifies band endpoint pairs
 in ``bounds`` and one ``desired_values`` entry per endpoint. Targets interpolate
-linearly within each band. Repeat endpoint values for a constant band target.
+linearly within each band. Supply the bands in frequency order without overlap;
+adjacent bands may share an endpoint. Repeat target values for a constant band.
 ``weights`` supplies one constant weight per band, defaulting to one. For example:
 
 .. code-block:: python

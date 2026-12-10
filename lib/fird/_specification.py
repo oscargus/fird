@@ -1,6 +1,7 @@
 """Sampling utilities for bandwise callable specifications."""
 
 from collections.abc import Callable, Sequence
+from numbers import Integral
 
 import numpy as np
 import numpy.typing as npt
@@ -8,23 +9,69 @@ import numpy.typing as npt
 ResponseFunction = Callable[[float], float | tuple[float, float]]
 
 
+def _band_point_counts(
+    points: Sequence[int] | int | None, bands: int
+) -> tuple[int, ...]:
+    """
+    Return one sample count per band, including both endpoints.
+
+    Parameters
+    ----------
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Shared count or one count per band. Defaults to 100 per band.
+    bands : :class:`int`
+        Number of specified bands.
+    """
+    if points is None:
+        points = 100
+    counts = (points,) * bands if np.isscalar(points) else tuple(points)
+    if len(counts) != bands:
+        raise ValueError(
+            f"Length of points ({len(counts)}) must be the same as number of bands ({bands})"
+        )
+    if any(not isinstance(n, Integral) or n < 2 for n in counts):
+        raise ValueError("points must contain integers of at least two per band")
+    return tuple(int(n) for n in counts)
+
+
+def _real_array(values: npt.ArrayLike, name: str) -> np.ndarray:
+    array = np.asarray(values)
+    if np.iscomplexobj(array) or (
+        array.dtype.kind == "O" and any(np.iscomplexobj(value) for value in array.flat)
+    ):
+        raise ValueError(f"{name} must be real")
+    return np.asarray(array, dtype=float)
+
+
 def _frequency_grid(frequencies: npt.ArrayLike) -> np.ndarray:
-    if np.iscomplexobj(frequencies):
-        raise ValueError("frequencies must be real")
-    grid = np.asarray(frequencies, dtype=float)
+    grid = _real_array(frequencies, "frequencies")
     if grid.ndim != 1 or not np.all(np.abs(grid) <= 1):
         raise ValueError("frequencies must be a finite 1D array in [-1, 1]")
     return grid
 
 
-def _sample_indices(grid: np.ndarray, samples: np.ndarray) -> np.ndarray:
+def _linear_band_pairs(bounds: Sequence[float]) -> np.ndarray:
+    endpoints = _frequency_grid(bounds)
+    if not endpoints.size:
+        raise ValueError("bounds must be nonempty")
+    if endpoints.size % 2:
+        raise ValueError(f"bounds must be of even length, not {endpoints.size}")
+    pairs = endpoints.reshape(-1, 2)
+    if np.any(pairs[:, 0] > pairs[:, 1]) or np.any(pairs[1:, 0] < pairs[:-1, 1]):
+        raise ValueError("band endpoints must be ordered and bands must not overlap")
+    return pairs.copy()
+
+
+def _sample_indices(
+    grid: np.ndarray, samples: np.ndarray, *, allow_missing: bool = False
+) -> np.ndarray:
     if np.array_equal(grid, samples):
         return np.arange(grid.size)
     indices = {}
     for i, frequency in enumerate(samples):
         indices[frequency] = -1 if frequency in indices else i
     result = np.array([indices.get(f, -1) for f in grid], dtype=int)
-    if np.any(result < 0):
+    if not allow_missing and np.any(result < 0):
         raise ValueError("sampled targets require unambiguous design samples")
     return result
 
@@ -79,6 +126,29 @@ class _BandTarget:
 
 
 class _FunctionTarget:
+    def _generate_values(
+        self,
+    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
+        frequencies = []
+        targets = []
+        weights = []
+        for bounds, points in zip(self._bound_pairs, self._points, strict=True):
+            for frequency in np.linspace(*bounds, points):
+                value = self._function(frequency)
+                target, weight = value if isinstance(value, tuple) else (value, 1)
+                frequencies.append(frequency)
+                targets.append(target)
+                weights.append(weight)
+        return np.asarray(frequencies), np.asarray(targets), np.asarray(weights)
+
+    def _callable_amplitudes(self, grid: np.ndarray) -> np.ndarray:
+        outputs = (self._function(frequency) for frequency in grid)
+        targets = [value[0] if isinstance(value, tuple) else value for value in outputs]
+        amplitudes = _real_array(targets, "desired_values")
+        if amplitudes.shape != grid.shape or not np.all(np.isfinite(amplitudes)):
+            raise ValueError("desired_values must be finite scalars")
+        return amplitudes
+
     def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
         """
         Evaluate the callable amplitude target, returning NaN outside its bands.
@@ -96,9 +166,8 @@ class _FunctionTarget:
         grid = _frequency_grid(frequencies)
         values = np.full(grid.shape, np.nan)
         for lower, upper in self._bound_pairs:
-            for i in np.flatnonzero((grid >= lower) & (grid <= upper)):
-                value = self._function(grid[i])
-                values[i] = value[0] if isinstance(value, tuple) else value
+            inside = (grid >= lower) & (grid <= upper)
+            values[inside] = self._callable_amplitudes(grid[inside])
         return values
 
 

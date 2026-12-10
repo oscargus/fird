@@ -13,7 +13,7 @@ from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
 from fird._plot import _frequency_scale, _plot_axes
-from fird._specification import _frequency_grid, _sample_indices
+from fird._specification import _frequency_grid, _real_array, _sample_indices
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -48,7 +48,7 @@ def _fractional_delay_samples(
         Number of uniformly spaced frequencies, including both endpoints.
         Must be at least two.
     """
-    endpoints = np.asarray(frequency_range, dtype=float)
+    endpoints = _real_array(frequency_range, "frequency_range")
     if (
         endpoints.shape != (2,)
         or not np.all(np.isfinite(endpoints))
@@ -209,9 +209,7 @@ def _explicit_errors(problem: pyo.ConcreteModel, errors: list[tuple]) -> list[tu
     ]
 
 
-def _diagonal_quadratic(
-    problem: pyo.ConcreteModel, expression: NumericValue
-) -> NumericValue:
+def _diagonal_quadratic(problem: pyo.Block, expression: NumericValue) -> NumericValue:
     """
     Expose a convex dense quadratic through linear links and squared variables.
 
@@ -310,16 +308,9 @@ class _FIRResponseSpecification:
         desired_values: npt.ArrayLike | Callable,
         weights: npt.ArrayLike = 1,
     ) -> None:
-        self.frequencies = np.asarray(frequencies, dtype=float).copy()
-        if (
-            self.frequencies.ndim != 1
-            or not self.frequencies.size
-            or not np.all(np.isfinite(self.frequencies))
-            or np.any(np.abs(self.frequencies) > 1)
-        ):
-            raise ValueError(
-                "frequencies must be a nonempty finite 1D array in [-1, 1]"
-            )
+        self.frequencies = _frequency_grid(frequencies).copy()
+        if not self.frequencies.size:
+            raise ValueError("frequencies must be nonempty")
         self.desired_values = (
             desired_values
             if callable(desired_values)
@@ -330,10 +321,13 @@ class _FIRResponseSpecification:
             raise ValueError("weights must be strictly positive")
 
     def _values(self, values: npt.ArrayLike, name: str, dtype: type) -> np.ndarray:
+        array = (
+            _real_array(values, name)
+            if dtype is float
+            else np.asarray(values, dtype=dtype)
+        )
         try:
-            result = np.broadcast_to(
-                np.asarray(values, dtype=dtype), self.frequencies.shape
-            ).copy()
+            result = np.broadcast_to(array, self.frequencies.shape).copy()
         except ValueError as exc:
             raise ValueError(f"{name} must broadcast to the frequency grid") from exc
         if not np.all(np.isfinite(result)):

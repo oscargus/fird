@@ -4,7 +4,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird.bound import FarrowBound
+from fird.bound import FarrowBound, FarrowComplexBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
     FarrowCoefficientConstraint,
@@ -102,6 +102,79 @@ def test_weighted_least_squares() -> None:
     assert designer.objective_value == pytest.approx(0.75, abs=1e-6)
 
 
+def test_complex_repeated_solve_restores_objective(scip: str) -> None:
+    bounds = FarrowBound(lower=-3, upper=3)
+    designer = FarrowDesigner(
+        [3],
+        FarrowLeastSquaresObjective([0], [0], 0),
+        coefficient_domain="complex",
+        fractional_bits=0,
+        bounds=FarrowComplexBound(real=bounds, imag=bounds),
+    )
+    model = designer.problem
+    original = model.objective.expr
+    components = set(model.component_map())
+    solver = pyo.SolverFactory(scip)
+    for fixed_value in (1, 2):
+        model.coefficients[0, 0].fix(fixed_value)
+        pyo.assert_optimal_termination(designer.solve(solver))
+        assert model.objective.expr is original
+        assert set(model.component_map()) == components
+        np.testing.assert_allclose(designer.frequency_response([0], [0]), 0, atol=1e-8)
+        assert designer.objective_value == pytest.approx(0, abs=1e-8)
+
+    def fail_with_factored_model(problem: pyo.ConcreteModel, *, tee: bool) -> None:
+        assert problem.objective.expr is not original
+        assert len(problem.objective_factorization.constraints) > 0
+        raise RuntimeError("solver failed")
+
+    failing = Mock(options={})
+    failing.solve.side_effect = fail_with_factored_model
+    with pytest.raises(RuntimeError, match="solver failed"):
+        designer.solve(failing, objective_scale=2, constraint_scale=3)
+    assert model.objective.expr is original
+    assert set(model.component_map()) == components
+
+
+@pytest.mark.parametrize("as_constraint", [False, True])
+def test_default_errors_keep_design_samples(as_constraint: bool) -> None:
+    spec = FarrowMinimaxObjective([0, 0.5], [0], [[1], [2j]], weights=[[2], [3]])
+    if as_constraint:
+        spec = spec.to_constraint(10)
+        designer = FarrowDesigner([2, 1], FarrowCoefficientObjective("l2"), spec)
+    else:
+        designer = FarrowDesigner([2, 1], spec)
+    _set_coefficients(designer, [[0, 1], [1]])
+    spec.desired_values[:] = 0
+    spec.weights[:] = 5
+    spec.frequencies[:] = 0.25
+    spec.delays[:] = 1
+    np.testing.assert_allclose(designer.response_error(weighted=True), [[0], [-9j]])
+    np.testing.assert_allclose(designer.response_error(target=2), [[-1], [-2 - 1j]])
+    np.testing.assert_allclose(
+        designer.response_error(spec=spec, weighted=True),
+        5 * (1 + np.exp(-0.25j * np.pi)),
+    )
+
+
+def test_callable_reporting_reuses_the_model_samples() -> None:
+    target = Mock(return_value=1)
+    designer = FarrowDesigner([1], FarrowLeastSquaresObjective([0, 0.5], [0], target))
+    _set_coefficients(designer, [[1]])
+    target.return_value = 2
+    np.testing.assert_allclose(designer.response_error(), 0)
+    np.testing.assert_allclose(designer.response_error([0.5]), 0)
+    assert target.call_count == 1
+    np.testing.assert_allclose(designer.response_error([0.25, 0.5]), [[-1], [0]])
+
+
+def test_default_errors_keep_design_base_delay() -> None:
+    designer = FarrowDesigner([2], FarrowLeastSquaresObjective([0.5], [0]))
+    _set_coefficients(designer, [[0, 0]])
+    designer.base_delay = 1
+    np.testing.assert_allclose(designer.response_error(), -np.exp(-0.25j * np.pi))
+
+
 def test_ragged_subfilters_offsets_and_horner_response() -> None:
     designer = FarrowDesigner(
         [4, 2, 1],
@@ -126,6 +199,37 @@ def test_ragged_subfilters_offsets_and_horner_response() -> None:
         np.testing.assert_allclose(
             designer.frequency_response(f, delays)[:, j], response, atol=1e-15
         )
+
+
+def test_complex_response_without_model_basis(monkeypatch: pytest.MonkeyPatch) -> None:
+    designer = FarrowDesigner(
+        [2, 1],
+        FarrowLeastSquaresObjective([0], [0]),
+        coefficient_domain="complex",
+        tap_offsets=[1, 3],
+        gain=2,
+    )
+    taps = (np.array([1j, 2 - 1j]), np.array([-3 + 2j]))
+    for p, branch in enumerate(taps):
+        for n, value in enumerate(branch):
+            designer.problem.coefficients[p, n].set_value(value.real)
+            designer.problem.coefficients_imag[p, n].set_value(value.imag)
+    monkeypatch.setattr(designer, "_basis", Mock(side_effect=AssertionError))
+    f = np.linspace(-1, 1, 31)
+    delays = np.array([0.75, -0.5, 0])
+    expected = (
+        sum(
+            value
+            * np.exp(-1j * np.pi * f[:, None] * (designer.tap_offsets[p] + n))
+            * delays**p
+            for p, branch in enumerate(taps)
+            for n, value in enumerate(branch)
+        )
+        / 2
+    )
+    np.testing.assert_allclose(
+        designer.frequency_response(f, delays), expected, atol=1e-14
+    )
 
 
 @pytest.mark.parametrize("method", ["quadratic", "linear"])
@@ -375,12 +479,15 @@ def test_invalid_designer_arguments(kwargs: dict) -> None:
     [
         {"frequencies": []},
         {"frequencies": [1.1]},
+        {"frequencies": np.array([0.2j])},
         {"delays": [[0]]},
+        {"delays": np.array([1j])},
         {"delays": [np.nan]},
         {"desired_values": np.inf},
         {"desired_values": [1, 2, 3]},
         {"weights": 0},
         {"weights": -1},
+        {"weights": np.array([2 + 3j])},
         {"weights": np.inf},
         {"method": "bad"},
         {"projection_count": 3},
@@ -403,6 +510,10 @@ def test_invalid_energy_bands(bounds: list) -> None:
 
 
 def test_invalid_constraints_and_grid_values() -> None:
+    with pytest.raises(ValueError, match="error_bounds must be real"):
+        FarrowMinimaxConstraint([0], [0], np.array([1 + 1j]))
+    with pytest.raises(ValueError, match="weights must be real"):
+        FarrowStopbandEnergyObjective([0, 1], weights=np.array([1 + 1j]))
     objective = FarrowLeastSquaresObjective([0], [0])
     with pytest.raises(ValueError, match="fractional-bit grid"):
         FarrowDesigner(

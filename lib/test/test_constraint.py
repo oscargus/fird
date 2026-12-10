@@ -16,6 +16,75 @@ from fird.designer import FIRDesigner
 from fird.objective import LinearObjective
 
 
+@pytest.mark.parametrize(
+    ("frequencies", "desired", "deviations"),
+    [
+        ([], [], []),
+        ([[0, 1]], [[0, 1]], [[0, 0]]),
+        ([0, 1], [1], [0, 0]),
+        ([0, 1], [1, 0], [[0, 0]]),
+    ],
+)
+def test_linear_rejects_invalid_sample_shapes(
+    frequencies: list, desired: list, deviations: list
+) -> None:
+    with pytest.raises(ValueError, match=r"nonempty 1D|same shape"):
+        LinearConstraint(frequencies, desired, deviations)
+
+
+def test_piecewiselinear_rejects_empty_bands() -> None:
+    with pytest.raises(ValueError, match="nonempty"):
+        PiecewiseLinearConstraint([], [], [])
+
+
+def test_unsigned_stopband_uses_signed_solver_bounds() -> None:
+    constraint = LinearConstraint(
+        [0], np.array([0], dtype=np.uint8), np.array([1], dtype=np.uint8)
+    )
+    model = pyo.ConcreteModel()
+    model.constraints = pyo.ConstraintList()
+    model.taps = pyo.Var([0])
+    constraint.add_to_problem(model, model.taps, odd_order=False)
+    row = model.constraints[1]
+    assert (pyo.value(row.lower), pyo.value(row.upper)) == (-1, 1)
+
+
+def test_linear_constraint_owns_sample_arrays() -> None:
+    grid = np.array([0.25, 0.75])
+    targets = np.array([-1.0, 1.0])
+    deviations = np.array([0.25, 0.5])
+    constraint = LinearConstraint(grid, targets, deviations)
+    grid[:] = targets[:] = deviations[:] = 0
+    axes = Mock()
+    constraint.plot(axes, frequency_scale=1, zero_phase=True)
+    target, lower, upper = axes.plot.call_args_list
+    np.testing.assert_array_equal(target.args[0], [0.25, 0.75])
+    np.testing.assert_array_equal(target.args[1], [-1, 1])
+    np.testing.assert_array_equal(lower.args[1], [-1.25, 0.5])
+    np.testing.assert_array_equal(upper.args[1], [-0.75, 1.5])
+
+
+def test_linear_constraint_band_order() -> None:
+    target = Mock(return_value=(1, 0.1))
+    with pytest.raises(ValueError, match="ordered"):
+        FunctionLinearConstraint([0.8, 0.2], target)
+    target.assert_not_called()
+    with pytest.raises(ValueError, match="ordered"):
+        PiecewiseLinearConstraint([0.8, 0.2], [1, 1], [0.1])
+    bounds = [0, 0.5, 0.5, 1]
+    mask = PiecewiseLinearConstraint(bounds, [1, 1, 0, 0], [0, 0.1], points=2)
+    np.testing.assert_array_equal(mask._frequencies, bounds)
+    np.testing.assert_array_equal(mask._desired_value_points, [1, 1, 0, 0])
+    np.testing.assert_array_equal(
+        FunctionLinearConstraint(bounds, target, points=2)._frequencies, bounds
+    )
+
+
+def test_callable_signed_amplitude_does_not_discard_imaginary_part() -> None:
+    with pytest.raises(ValueError, match="desired_values must be real"):
+        FunctionLinearConstraint([0, 1], lambda _: np.complex128(1j), points=2)
+
+
 def test_piecewiselinear_errors() -> None:
     with pytest.raises(ValueError, match="bounds must be of even length"):
         PiecewiseLinearConstraint([0, 0.2, 0.5], [1, 1, 0, 0], [0.01, 0.001])

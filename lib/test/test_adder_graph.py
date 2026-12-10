@@ -448,6 +448,20 @@ def test_finite_bounds_do_not_warn() -> None:
     ]
 
 
+@pytest.mark.parametrize("bounds", [Bound(lower=15), Bound(upper=-15)])
+def test_missing_sharing_endpoint_cannot_invalidate_explicit_bound(
+    bounds: Bound,
+) -> None:
+    with pytest.raises(ValueError, match="missing endpoint or coefficient_values"):
+        FIRDesigner(
+            0,
+            SharingObjective(config=SharingConfig()),
+            bounds=bounds,
+            fractional_bits=0,
+            bigM=1,
+        )
+
+
 def test_warning_setting_does_not_change_config_identity() -> None:
     assert SharingConfig(warn_missing_bounds=True) == SharingConfig(
         warn_missing_bounds=False

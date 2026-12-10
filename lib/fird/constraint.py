@@ -31,8 +31,11 @@ from fird._response import (
 )
 from fird._specification import (
     ResponseFunction,
+    _band_point_counts,
     _BandTarget,
     _FunctionTarget,
+    _linear_band_pairs,
+    _real_array,
     _sample_bands,
     _SampledAmplitudeTarget,
 )
@@ -202,6 +205,11 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         self.upper = self._values(upper, "upper")
         if np.any(self.lower > self.upper):
             raise ValueError("lower magnitude must not exceed upper magnitude")
+        for limit in (self.lower, self.upper):
+            with np.errstate(over="ignore", under="ignore"):
+                power = np.square(limit)
+            if not np.all(np.isfinite(power)) or np.any((limit > 0) & (power == 0)):
+                raise ValueError("squared magnitude bounds must be representable")
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -402,14 +410,33 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             self.projection_count,
         )
 
+    def _minimax_weights(self) -> np.ndarray:
+        largest = self.error_bounds.max()
+        if largest == 0:
+            return self.weights.copy()
+        if np.any(self.error_bounds == 0):
+            raise ValueError(
+                "Cannot convert mixed zero and positive error bounds; "
+                "keep zero-bound equalities as separate constraints"
+            )
+        # Combine exponents separately: largest / bound can overflow even
+        # when multiplying that ratio by the sample weight gives a finite value.
+        weight, weight_exp = np.frexp(self.weights)
+        bound, bound_exp = np.frexp(self.error_bounds)
+        scale, scale_exp = np.frexp(largest)
+        with np.errstate(over="ignore"):
+            return np.ldexp(
+                weight * (scale / bound), weight_exp + scale_exp - bound_exp
+            )
+
     def to_objective(self) -> "Objective":
-        """Return an independent minimax objective with the same error metric."""
+        """Return a minimax objective preserving the relative error tolerances."""
         from fird.objective import ResponseMinimaxObjective  # noqa: PLC0415 -- avoids an import cycle
 
         return ResponseMinimaxObjective(
             self.frequencies.copy(),
             _deepcopy(self.desired_values),
-            self.weights.copy(),
+            self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
         )
@@ -489,7 +516,7 @@ class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
             self.frequency_range,
             self.delay,
             points=self.points,
-            weights=self.weights.copy(),
+            weights=self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
         )
@@ -572,7 +599,7 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
             self.delay,
             order=self.order,
             points=self.points,
-            weights=self.weights.copy(),
+            weights=self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
         )
@@ -1053,31 +1080,6 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
         self._objective = FunctionQuadraticObjective(bounds, function, sample_number)
 
 
-def _band_point_counts(
-    points: Sequence[int] | int | None, bands: int
-) -> tuple[int, ...]:
-    """
-    Return one sample count per band, including both endpoints.
-
-    Parameters
-    ----------
-    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
-        Shared count or one count per band. Defaults to 100 per band.
-    bands : :class:`int`
-        Number of specified bands.
-    """
-    if points is None:
-        points = 100
-    counts = (points,) * bands if np.isscalar(points) else tuple(points)
-    if len(counts) != bands:
-        raise ValueError(
-            f"Length of points ({len(counts)}) must be the same as number of bands ({bands})"
-        )
-    if any(not isinstance(n, Integral) or n < 2 for n in counts):
-        raise ValueError("points must contain integers of at least two per band")
-    return tuple(int(n) for n in counts)
-
-
 class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     r"""
     Bound sampled signed zero-phase amplitude.
@@ -1104,12 +1106,12 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
 
     Parameters
     ----------
-    frequencies : :obj:`~numpy.typing.ArrayLike`
-        Array of frequencies to form constraints for.
-    desired_values : :obj:`~numpy.typing.ArrayLike`
-        Array of desired values at *frequencies*.
-    deviations : :obj:`~numpy.typing.ArrayLike`
-        Array of allowed deviations (ripples) at *frequencies*.
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonempty array of frequencies to constrain.
+    desired_values : 1D :obj:`~numpy.typing.ArrayLike`
+        One desired signed amplitude per frequency.
+    deviations : 1D :obj:`~numpy.typing.ArrayLike`
+        One allowed amplitude deviation per frequency. Zero imposes equality.
 
     See Also
     --------
@@ -1128,9 +1130,21 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
     ) -> None:
-        self._frequencies = np.asarray(frequencies)
-        self._desired_value_points = np.asarray(desired_values)
-        self._deviation_points = np.asarray(deviations)
+        self._frequencies = _real_array(frequencies, "frequencies").copy()
+        self._desired_value_points = _real_array(
+            desired_values, "desired_values"
+        ).copy()
+        self._deviation_points = _real_array(deviations, "deviations").copy()
+        if self._frequencies.ndim != 1 or not self._frequencies.size:
+            raise ValueError("frequencies must be a nonempty 1D array")
+        if not (
+            self._frequencies.shape
+            == self._desired_value_points.shape
+            == self._deviation_points.shape
+        ):
+            raise ValueError(
+                "desired_values and deviations must have the same shape as frequencies"
+            )
 
     def add_to_problem(
         self,
@@ -1345,30 +1359,21 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         deviations: Sequence[float],
         points: Sequence[int] | int | None = None,
     ) -> None:
-        if len(bounds) % 2:
-            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
-        self._bounds = bounds
-        self._number_of_bands = len(bounds) // 2
-        if len(bounds) != len(desired_values):
+        self._bound_pairs = _linear_band_pairs(bounds)
+        number_of_bands = len(self._bound_pairs)
+        targets = _real_array(desired_values, "desired_values")
+        if targets.shape != (len(bounds),):
             raise ValueError(
-                f"Length of bounds ({len(bounds)}) must be the same as length of desired_values ({len(desired_values)})"
+                f"Length of bounds ({len(bounds)}) requires one desired value per endpoint"
             )
-        self._desired_values = desired_values
-        if len(deviations) != self._number_of_bands:
+        if len(deviations) != number_of_bands:
             raise ValueError(
-                f"Length of deviations ({len(deviations)}) must be the same as number of bands ({self._number_of_bands})"
+                f"Length of deviations ({len(deviations)}) must be the same as number of bands ({number_of_bands})"
             )
-        self._deviations = deviations
-        self._points = _band_point_counts(points, self._number_of_bands)
+        self._deviations = _real_array(deviations, "deviations").copy()
+        self._points = _band_point_counts(points, number_of_bands)
 
-        self._bound_pairs = [
-            tuple(self._bounds[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
-        self._desired_values_pairs = [
-            tuple(self._desired_values[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
+        self._desired_values_pairs = targets.reshape(number_of_bands, 2).copy()
         super().__init__(*self._generate_values())
 
     def _generate_values(
@@ -1499,44 +1504,11 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
     ) -> None:
-        if len(bounds) % 2:
-            raise ValueError(f"bounds must be of even length, not {len(bounds)}")
-        self._bounds = bounds
-        self._number_of_bands = len(bounds) // 2
-        self._points = _band_point_counts(points, self._number_of_bands)
+        self._bound_pairs = _linear_band_pairs(bounds)
+        number_of_bands = len(self._bound_pairs)
+        self._points = _band_point_counts(points, number_of_bands)
         self._function = function
-        self._bound_pairs = [
-            tuple(self._bounds[2 * i : 2 * (i + 1)])
-            for i in range(self._number_of_bands)
-        ]
         super().__init__(*self._generate_values())
-
-    def _generate_values(
-        self,
-    ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
-        freqs = np.empty(0)
-        des = np.empty(0)
-        dev = np.empty(0)
-        for (lbound, ubound), points in zip(
-            self._bound_pairs, self._points, strict=True
-        ):
-            freqs_tmp = np.linspace(lbound, ubound, points, endpoint=True)
-            des_tmp = np.empty(points)
-            dev_tmp = np.empty(points)
-            for i, freq in enumerate(freqs_tmp):
-                val = self._function(freq)
-                if isinstance(val, tuple):
-                    ds, wt = val
-                    des_tmp[i] = ds
-                    dev_tmp[i] = wt
-                else:
-                    des_tmp[i] = val
-                    dev_tmp[i] = 1
-
-            freqs = np.hstack((freqs, freqs_tmp))
-            des = np.hstack((des, des_tmp))
-            dev = np.hstack((dev, dev_tmp))
-        return freqs, des, dev
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
