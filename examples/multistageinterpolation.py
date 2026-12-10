@@ -12,6 +12,7 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pyomo.environ as pyo
 from mplsignal import freqz_fir
 
 from fird.bound import Bound
@@ -31,7 +32,7 @@ total_constraint = PiecewiseLinearConstraint([0, 0.2], [1, 1], [0.01])
 firststage_objective = PiecewiseLinearObjective([0.6, 1], [0, 0])
 firststage_constraint = PiecewiseLinearConstraint([0, 0.4], [1, 1], [0.01 / 2])
 firststage_designer = FIRDesigner(31, firststage_objective, firststage_constraint)
-firststage_designer.solve()
+pyo.assert_optimal_termination(firststage_designer.solve())
 h1 = firststage_designer.get_impulse_response()
 
 # %%
@@ -53,12 +54,13 @@ plt.show()
 
 # %%
 # Design second-stage filter subject to an upsampled version of the first-stage filter.
-# From now on, the total objective and constraint is used.
+# The stopband objective and passband mask now both apply to the cascade,
+# not to the second stage alone.
 upsampled_h1 = expand(h1, 2)
 secondstage_designer = FIRDesigner(
-    17, total_objective, total_constraint, cascade_filter=upsampled_h1
+    17, total_objective, total_constraints=total_constraint, cascade_filter=upsampled_h1
 )
-secondstage_designer.solve()
+pyo.assert_optimal_termination(secondstage_designer.solve())
 h2 = secondstage_designer.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(secondstage_designer.objective_value)} dB"
@@ -91,9 +93,9 @@ plt.show()
 # the final sample rate, the *period* argument is used.
 
 firststage_redesigner = FIRDesigner(
-    31, total_objective, total_constraint, cascade_filter=h2, period=2
+    31, total_objective, total_constraints=total_constraint, cascade_filter=h2, period=2
 )
-firststage_redesigner.solve()
+pyo.assert_optimal_termination(firststage_redesigner.solve())
 h1_new = firststage_redesigner.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(firststage_redesigner.objective_value)} dB"
@@ -143,9 +145,12 @@ plt.show()
 # %%
 # Redesign second-stage filter subject to an upsampled version of the redesigned first-stage filter.
 secondstage_redesigner = FIRDesigner(
-    17, total_objective, total_constraint, cascade_filter=upsampled_h1_new
+    17,
+    total_objective,
+    total_constraints=total_constraint,
+    cascade_filter=upsampled_h1_new,
 )
-secondstage_redesigner.solve()
+pyo.assert_optimal_termination(secondstage_redesigner.solve())
 h2_new = secondstage_redesigner.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(secondstage_redesigner.objective_value)} dB"

@@ -18,7 +18,7 @@ import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.bound import Bound
-from fird.constraint import PiecewiseLinearConstraint
+from fird.constraint import NyquistConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import SPTTermObjective
 
@@ -26,8 +26,10 @@ from fird.objective import SPTTermObjective
 # A one-sample delay makes the fixed factor causal, with taps
 # :math:`\left[1,2,1\right]`. Its zero-phase amplitude is
 # :math:`4\cos^2\left(\frac{\pi f}{2}\right)`, where :math:`f` is
-# normalized to Nyquist. Include it in the band constraints but charge SPT
-# terms only for the independent coefficients of the residual filter.
+# normalized to Nyquist. Apply both the band mask and the exact half-band
+# identity to the product. Its center tap must be :math:`\frac{1}{2}` and
+# the other taps at even offsets from the center must vanish. Only the
+# independent residual coefficients contribute to the SPT cost.
 factor = [1, 2, 1]
 residual_order = 8
 center = (residual_order + len(factor) - 1) // 2
@@ -39,7 +41,7 @@ specification = PiecewiseLinearConstraint(
 designer = FIRDesigner(
     residual_order,
     SPTTermObjective(),
-    specification,
+    total_constraints=[specification, NyquistConstraint(2)],
     cascade_filter=factor,
     fractional_bits=8,
     bounds=Bound(lower=-0.5, upper=0.5),
@@ -47,18 +49,7 @@ designer = FIRDesigner(
 )
 
 # %%
-# Enforce the half-band identity on the *product*, not the residual: the
-# center tap is :math:`\frac{1}{2}` and the other taps at even offsets from
-# the center vanish. Symmetry supplies the right half. These linear
-# convolution rows give the signed zero-phase amplitude its complementarity,
-# :math:`A(f)+A(1-f)=1`, including between design frequencies.
-residual = [designer.coefficient_components(i)[0] for i in range(residual_order + 1)]
-for n in range(center, -1, -2):
-    product_tap = sum(
-        value * residual[n - k] for k, value in enumerate(factor) if n >= k
-    )
-    designer.problem.constraints.add(product_tap == (0.5 if n == center else 0))
-
+# Reconstruct the physical product from the optimized residual taps.
 pyo.assert_optimal_termination(designer.solve())
 residual_taps = designer.get_impulse_response()
 taps = np.convolve(factor, residual_taps)
@@ -69,7 +60,8 @@ print(
 
 # %%
 # Evaluate the reconstructed cascade on a separate dense grid. Its largest
-# passband error and stopband magnitude should agree by complementarity.
+# passband error and stopband magnitude should agree by complementarity:
+# :math:`A\left(f\right)+A\left(1-f\right)=1`.
 frequency = np.linspace(0, 1, 4097)
 omega = np.pi * frequency
 _, response = freqz(taps, worN=omega)

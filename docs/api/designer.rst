@@ -5,6 +5,80 @@ Use :class:`~fird.designer.FIRDesigner` to choose FIR taps that minimize an
 :doc:`objective` while satisfying each :doc:`constraint`. Choose the tap
 symmetry and coefficient precision when constructing the designer.
 
+.. _fir-constraint-scope:
+
+Designed-stage and total-filter constraints
+-------------------------------------------
+
+The distinction between stage and cascade only makes sense when
+``cascade_filter`` is not ``None``. Without a known cascade, use the ordinary
+``constraints`` argument.
+
+Use ``designed_constraints`` for a mask on the stage being optimized and
+``total_constraints`` for a mask on the complete filter. Both can be active
+in the same solve. Both use the same output-clock frequency axis and gain.
+For designed taps :math:`h_n`, tap period :math:`P`, known cascade response
+:math:`C\left(f\right)`, and gain :math:`g`, the full complex responses are
+
+.. math::
+
+   D\left(f\right) = \frac{1}{g}\sum_n h_n e^{-j\pi f Pn},
+   \qquad T\left(f\right) = D\left(f\right) C\left(f\right).
+
+For example, constrain the stage to have DC gain one half, and independently
+bound the product's stopband. The known factor has DC gain two, so the
+product has unity DC gain without a second DC constraint.
+
+.. code-block:: python
+
+   from fird.constraint import LinearConstraint, PiecewiseLinearConstraint
+   from fird.designer import FIRDesigner
+   from fird.objective import L1CoefficientsObjective
+
+   designer = FIRDesigner(
+       12, L1CoefficientsObjective(), cascade_filter=[0.5, 1, 0.5],
+       designed_constraints=LinearConstraint([0], [0.5], [0]),
+       total_constraints=PiecewiseLinearConstraint([0.6, 1], [0, 0], [0.01]),
+   )
+
+See :ref:`sphx_glr_examples_interpolatedfir.py` for a masking stage with
+its own DC constraint and a passband mask on the cascade.
+
+Each keyword accepts one constraint or a sequence. Existing ``constraints``
+keep their original meanings; they can be combined with either keyword:
+
+* Sampled signed-amplitude masks already multiply the designed stage's
+  signed amplitude by the cascade **magnitude**. This convention is unchanged
+  in the total scope. For a phase-sensitive product specification, use
+  :class:`~fird.constraint.ResponseErrorConstraint` or
+  :class:`~fird.constraint.ResponseLeastSquaresConstraint`.
+  Analytic constraints retain their own restrictions on supported cascades.
+* :class:`~fird.constraint.StepResponseConstraint` and
+  :class:`~fird.constraint.NyquistRippleConstraint` already include the
+  cascade in ordinary constraints. The designed scope excludes it.
+* Ordinary and designed :class:`~fird.constraint.NyquistConstraint` constrain
+  the stored stage taps. In the total scope, symbol spacing is measured in
+  output samples after zero insertion and convolution. The product must have
+  even symmetry and an integer center. The center equals :math:`\frac{g}{m}`
+  exactly: a fixed-point **stage** does not imply the same grid for the
+  **product**. Unlike the rounded fixed-gain stage constraint, this can be
+  infeasible. See :ref:`sphx_glr_examples_desensitizedhalfband.py`.
+* :class:`~fird.constraint.FlatnessConstraint` supports a known real
+  linear-phase factor in the total scope by differentiating the signed
+  amplitude of the product taps. Use the designed scope for stage flatness.
+* Coefficient norms, sparsity, SPT, and hardware budgets constrain the
+  coefficients being implemented, not the expanded product. Use ordinary
+  or designed constraints. In particular, ``whole_filter=True`` counts
+  symmetry copies in the stage; it does not include the cascade.
+
+:meth:`~fird.designer.FIRDesigner.frequency_response` and
+:meth:`~fird.designer.FIRDesigner.response_error` use the total scope by
+default; pass ``scope="designed"`` to check a stage mask.
+:class:`~fird.bound.BoundSolver` accepts both constraint scopes so coefficient
+bounds can be computed over the same feasible set. For multiple tunable
+stages, :class:`~fird.joint.JointFIRDesigner` already binds constraints to
+named stages or interconnections; see :ref:`fir-interconnections`.
+
 Complex-response design
 -----------------------
 

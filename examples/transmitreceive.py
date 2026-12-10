@@ -26,6 +26,7 @@ import numpy as np
 import pyomo.environ as pyo
 from scipy.signal import freqz, upfirdn
 
+from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import RaisedCosineLeastSquaresObjective
 
@@ -41,6 +42,7 @@ rolloff = 0.35
 objective = RaisedCosineLeastSquaresObjective(
     rolloff, np.linspace(0, 1, 129), delay=delay, amplitude=2
 )
+stage_dc = LinearConstraint([0], [np.sqrt(2)], [0])
 
 
 def truncated_rrc(order: int) -> np.ndarray:
@@ -56,9 +58,9 @@ tx_ref, rx_ref = truncated_rrc(tx_order), truncated_rrc(rx_order)
 
 def fit_stage(order: int, other: np.ndarray) -> np.ndarray:
     """Fit one symmetric stage to the delayed RC target with its partner fixed."""
-    designer = FIRDesigner(order, objective, cascade_filter=other)
-    dc = sum(designer.coefficient_components(n)[0] for n in range(order + 1))
-    designer.problem.constraints.add(dc == np.sqrt(2))
+    designer = FIRDesigner(
+        order, objective, designed_constraints=stage_dc, cascade_filter=other
+    )
     pyo.assert_optimal_termination(designer.solve())
     return designer.get_impulse_response()
 

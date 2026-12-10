@@ -819,8 +819,8 @@ class FlatnessConstraint(Constraint):
     Supports all four linear-phase FIR types, ``period``, fixed-point
     coefficients, and fixed or adaptive gain. Common nonzero derivative and
     coefficient scale factors are removed from each homogeneous equality.
-    Cascade filters are unsupported: their frequency dependence would also
-    need to be differentiated. This constraint cannot be converted to an
+    With a cascade, specify stage or product flatness explicitly using
+    :ref:`fir-constraint-scope`. This constraint cannot be converted to an
     objective; penalizing derivative residuals would be a different, soft
     specification.
     """
@@ -1852,12 +1852,15 @@ class NyquistConstraint(Constraint):
 
     .. note::
 
-        With fixed gain, the middle tap is rounded to the nearest fixed-point value.
+        For a fixed-point stage with fixed gain, the middle tap is rounded
+        to the nearest grid value.
         If :math:`\frac{g}{m}` is not exactly representable, the actual value may
         deviate slightly from it. Here :math:`g` is ``gain``.
         With ``unity_gain=False``, the center tap instead equals the adapted
         gain divided by :math:`m` exactly; its integer grid restricts the
-        available gain multipliers. Zero-tap conditions are unchanged.
+        available gain multipliers. In ``total_constraints``, the product center
+        is constrained exactly, without rounding to the stage's grid. The
+        zero-tap conditions refer to output samples; see :ref:`fir-constraint-scope`.
 
     Parameters
     ----------

@@ -39,7 +39,19 @@ from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._spt import _seed_spt, _spt_term_counts
-from fird.constraint import Constraint
+from fird.constraint import (
+    CICDroopQuadraticConstraint,
+    Constraint,
+    FlatnessConstraint,
+    LinearConstraint,
+    MagnitudeBoundsConstraint,
+    NyquistConstraint,
+    NyquistRippleConstraint,
+    PiecewiseQuadraticConstraint,
+    ResponseErrorConstraint,
+    ResponseLeastSquaresConstraint,
+    StepResponseConstraint,
+)
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective, ResponseMinimaxObjective
 
@@ -48,6 +60,17 @@ if TYPE_CHECKING:
     from matplotlib.lines import Line2D
 
     from fird.bound import Bound, ComplexBound
+
+
+def _constraint_list(
+    constraints: Constraint | Sequence[Constraint] | None,
+) -> list[Constraint]:
+    if constraints is None:
+        return []
+    result = [constraints] if isinstance(constraints, Constraint) else list(constraints)
+    if any(not isinstance(c, Constraint) for c in result):
+        raise TypeError("constraints must contain Constraint instances")
+    return result
 
 
 class FIRDesigner:
@@ -62,7 +85,17 @@ class FIRDesigner:
     objective : :class:`~fird.objective.Objective`
         The objective function to optimize for.
     constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
-        The constraints to consider during optimization.
+        Constraints with their existing scopes. Use this argument when
+        ``cascade_filter`` is ``None``: there is no cascade to distinguish from
+        the designed stage. See :ref:`fir-constraint-scope`.
+    designed_constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
+        When ``cascade_filter`` is not ``None``, constrain the designed stage
+        alone. Frequency and step constraints retain the tap period.
+    total_constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
+        When ``cascade_filter`` is not ``None``, constrain the complete filter,
+        including the known cascade. Exact Nyquist and
+        flatness constraints act on the product taps. Coefficient budgets and
+        hardware constraints belong to the designed stage.
     bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Native bounds on independent coefficients in physical units. Finite
         endpoints also tighten sparsity links and identify mandatory nonzeros.
@@ -147,6 +180,7 @@ class FIRDesigner:
         "_cascade_filter",
         "_coefficient_domain",
         "_coefficients",
+        "_designed_error_specs",
         "_error_specs",
         "_even_symmetry",
         "_fractional_bits",
@@ -166,6 +200,8 @@ class FIRDesigner:
         objective: Objective,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
+        designed_constraints: Constraint | Sequence[Constraint] | None = None,
+        total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool | None = None,
@@ -182,6 +218,30 @@ class FIRDesigner:
         bigM: float = 100,
     ) -> None:
         self._magnitude = None
+        ordinary = _constraint_list(constraints)
+        designed = _constraint_list(designed_constraints)
+        total = _constraint_list(total_constraints)
+        for constraint in total:
+            if not isinstance(
+                constraint,
+                (
+                    LinearConstraint,
+                    PiecewiseQuadraticConstraint,
+                    CICDroopQuadraticConstraint,
+                    ResponseErrorConstraint,
+                    ResponseLeastSquaresConstraint,
+                    StepResponseConstraint,
+                    NyquistRippleConstraint,
+                    NyquistConstraint,
+                    FlatnessConstraint,
+                    MagnitudeBoundsConstraint,
+                ),
+            ):
+                raise TypeError(
+                    f"{type(constraint).__name__} is not supported in total_constraints"
+                )
+        constraints = ordinary + designed + total
+        self._designed_error_specs = _default_error_specs([], designed)
         if magnitude_formulation not in ("auto", "autocorrelation", "taps"):
             raise ValueError(
                 "magnitude_formulation must be auto, autocorrelation, or taps"
@@ -253,17 +313,10 @@ class FIRDesigner:
                 raise ValueError(
                     "spectral_floor must be finite and nonnegative, and positive for minimum phase"
                 )
-            magnitude_constraints = (
-                []
-                if constraints is None
-                else [constraints]
-                if isinstance(constraints, Constraint)
-                else list(constraints)
-            )
             self._magnitude = _MagnitudeDesign(
                 filter_order,
                 objective,
-                magnitude_constraints,
+                constraints,
                 phase,
                 spectral_floor,
                 fractional_bits=fractional_bits,
@@ -279,7 +332,7 @@ class FIRDesigner:
             self._period = period
             self._cascade_filter = None
             self._objective = objective
-            self._error_specs = _default_error_specs([objective], magnitude_constraints)
+            self._error_specs = _default_error_specs([objective], ordinary + total)
             self._fractional_bits = fractional_bits
             return
         if coefficient_domain not in ("real", "complex"):
@@ -313,17 +366,8 @@ class FIRDesigner:
         self._symmetry = symmetry
         self._coefficient_domain = coefficient_domain
         even_symmetry = symmetry != "odd"
-        constraints = (
-            []
-            if constraints is None
-            else [constraints]
-            if isinstance(constraints, Constraint)
-            else list(constraints)
-        )
         if not isinstance(objective, Objective):
             raise TypeError("objective must be an Objective")
-        if any(not isinstance(c, Constraint) for c in constraints):
-            raise TypeError("constraints must contain Constraint instances")
         if coefficient_domain == "complex" or symmetry == "none":
             if (
                 isinstance(filter_order, bool)
@@ -359,16 +403,8 @@ class FIRDesigner:
                 )
 
         # Determine if L1 or Linf variables are needed
-        need_L1 = objective._need_L1
-        need_Linf = objective._need_Linf
-        if constraints is not None:
-            if isinstance(constraints, Constraint):
-                need_L1 |= constraints._need_L1
-                need_Linf |= constraints._need_Linf
-            else:
-                for constraint in constraints:
-                    need_L1 |= constraint._need_L1
-                    need_Linf |= constraint._need_Linf
+        need_L1 = objective._need_L1 or any(c._need_L1 for c in constraints)
+        need_Linf = objective._need_Linf or any(c._need_Linf for c in constraints)
 
         self._problem = pyo.ConcreteModel(name="fird")
         self._problem.constraints = pyo.ConstraintList()
@@ -377,7 +413,7 @@ class FIRDesigner:
             self._problem.GainScale = pyo.Var(bounds=(2 / 3, 4 / 3), initialize=1)
         self._odd_order = bool(filter_order % 2)
         self._objective = objective
-        self._error_specs = _default_error_specs([objective], constraints)
+        self._error_specs = _default_error_specs([objective], ordinary + total)
         self._fractional_bits = fractional_bits
         self._gain = gain
         self._bigM = bigM
@@ -487,48 +523,42 @@ class FIRDesigner:
             self._Linf_coefficients = self._problem.FilterTapNZ
             if not even_symmetry and not self._odd_order:
                 self._Linf_coefficients[0].fix(0)
+        settings = {
+            "odd_order": self._odd_order,
+            "fractional_bits": fractional_bits,
+            "even_symmetry": even_symmetry,
+            "cascade_filter": cascade_filter,
+            "period": period,
+            "gain": gain,
+            "L1_coefficients": self._L1_coefficients,
+            "Linf_coefficients": self._Linf_coefficients,
+        }
         self._problem.objective = pyo.Objective(
-            expr=objective.expression(
-                self._problem,
-                self._coefficients,
-                odd_order=self._odd_order,
-                fractional_bits=self._fractional_bits,
-                even_symmetry=even_symmetry,
-                cascade_filter=cascade_filter,
-                period=period,
-                gain=gain,
-                L1_coefficients=self._L1_coefficients,
-                Linf_coefficients=self._Linf_coefficients,
-            )
+            expr=objective.expression(self._problem, self._coefficients, **settings)
         )
-        if constraints is not None:
-            if isinstance(constraints, Constraint):
-                constraints.add_to_problem(
+        for constraint in ordinary:
+            constraint.add_to_problem(self._problem, self._coefficients, **settings)
+        if designed:
+            # Sampled complex-response and step specifications read the model
+            # context; signed-amplitude specifications use the keyword context.
+            response = self._problem._fir_response
+            self._problem._fir_response = (response[0], period, None, gain)
+            stage_settings = settings | {"cascade_filter": None}
+            for constraint in designed:
+                constraint.add_to_problem(
                     self._problem,
                     self._coefficients,
-                    odd_order=self._odd_order,
-                    fractional_bits=self._fractional_bits,
-                    even_symmetry=even_symmetry,
-                    cascade_filter=cascade_filter,
-                    period=period,
-                    gain=gain,
-                    L1_coefficients=self._L1_coefficients,
-                    Linf_coefficients=self._Linf_coefficients,
+                    **stage_settings,
                 )
+            self._problem._fir_response = response
+        product_specs = []
+        for constraint in total:
+            if isinstance(constraint, (FlatnessConstraint, NyquistConstraint)):
+                product_specs.append(constraint)
             else:
-                for constraint in constraints:
-                    constraint.add_to_problem(
-                        self._problem,
-                        self._coefficients,
-                        odd_order=self._odd_order,
-                        fractional_bits=self._fractional_bits,
-                        even_symmetry=even_symmetry,
-                        cascade_filter=cascade_filter,
-                        period=period,
-                        gain=gain,
-                        L1_coefficients=self._L1_coefficients,
-                        Linf_coefficients=self._Linf_coefficients,
-                    )
+                constraint.add_to_problem(self._problem, self._coefficients, **settings)
+        if product_specs:
+            self._add_product_constraints(product_specs)
         if need_L1:
             for i, real in self._coefficients.items():
                 if self._imag_coefficients is not None:
@@ -560,6 +590,62 @@ class FIRDesigner:
                 high = self._bigM * frac_scale if high is None else high
                 self._problem.constraints.add(coefficient >= low * indicator)
                 self._problem.constraints.add(coefficient <= high * indicator)
+
+    def _add_product_constraints(
+        self, constraints: Sequence[FlatnessConstraint | NyquistConstraint]
+    ) -> None:
+        """
+        Bind centered tap specifications to the physical, output-clock FIR.
+
+        Parameters
+        ----------
+        constraints : :class:`~collections.abc.Sequence`
+            Exact Nyquist or flatness specifications in the total scope.
+        """
+        components, period, cascade, gain = self._problem._fir_response
+        kernel = np.asarray([1.0] if cascade is None else cascade)
+        if (
+            kernel.ndim != 1
+            or not kernel.size
+            or kernel.dtype.kind not in "biuf"
+            or not np.all(np.isfinite(kernel))
+        ):
+            raise ValueError(
+                "Total tap constraints require a finite real cascade vector"
+            )
+        kernel = kernel.astype(float, copy=False)
+        even = self._even_symmetry
+        if not np.array_equal(kernel, kernel[::-1]):
+            if not np.array_equal(kernel, -kernel[::-1]):
+                raise ValueError("Total tap constraints require a linear-phase cascade")
+            even = not even
+
+        order = period * (len(components) - 1) + len(kernel) - 1
+        # Only form the right half, in the center-out order expected by the
+        # constraints. These expressions add no decision variables.
+        first = (order + 1) // 2
+        right = {}
+        for i, (tap, _) in enumerate(components):
+            start = i * period - first
+            for j in range(max(0, -start), len(kernel)):
+                if kernel[j]:
+                    index = start + j
+                    right[index] = right.get(index, 0) + float(kernel[j]) * tap
+        # Structural zeros need no equations. In particular a constant 0 == 0
+        # row is not a valid expression for all supported solver interfaces.
+        if 0 not in right and any(
+            isinstance(c, NyquistConstraint) for c in constraints
+        ):
+            raise ValueError("Total Nyquist center is structurally zero")
+        self._problem.ProductTap = pyo.Expression(sorted(right), initialize=right)
+        for constraint in constraints:
+            constraint.add_to_problem(
+                self._problem,
+                self._problem.ProductTap,
+                odd_order=bool(order % 2),
+                even_symmetry=even,
+                gain=gain,
+            )
 
     def is_convex(self) -> bool:
         """
@@ -851,22 +937,25 @@ class FIRDesigner:
         target: npt.ArrayLike | Callable | None,
         spec: object,
         weighted: bool,
+        scope: Literal["designed", "total"],
     ) -> _ErrorData:
+        if scope not in ("designed", "total"):
+            raise ValueError("scope must be 'designed' or 'total'")
         taps = self.get_impulse_response()
         return _error_data(
-            self._error_specs,
+            self._designed_error_specs if scope == "designed" else self._error_specs,
             spec,
             frequencies,
             target,
             weighted=weighted,
-            response=self.frequency_response,
+            response=lambda f: self.frequency_response(f, scope=scope),
             signed=lambda f: _signed_taps(
                 f,
                 taps,
                 period=self._period,
                 even=self._even_symmetry,
                 gain=self.gain,
-                cascade=self._cascade_filter,
+                cascade=self._cascade_filter if scope == "total" else None,
             ),
             physical_order=(len(taps) - 1) * self._period,
         )
@@ -878,6 +967,7 @@ class FIRDesigner:
         *,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
+        scope: Literal["designed", "total"] = "total",
     ) -> np.ndarray:
         """
         Return the gain-normalized designed response minus the target in its native units.
@@ -896,6 +986,9 @@ class FIRDesigner:
             defines a target, use the target-bearing constraints.
         weighted : :class:`bool`, optional
             Multiply the residual by the specification weight, without squaring or summing.
+        scope : {"designed", "total"}, optional
+            Compare the designed stage alone or the complete filter (default).
+            The designed scope uses the targets from ``designed_constraints``.
 
         Returns
         -------
@@ -903,7 +996,11 @@ class FIRDesigner:
             Residuals in frequency order.
         """
         data = self._response_error_data(
-            frequencies=frequencies, target=target, spec=spec, weighted=weighted
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+            scope=scope,
         )
         return data.residual
 
@@ -916,6 +1013,7 @@ class FIRDesigner:
         fs: float | None = None,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
+        scope: Literal["designed", "total"] = "total",
         view: ErrorView = "absolute",
         **kwargs: object,
     ) -> list["Line2D"]:
@@ -940,6 +1038,8 @@ class FIRDesigner:
             defines a target, use the target-bearing constraints.
         weighted : :class:`bool`, optional
             Multiply the residual by the specification weight, without squaring or summing.
+        scope : {"designed", "total"}, optional
+            Compare the designed stage alone or the complete filter (default).
         view : {"absolute", "real", "imag"}
             Plot absolute error or a signed component of the residual.
         **kwargs : :class:`object`
@@ -955,7 +1055,11 @@ class FIRDesigner:
         if frequencies is not None:
             frequencies = np.asarray(frequencies) / scale
         data = self._response_error_data(
-            frequencies=frequencies, target=target, spec=spec, weighted=weighted
+            frequencies=frequencies,
+            target=target,
+            spec=spec,
+            weighted=weighted,
+            scope=scope,
         )
         return _plot_error(ax, data, view, False, scale, **kwargs)
 
@@ -965,6 +1069,7 @@ class FIRDesigner:
         frequencies: npt.ArrayLike | None = None,
         *,
         fs: float | None = None,
+        scope: Literal["designed", "total"] = "total",
         mode: ResponseMode = "magnitude",
         reference_delay: float | None = None,
         **plot_kwargs: object,
@@ -982,6 +1087,8 @@ class FIRDesigner:
             contiguous band per call to unwrap each band independently.
         fs : :class:`float`, optional
             Sample frequency for the horizontal axis and any input frequency grid.
+        scope : {"designed", "total"}, optional
+            Exclude the known cascade or include it (default).
         mode : {"magnitude", "db", "power", "phase", "signed"}
             Magnitude, magnitude in decibels, squared magnitude, unwrapped
             phase in radians, or signed amplitude after removing linear phase.
@@ -1001,7 +1108,7 @@ class FIRDesigner:
         frequencies = _plot_frequency_grid(
             frequencies, scale, two_sided=self._coefficient_domain == "complex"
         )
-        response = self.frequency_response(frequencies)
+        response = self.frequency_response(frequencies, scope=scope)
         return _plot_response(
             ax, frequencies, response, mode, reference_delay, scale, **plot_kwargs
         )
@@ -1045,14 +1152,21 @@ class FIRDesigner:
             **stem_kwargs,
         )
 
-    def frequency_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+    def frequency_response(
+        self,
+        frequencies: npt.ArrayLike,
+        *,
+        scope: Literal["designed", "total"] = "total",
+    ) -> np.ndarray:
         r"""
-        Return the gain-normalized complex response, including period and cascade.
+        Return the gain-normalized complex response on the output clock.
 
         Parameters
         ----------
         frequencies : 1D :obj:`~numpy.typing.ArrayLike`
             Nonempty finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        scope : {"designed", "total"}, optional
+            Exclude the known cascade or include it (default).
         """
         frequencies = np.asarray(frequencies, dtype=float)
         if (
@@ -1064,11 +1178,13 @@ class FIRDesigner:
             raise ValueError(
                 "frequencies must be a nonempty finite 1D array in [-1, 1]"
             )
+        if scope not in ("designed", "total"):
+            raise ValueError("scope must be 'designed' or 'total'")
         response = np.polynomial.polynomial.polyval(
             np.exp(-1j * np.pi * frequencies * self._period),
             self.get_impulse_response(),
         )
-        if self._cascade_filter is not None:
+        if scope == "total" and self._cascade_filter is not None:
             response *= np.polynomial.polynomial.polyval(
                 np.exp(-1j * np.pi * frequencies), self._cascade_filter
             )

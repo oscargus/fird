@@ -307,7 +307,7 @@ def test_energy_minimization_with_passband_bound(scip: str) -> None:
     [
         (FarrowMinimaxObjective([0], [0]), None, None, "scip_direct"),
         (FarrowMinimaxObjective([0], [0], method="linear"), None, None, "highs"),
-        (FarrowMinimaxObjective([0], [0], method="linear"), None, 3, "highs"),
+        (FarrowMinimaxObjective([0], [0], method="linear"), None, 3, "scip_direct"),
         (FarrowLeastSquaresObjective([0], [0]), None, None, "highs"),
         (FarrowLeastSquaresObjective([0], [0]), None, 3, "scip_direct"),
         (

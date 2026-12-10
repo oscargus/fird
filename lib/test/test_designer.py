@@ -249,10 +249,12 @@ def test_partial_fixed_point_start(monkeypatch: pytest.MonkeyPatch) -> None:
         fractional_bits=2,
         bounds=Bound(lower=-0.5, upper=0.5),
     )
-    pyo.assert_optimal_termination(designer.solve())
+    pyo.assert_optimal_termination(designer.solve("highs"))
     # The previous error value must not be sent. Average the outer pair,
     # round to grid units and clip the center to its bound.
-    pyo.assert_optimal_termination(designer.solve(initial_coefficients=[0.1, 1, 0.3]))
+    pyo.assert_optimal_termination(
+        designer.solve("highs", initial_coefficients=[0.1, 1, 0.3])
+    )
     np.testing.assert_array_equal(calls, [[2, 1]])
     assert designer.objective_value == pytest.approx(0)
 

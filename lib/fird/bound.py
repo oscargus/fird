@@ -930,7 +930,14 @@ class BoundSolver(_CoefficientBoundSolver):
     filter_order : :class:`int`
         Nonnegative order of the FIR filter.
     constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
-        Constraints defining the feasible coefficient set.
+        Constraints defining the feasible coefficient set. When ``cascade_filter``
+        is ``None``, use this argument; there is no stage/cascade distinction.
+    designed_constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
+        Limits on the designed stage alone when ``cascade_filter`` is not ``None``,
+        as in :class:`~fird.designer.FIRDesigner`.
+    total_constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence` of :class:`~fird.constraint.Constraint`, optional
+        Limits including the known cascade when ``cascade_filter`` is not ``None``,
+        as in :class:`~fird.designer.FIRDesigner`.
     bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : :class:`int`, optional
@@ -977,6 +984,8 @@ class BoundSolver(_CoefficientBoundSolver):
         filter_order: int,
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
+        designed_constraints: Constraint | Sequence[Constraint] | None = None,
+        total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
         even_symmetry: bool | None = None,
@@ -1012,6 +1021,8 @@ class BoundSolver(_CoefficientBoundSolver):
             filter_order,
             _FeasibilityObjective(),
             constraints,
+            designed_constraints=designed_constraints,
+            total_constraints=total_constraints,
             bounds=bounds,
             fractional_bits=fractional_bits,
             even_symmetry=even_symmetry,

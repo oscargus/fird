@@ -130,8 +130,9 @@ four to zero at DC; symmetry may already enforce some of them. Set the
 response value separately, for example with ``LinearConstraint([0], [1], [0])``.
 These are hard linear equalities, subject to solver feasibility tolerances,
 and introduce no error variable. They cannot be converted to an objective.
-Fixed-point coefficients can make exact flatness infeasible. Cascade filters
-are currently unsupported. See :ref:`sphx_glr_examples_flatness.py`.
+Fixed-point coefficients can make exact flatness infeasible. With a known
+cascade, select the designed or total scope explicitly; see
+:ref:`fir-constraint-scope` and :ref:`sphx_glr_examples_flatness.py`.
 
 :class:`~fird.constraint.L1CoefficientsConstraint` bounds the absolute sum of
 the complete impulse response by default, counting symmetry pairs

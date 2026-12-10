@@ -39,8 +39,14 @@ expanded[::factor] = hp
 
 stopband = PiecewiseLinearObjective([0.1, 1], [0, 0], points=101)
 passband = PiecewiseLinearConstraint([0, 0.06], [1, 1], [0.02], points=41)
+# Normalize the masking stage itself at DC; the passband ripple budget
+# applies after the fixed interpolated prototype and the mask are cascaded.
 mask_design = FIRDesigner(
-    mask_order, stopband, [passband, unity_dc], cascade_filter=expanded
+    mask_order,
+    stopband,
+    designed_constraints=unity_dc,
+    total_constraints=passband,
+    cascade_filter=expanded,
 )
 pyo.assert_optimal_termination(mask_design.solve())
 hm = mask_design.get_impulse_response()
