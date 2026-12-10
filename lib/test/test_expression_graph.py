@@ -9,6 +9,27 @@ import pytest
 
 from fird.expression import FIRDelay
 from fird.joint import FIRCoefficients, FIRView
+from fird.multirate import MultirateSignal
+
+
+def test_deep_fir_and_multirate_graphs() -> None:
+    pytest.importorskip("graphviz")
+    stage = FIRDelay(0)
+    path = MultirateSignal()
+    for _ in range(1200):
+        stage = stage * 1.0
+        path = path.fir([1])
+    assert stage.to_graphviz().source.count(" -> ") == 1202
+    assert path.to_graphviz().source.count(" -> ") == 1201
+
+
+def test_shared_stage_with_different_spacings() -> None:
+    pytest.importorskip("graphviz")
+    view = FIRView(FIRCoefficients(2))
+    stage = view.upsample(2) + view * FIRDelay(1)
+    graph = (stage + stage).to_graphviz().source
+    assert graph.count("label=<H<SUB>1</SUB>(z<SUP>2</SUP>)>") == 1
+    assert graph.count("label=<H<SUB>1</SUB>(z)>") == 1
 
 
 def test_missing_graphviz_package_falls_back_to_text(

@@ -566,7 +566,8 @@ def test_materialized_taps_reused_in_matched_path() -> None:
 def test_materialized_taps_validate_before_attaching() -> None:
     design = MultirateComponentQuadraticDesigner()
     a = design.coefficient()
-    other = MultirateComponentQuadraticDesigner().coefficient()
+    other_design = MultirateComponentQuadraticDesigner()
+    other = other_design.coefficient()
     with pytest.raises(ValueError, match="another model"):
         design.materialize_taps([a * a, other])
     with pytest.raises(ValueError, match="degree two"):

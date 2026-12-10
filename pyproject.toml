@@ -2,6 +2,7 @@
 name = "fird"
 description = "Optimization-based FIR filter design"
 license = "MIT"
+readme = "README.md"
 dynamic = ["version"]
 authors = [{ name = "Oscar Gustafsson", email = "oscar.gustafsson@liu.se" }]
 dependencies = ["numpy", "scipy", "pyomo>=6.10.1", "highspy>=1.8", "pyscipopt>=5.5", "apytypes"]
@@ -32,7 +33,7 @@ Repository = "https://gitlab.liu.se/oscgu95/fird"
 [project.optional-dependencies]
 ipopt = ["amplpy"]
 test = ["pytest", "graphviz", "matplotlib"]
-visualization = ["graphviz"]
+visualization = ["graphviz", "matplotlib"]
 docs = [
     "sphinx",
     "furo",
@@ -41,6 +42,7 @@ docs = [
     "graphviz",
     "sphinx-gallery>=0.21",
     "mplsignal",
+    "joblib"
 ]
 
 [build-system]
@@ -51,10 +53,13 @@ build-backend = "setuptools.build_meta"
 where = ["lib"]
 include = ["fird"]
 
+[tool.setuptools.package-data]
+fird = ["py.typed"]
+
 [tool.setuptools_scm]
 version_scheme = "release-branch-semver"
 local_scheme = "node-and-date"
-parentdir_prefix_version = "fdir-"
+parentdir_prefix_version = "fird-"
 fallback_version = "0.0+UNKNOWN"
 
 [tool.codespell]

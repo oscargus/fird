@@ -151,12 +151,15 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         p = self.parallelism
         if p < 1 or len(self.outputs) != p:
             raise ValueError("expected one output per phase")
+        branches = [
+            (_expand(signal, p), _expand(taps, p)) for signal, taps in self.branches
+        ]
         for r, output in enumerate(self.outputs):
             actual = Counter()
             for (b, delay), w in _expand(output, len(self.branches)).items():
-                signal, taps = self.branches[b]
-                for (s, ds), a in _expand(signal, p).items():
-                    for (t, dt), c in _expand(taps, p).items():
+                signal, taps = branches[b]
+                for (s, ds), a in signal.items():
+                    for (t, dt), c in taps.items():
                         actual[s, t, delay + ds + dt] += w * a * c
             expected = Counter({(s, (r - s) % p, int(s > r)): 1 for s in range(p)})
             if actual != expected:

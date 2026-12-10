@@ -1,8 +1,8 @@
 """Optional Graphviz signal-flow rendering for FIR expressions."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from graphviz import Digraph
 
@@ -14,6 +14,36 @@ if TYPE_CHECKING:
 
 _MINUS = "\N{MINUS SIGN}"
 _TIMES = "\N{MULTIPLICATION SIGN}"
+_Key = TypeVar("_Key")
+_Stage = tuple[FIRExpression, str, int]
+
+
+def _iterative_draw(
+    render: Callable[[_Key], Generator[_Key, str, str]],
+) -> Callable[[_Key], str]:
+    # Each renderer yields the next block it needs and resumes with its output.
+    # Keeping suspended renderers here avoids a Python call frame per stage.
+    outputs: dict[_Key, str] = {}
+
+    def draw(root: _Key) -> str:
+        if root in outputs:
+            return outputs[root]
+        stack = [(root, render(root))]
+        result = None
+        while stack:
+            key, frame = stack[-1]
+            try:
+                child = next(frame) if result is None else frame.send(result)
+            except StopIteration as done:
+                outputs[key] = result = done.value
+                stack.pop()
+            else:
+                result = outputs.get(child)
+                if result is None:
+                    stack.append((child, render(child)))
+        return outputs[root]
+
+    return draw
 
 
 def _connections(
@@ -78,15 +108,17 @@ def _blocks(
         edge(source, target)
         return target
 
-    @cache
-    def draw(expr: FIRExpression, source: str, factor: int = 1) -> str:
+    @_iterative_draw
+    def draw_stage(stage: _Stage) -> Generator[_Stage, str, str]:
+        expr, source, factor = stage
         if isinstance(expr, _Operation):
             first = expr.inputs[0]
             if expr.kind == "cascade":
-                return draw(expr.inputs[1], draw(first, source, factor), factor)
+                intermediate = yield first, source, factor
+                return (yield expr.inputs[1], intermediate, factor)
             if expr.kind in ("add", "subtract"):
-                left = draw(first, source, factor)
-                right = draw(expr.inputs[1], source, factor)
+                left = yield first, source, factor
+                right = yield expr.inputs[1], source, factor
                 total = node("+", shape="circle", width="0.35", fixedsize="true")
                 edge(left, total)
                 if expr.kind == "subtract":
@@ -95,16 +127,14 @@ def _blocks(
                     edge(right, total)
                 return total
             if expr.kind == "upsample":
-                return draw(first, source, factor * int(expr.argument))
+                return (yield first, source, factor * int(expr.argument))
             if expr.kind == "delay":
-                return draw(
-                    first,
-                    block(
-                        source, f"<z<SUP>{_MINUS}{factor * int(expr.argument)}</SUP>>"
-                    ),
-                    factor,
+                delayed = block(
+                    source, f"<z<SUP>{_MINUS}{factor * int(expr.argument)}</SUP>>"
                 )
-            return block(draw(first, source, factor), f"{_TIMES} {expr.argument:g}")
+                return (yield first, delayed, factor)
+            upstream = yield first, source, factor
+            return block(upstream, f"{_TIMES} {expr.argument:g}")
         if isinstance(expr, FIRDelay):
             label = f"z<SUP>{_MINUS}{expr.samples * factor}</SUP>"
             if expr.gain != 1:
@@ -116,6 +146,9 @@ def _blocks(
                 argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
                 label += f"({argument})"
         return block(source, f"<{label}>")
+
+    def draw(expr: FIRExpression, source: str) -> str:
+        return draw_stage((expr, source, 1))
 
     return node, draw
 
@@ -189,15 +222,17 @@ def multirate_graph(output: "_Flow", fanout_nodes: bool) -> Digraph:
     edge, finish = _connections(graph, fanout_nodes)
     node, draw_stage = _blocks(graph, edge)
 
-    @cache
-    def draw(flow: "_Flow") -> str:
+    @_iterative_draw
+    def draw(flow: "_Flow") -> Generator["_Flow", str, str]:
         if isinstance(flow.operation, FIRExpression):
-            return draw_stage(flow.operation, draw(flow.inputs[0]))
+            upstream = yield flow.inputs[0]
+            return draw_stage(flow.operation, upstream)
         target = node(
             flow.operation, shape="circle" if flow.operation == "+" else "box"
         )
         for source in flow.inputs:
-            edge(draw(source), target, label=str(source.rate))
+            upstream = yield source
+            edge(upstream, target, label=str(source.rate))
         return target
 
     edge(draw(output), node("Output", shape="plaintext"), label=str(output.rate))

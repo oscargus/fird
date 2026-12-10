@@ -17,6 +17,15 @@ def test_difference_preset() -> None:
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1])[2] == (-1, 0, 1)
 
 
+def test_verify_unused_branch_sources() -> None:
+    algorithm = ffa2()
+    valid, _, invalid = phases(3)
+    for branch in ((invalid, valid), (valid, invalid)):
+        with pytest.raises(ValueError, match="source 2 outside range"):
+            replace(algorithm, branches=(*algorithm.branches, branch)).verify()
+    replace(algorithm, branches=(*algorithm.branches, (valid, valid))).verify()
+
+
 def test_recombination() -> None:
     algorithm = ffa2()
     a, b, total = phases(3)

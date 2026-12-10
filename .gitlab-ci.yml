@@ -47,6 +47,43 @@ test-3.14:
   image: python:3.14
   extends: ".run-test"
 
+test-distribution:
+  stage: test
+  image: python:3.12
+  before_script: []
+  script:
+    - python -m pip install build
+    - workdir="$(mktemp -d)"
+    # With no format flags, build creates the sdist and builds the wheel from it.
+    - python -m build --outdir "$workdir/dist"
+    - cd "$workdir"
+    - python -m venv consumer
+    - consumer/bin/python -m pip install dist/*.whl mypy
+    - consumer/bin/python -m pip check
+    - consumer/bin/python -I "$CI_PROJECT_DIR/ci/solver_smoke.py"
+    - |
+      consumer/bin/python -m mypy --strict -c '
+      from typing import assert_type
+      from fird.expression import FIRDelay
+      assert_type(FIRDelay(2).group_delay, float)'
+
+test-minimum-solvers:
+  stage: test
+  image: python:3.12
+  before_script: []
+  script:
+    - python -m pip install . 'pyomo==6.10.1' 'highspy==1.8.0' 'pyscipopt==5.5.0'
+    - python -m pip check
+    - python -I ci/solver_smoke.py
+
+pre-commit:
+  stage: test
+  image: python:3.12
+  before_script: []
+  script:
+    - python -m pip install pre-commit
+    - pre-commit run --all-files --show-diff-on-failure
+
 test-docs:
   stage: test
   image: python:3.14
