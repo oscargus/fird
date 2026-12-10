@@ -44,6 +44,23 @@ product has unity DC gain without a second DC constraint.
 See :ref:`sphx_glr_examples_interpolatedfir.py` for a masking stage with
 its own DC constraint and a passband mask on the cascade.
 
+For a known IIR system, pass its numerator as ``cascade_filter`` and its
+denominator as ``cascade_denominator``, both in ascending powers of
+:math:`z^{-1}`. For an all-pole system, use ``cascade_filter=[1]``.
+The denominator defaults to unity and its leading coefficient must be nonzero.
+Only the FIR equalizer is optimized; the known system is evaluated on the
+original frequency axis, regardless of the FIR tap period. A numerator zero
+is valid for a response mask. A numerically zero denominator at an evaluated
+frequency is rejected, not replaced by a finite response.
+
+Sampled complex-error specifications use the full IIR response; signed-amplitude
+specifications use only its magnitude. An IIR is not treated as a truncated
+impulse response: total-filter step, Nyquist, and flatness specifications and
+analytic frequency integrals do not support a nonconstant denominator.
+Designed-stage constraints keep their existing behavior. For FIR phase
+equalization that preserves the plant magnitude, see
+:ref:`sphx_glr_examples_iirphaseequalizer.py`.
+
 Each keyword accepts one constraint or a sequence. Existing ``constraints``
 keep their original meanings; they can be combined with either keyword:
 
@@ -71,7 +88,8 @@ keep their original meanings; they can be combined with either keyword:
   or designed constraints. In particular, ``whole_filter=True`` counts
   symmetry copies in the stage; it does not include the cascade.
 
-:meth:`~fird.designer.FIRDesigner.frequency_response` and
+:meth:`~fird.designer.FIRDesigner.group_delay`,
+:meth:`~fird.designer.FIRDesigner.frequency_response`, and
 :meth:`~fird.designer.FIRDesigner.response_error` use the total scope by
 default; pass ``scope="designed"`` to check a stage mask.
 :class:`~fird.bound.BoundSolver` accepts both constraint scopes so coefficient

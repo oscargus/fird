@@ -13,6 +13,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
+from fird._cascade import _cascade_response
 from fird._plot import _frequency_scale, _plot_axes
 from fird._specification import _frequency_grid, _real_array, _sample_indices
 
@@ -149,6 +150,27 @@ def _chirp_integral(
     return result / (4 * np.sqrt(np.pi) * root)
 
 
+def _complex_parts(row: np.ndarray, components: Sequence[tuple]) -> tuple:
+    real = pyo.quicksum(
+        float(b.real) * a - float(b.imag) * c
+        for b, (a, c) in zip(row, components, strict=True)
+    )
+    imag = pyo.quicksum(
+        float(b.imag) * a + float(b.real) * c
+        for b, (a, c) in zip(row, components, strict=True)
+    )
+    return real, imag
+
+
+def _fold_basis(problem: pyo.Block, basis: np.ndarray) -> tuple[list, np.ndarray]:
+    if not hasattr(problem, "_fir_response_reduction"):
+        return problem._fir_response[0], basis
+    components, indices, signs = problem._fir_response_reduction
+    reduced = np.zeros((len(basis), len(components)), dtype=complex)
+    np.add.at(reduced.T, indices, (basis * signs).T)
+    return components, reduced
+
+
 def _complex_errors(
     basis: np.ndarray,
     components: Sequence[tuple],
@@ -178,16 +200,26 @@ def _complex_errors(
         weights.ravel(),
         strict=True,
     ):
-        real = pyo.quicksum(
-            float(b.real) * a - float(b.imag) * c
-            for b, (a, c) in zip(row, components, strict=True)
-        )
-        imag = pyo.quicksum(
-            float(b.imag) * a + float(b.real) * c
-            for b, (a, c) in zip(row, components, strict=True)
-        )
+        real, imag = _complex_parts(row, components)
         errors.append((real - float(target.real), imag - float(target.imag), weight))
     return errors
+
+
+def _sampled_fir_basis(
+    problem: pyo.Block, frequencies: np.ndarray
+) -> tuple[list, np.ndarray]:
+    if not hasattr(problem, "_fir_response"):
+        raise ValueError("sampled response specifications require FIRDesigner")
+    if hasattr(problem, "GainScale"):
+        raise ValueError("sampled response specifications require fixed gain")
+    components, period, cascade, gain = problem._fir_response
+    basis = np.exp(
+        -1j * np.pi * frequencies[:, None] * period * np.arange(len(components))
+    )
+    components, basis = _fold_basis(problem, basis)
+    if cascade is not None:
+        basis *= _cascade_response(cascade, frequencies)[:, None]
+    return components, basis / gain
 
 
 def _explicit_errors(problem: pyo.ConcreteModel, errors: list[tuple]) -> list[tuple]:
@@ -434,38 +466,8 @@ class _FIRResponseSpecification:
         ax.plot(self.frequencies * frequency_scale, values, ".", **kwargs)
 
     def _errors(self, problem: pyo.ConcreteModel) -> list[tuple]:
-        if not hasattr(problem, "_fir_response"):
-            raise ValueError("sampled response specifications require FIRDesigner")
-        if hasattr(problem, "GainScale"):
-            raise ValueError("sampled response specifications require fixed gain")
-        components, period, cascade, gain = problem._fir_response
-        basis = np.exp(
-            -1j
-            * np.pi
-            * self.frequencies[:, None]
-            * period
-            * np.arange(len(components))
-        )
-        if hasattr(problem, "_fir_response_reduction"):
-            components, indices, signs = problem._fir_response_reduction
-            # Combine mirrored basis columns before building solver expressions.
-            reduced = np.zeros((len(self.frequencies), len(components)), dtype=complex)
-            np.add.at(reduced.T, indices, (basis * signs).T)
-            basis = reduced
-        if cascade is not None:
-            cascade = np.asarray(cascade, dtype=complex)
-            if (
-                cascade.ndim != 1
-                or not cascade.size
-                or not np.all(np.isfinite(cascade))
-            ):
-                raise ValueError("cascade_filter must be a nonempty finite 1D array")
-            basis *= np.polynomial.polynomial.polyval(
-                np.exp(-1j * np.pi * self.frequencies), cascade
-            )[:, None]
-        return _complex_errors(
-            basis / gain, components, self._target_values(), self.weights
-        )
+        components, basis = _sampled_fir_basis(problem, self.frequencies)
+        return _complex_errors(basis, components, self._target_values(), self.weights)
 
 
 def _sampled_error_bounds(

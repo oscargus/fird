@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import numpy as np
 import numpy.typing as npt
 
+from fird._cascade import _cascade_response, _IIRCascade
 from fird._magnitude import _MagnitudeTarget
 from fird._specification import (
     _BandTarget,
@@ -47,7 +48,7 @@ def _signed_taps(
     period: int,
     even: bool,
     gain: float,
-    cascade: npt.ArrayLike | None,
+    cascade: npt.ArrayLike | _IIRCascade | None,
 ) -> np.ndarray:
     if np.iscomplexobj(taps) or not np.allclose(
         taps, taps[::-1] if even else -taps[::-1]
@@ -62,7 +63,7 @@ def _signed_taps(
     )
     values = centered.real if even else -centered.imag
     if cascade is not None:
-        values *= np.abs(np.polynomial.polynomial.polyval(z, cascade))
+        values *= np.abs(_cascade_response(cascade, f))
     return values / gain
 
 

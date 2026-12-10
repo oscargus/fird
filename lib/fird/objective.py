@@ -15,6 +15,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from scipy.integrate import quad_vec as _quad_vec
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._cascade import _cascade_response, _require_fir_cascade
 from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import (
@@ -25,6 +26,7 @@ from fird._complexity import (
     _fir_order,
     _validate_count_mode,
 )
+from fird._group_delay import _delay_limit, _GroupDelaySpec
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeTarget,
@@ -56,7 +58,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
-from fird.util import _fir_basis, _plot_mag, magnitude_response
+from fird.util import _fir_basis, _plot_mag
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -239,6 +241,163 @@ class Objective(ABC):
             Not all objectives can be converted to constraints.
         """
         raise TypeError(f"Cannot convert {type(self).__name__} to Constraint")
+
+
+class GroupDelayMinimaxObjective(_GroupDelaySpec, Objective):
+    """
+    Minimize worst-case weighted group-delay error in output samples.
+
+    Parameters
+    ----------
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+    desired_delay : :obj:`~numpy.typing.ArrayLike`, default: 0
+        Target delay profile in output samples; a scalar broadcasts to the grid.
+    weights : :obj:`~numpy.typing.ArrayLike`, default: 1
+        Positive weights multiplying delay error, broadcast to the design grid.
+    min_magnitude : :class:`float`, default: 0.01
+        Strictly positive lower bound on gain-normalized magnitude in the selected
+        scope, including the reference sample if supplied.
+    free_offset : :class:`bool`, default: False
+        Fit one common latency in addition to the specified delay profile.
+    reference_frequency : :class:`float`, optional
+        Subtract the delay at this frequency before applying the specification.
+        Mutually exclusive with ``free_offset``.
+
+    Notes
+    -----
+    Fit the total group delay when a known cascade is present. The cost is
+    not squared, including in compound objectives. See :ref:`fir-group-delay`.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_delay: npt.ArrayLike = 0,
+        weights: npt.ArrayLike = 1,
+        *,
+        min_magnitude: float = 0.01,
+        free_offset: bool = False,
+        reference_frequency: float | None = None,
+    ) -> None:
+        super().__init__(frequencies, min_magnitude, free_offset, reference_frequency)
+        self.desired_delay = self._values(desired_delay, "desired_delay")
+        self.weights = self._values(weights, "weights")
+        if np.any(self.weights <= 0):
+            raise ValueError("weights must be strictly positive")
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        # Docstring inherited.
+        peak = _error_epigraph(problem, "delay_error", pyo.NonNegativeReals)
+        self._bind(
+            problem,
+            self.desired_delay,
+            self.desired_delay,
+            radii=[peak / float(weight) for weight in self.weights],
+        )
+        return peak
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Convert a peak-error limit to sampled delay bounds.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative weighted error in samples.
+        """
+        from fird.constraint import GroupDelayBoundsConstraint  # noqa: PLC0415
+
+        radius = _delay_limit(bound, "bound") / self.weights
+        return GroupDelayBoundsConstraint(
+            self.frequencies,
+            self.desired_delay - radius,
+            self.desired_delay + radius,
+            min_magnitude=self.min_magnitude,
+            free_offset=self.free_offset,
+            reference_frequency=self.reference_frequency,
+        )
+
+    def plot(
+        self,
+        ax: "Axes | None" = None,
+        *,
+        frequency_scale: float = np.pi,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot the sampled delay specification in its own reference frame.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        **kwargs : :class:`dict`
+            Matplotlib line properties.
+        """
+        _plot_axes(ax).plot(
+            self.frequencies * frequency_scale, self.desired_delay, ".", **kwargs
+        )
+
+
+class GroupDelayRippleObjective(GroupDelayMinimaxObjective):
+    """
+    Minimize peak-to-peak delay ripple after subtracting a specified profile.
+
+    Parameters
+    ----------
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+    desired_delay : :obj:`~numpy.typing.ArrayLike`, default: 0
+        Target delay profile in output samples; a scalar broadcasts to the grid.
+    min_magnitude : :class:`float`, default: 0.01
+        Strictly positive lower bound on gain-normalized magnitude in the selected
+        scope, including the reference sample if supplied.
+
+    Notes
+    -----
+    The cost in samples is the full peak-to-peak spread, not the maximum
+    deviation from the best common latency. See :ref:`fir-group-delay`.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_delay: npt.ArrayLike = 0,
+        *,
+        min_magnitude: float = 0.01,
+    ) -> None:
+        super().__init__(
+            frequencies, desired_delay, min_magnitude=min_magnitude, free_offset=True
+        )
+
+    def expression(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> NumericValue:
+        # The best common offset is the midpoint of the extreme residuals.
+        return 2 * super().expression(problem, coefficients, **kwargs)
+
+    def to_constraint(self, bound: float) -> "Constraint":
+        """
+        Bound the full peak-to-peak residual spread.
+
+        Parameters
+        ----------
+        bound : :class:`float`
+            Finite nonnegative peak-to-peak delay limit in samples.
+        """
+        from fird.constraint import GroupDelayRippleConstraint  # noqa: PLC0415
+
+        return GroupDelayRippleConstraint(
+            self.frequencies,
+            bound,
+            desired_delay=self.desired_delay,
+            min_magnitude=self.min_magnitude,
+        )
 
 
 class CompoundObjective(Objective):
@@ -1356,7 +1515,9 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
             self._response_multiplier, self._frequencies.shape
         )[active]
         if cascade_filter is not None:
-            multiplier = multiplier * magnitude_response(cascade_filter, frequencies)
+            multiplier = multiplier * np.abs(
+                _cascade_response(cascade_filter, frequencies)
+            )
         for freq, desired, weight, mag in zip(
             frequencies,
             self._desired_value_points[active],
@@ -1740,6 +1901,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         """
         cascade_gain = 1.0
         if cascade_filter is not None:
+            _require_fir_cascade(cascade_filter, type(self).__name__)
             cascade = np.asarray(cascade_filter, dtype=complex)
             if (
                 cascade.ndim != 1

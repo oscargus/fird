@@ -63,6 +63,26 @@ positive deviations; retain exact equalities as separate constraints.
 See :ref:`linear programming foundations <ref-rabiner1972>` for FIR design
 with simultaneous time- and frequency-domain constraints.
 
+Group-delay limits
+------------------
+
+:class:`~fird.constraint.GroupDelayBoundsConstraint` sets lower and upper
+delays on the supplied grid. Bounds on residual delay can use a common free
+offset or a reference frequency. :class:`~fird.constraint.GroupDelayRippleConstraint`
+instead limits the peak-to-peak variation in samples, optionally after
+subtracting a desired delay profile. For example, to keep total delay between
+:math:`7.9` and :math:`8.1` samples while approximately preserving plant
+magnitude, pass these independently to :class:`~fird.designer.FIRDesigner`:
+
+.. code-block:: python
+
+   total_constraints = GroupDelayBoundsConstraint(f_pass, 7.9, 8.1)
+   designed_constraints = MagnitudeBoundsConstraint(f_pass, lower=0.98, upper=1.02)
+
+For compensation with unspecified latency, use
+``GroupDelayRippleConstraint(f_pass, max_peak_to_peak=0.2)`` instead. See
+:ref:`fir-group-delay` for the formulation and solver considerations.
+
 Magnitude-only masks
 --------------------
 
@@ -73,6 +93,11 @@ gain-normalized amplitude units and squared internally in the autocorrelation
 model. Bounds whose squares overflow, or positive bounds whose squares
 round to zero, are rejected at construction. See :ref:`fir-magnitude-design`
 and :ref:`ref-wu1998`, equation (1.3).
+
+When combined with delay specifications, the same mask acts directly on
+the fixed-gain FIR tap response. A positive lower magnitude is then
+generally nonconvex. Use ``designed_constraints`` to keep the magnitude
+mask on the equalizer alone, or ``total_constraints`` for the cascade.
 
 :class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` accepts
 paired frequency ``bounds`` and corresponding ``lower`` and ``upper`` endpoint

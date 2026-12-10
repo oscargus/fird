@@ -7,6 +7,8 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird._cascade import _require_fir_cascade
+
 
 def _step_indices(samples: npt.ArrayLike) -> np.ndarray:
     indices = np.asarray(samples)
@@ -35,6 +37,7 @@ def _step_response(
     if not hasattr(problem, "_fir_response") or hasattr(problem, "FilterTapImag"):
         raise ValueError("step specifications require a real FIRDesigner")
     taps, period, cascade, gain = problem._fir_response
+    _require_fir_cascade(cascade, "Step specifications")
     kernel = np.asarray([1.0] if cascade is None else cascade)
     if (
         kernel.ndim != 1

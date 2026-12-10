@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
+from fird._cascade import _cascade_response, _require_fir_cascade
 from fird._cic import _CICBands
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import (
@@ -19,6 +20,7 @@ from fird._complexity import (
     _fir_nonzero_count,
     _validate_count_mode,
 )
+from fird._group_delay import _delay_limit, _GroupDelaySpec
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeSpecification,
@@ -27,6 +29,7 @@ from fird._magnitude import (
 )
 from fird._plot import _frequency_scale, _plot_axes
 from fird._response import (
+    _complex_parts,
     _DelayTarget,
     _DerivativeTarget,
     _diagonal_quadratic,
@@ -35,6 +38,7 @@ from fird._response import (
     _fractional_delay_samples,
     _response_method,
     _sampled_error_bounds,
+    _sampled_fir_basis,
 )
 from fird._specification import (
     ResponseFunction,
@@ -49,7 +53,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
-from fird.util import _fir_basis, _plot_mag, magnitude_response
+from fird.util import _fir_basis, _plot_mag
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -139,6 +143,150 @@ class Constraint(ABC):
         raise TypeError(f"Cannot convert {type(self).__name__} to Objective")
 
 
+class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
+    """
+    Bound sampled group delay in output samples.
+
+    Parameters
+    ----------
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+    lower, upper : :obj:`~numpy.typing.ArrayLike`
+        Finite lower and upper delays in samples, broadcast to the grid.
+    min_magnitude : :class:`float`, default: 0.01
+        Strictly positive lower bound on gain-normalized magnitude in the selected
+        scope, including the reference sample if supplied.
+    free_offset : :class:`bool`, default: False
+        Fit one common latency in addition to the specified delay profile.
+    reference_frequency : :class:`float`, optional
+        Subtract the delay at this frequency before applying the specification.
+        Mutually exclusive with ``free_offset``.
+
+    Notes
+    -----
+    Ordinary and total constraints include the known cascade. Use
+    ``designed_constraints`` to bound the FIR alone. See :ref:`fir-group-delay`.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        lower: npt.ArrayLike,
+        upper: npt.ArrayLike,
+        *,
+        min_magnitude: float = 0.01,
+        free_offset: bool = False,
+        reference_frequency: float | None = None,
+    ) -> None:
+        super().__init__(frequencies, min_magnitude, free_offset, reference_frequency)
+        self.lower = self._values(lower, "lower")
+        self.upper = self._values(upper, "upper")
+        if np.any(self.lower > self.upper):
+            raise ValueError("lower delay must not exceed upper delay")
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        # Docstring inherited.
+        self._bind(problem, self.lower, self.upper)
+
+    def to_objective(self) -> "Objective":
+        """Minimize delay error about interval midpoints with relative tolerances."""
+        from fird.objective import GroupDelayMinimaxObjective  # noqa: PLC0415
+
+        radius = self.upper / 2 - self.lower / 2
+        if radius.max() > 0 and np.any(radius == 0):
+            raise ValueError(
+                "keep exact delays as separate constraints when converting mixed tolerances"
+            )
+        weights = radius.max() / radius if radius.max() > 0 else 1
+        return GroupDelayMinimaxObjective(
+            self.frequencies,
+            self.lower / 2 + self.upper / 2,
+            weights,
+            min_magnitude=self.min_magnitude,
+            free_offset=self.free_offset,
+            reference_frequency=self.reference_frequency,
+        )
+
+    def plot(
+        self,
+        ax: "Axes | None" = None,
+        *,
+        frequency_scale: float = np.pi,
+        **kwargs: object,
+    ) -> None:
+        r"""
+        Plot the sampled delay specification in its own reference frame.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        frequency_scale : :class:`float`, default: :math:`\pi`
+            Multiplier for frequencies normalized to Nyquist.
+        **kwargs : :class:`dict`
+            Matplotlib line properties.
+        """
+        ax = _plot_axes(ax)
+        grid = self.frequencies * frequency_scale
+        (line,) = ax.plot(grid, self.lower, ".", **kwargs)
+        upper_style = {**kwargs, "label": "_nolegend_"}
+        if "c" not in upper_style:
+            upper_style.setdefault("color", line.get_color())
+        ax.plot(grid, self.upper, ".", **upper_style)
+
+
+class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
+    """
+    Limit peak-to-peak delay ripple after subtracting a specified profile.
+
+    Parameters
+    ----------
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+    max_peak_to_peak : :class:`float`
+        Maximum difference between any two sampled delay residuals, in samples.
+    desired_delay : :obj:`~numpy.typing.ArrayLike`, default: 0
+        Target delay profile in output samples; a scalar broadcasts to the grid.
+    min_magnitude : :class:`float`, default: 0.01
+        Strictly positive lower bound on gain-normalized magnitude in the selected
+        scope, including the reference sample if supplied.
+
+    Notes
+    -----
+    The absolute latency is free. The plotted envelope shows half the allowed
+    peak-to-peak variation on either side of the profile before fitting the offset.
+    """
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        max_peak_to_peak: float,
+        *,
+        desired_delay: npt.ArrayLike = 0,
+        min_magnitude: float = 0.01,
+    ) -> None:
+        self.max_peak_to_peak = _delay_limit(max_peak_to_peak, "max_peak_to_peak")
+        profile = _real_array(desired_delay, "desired_delay")
+        super().__init__(
+            frequencies,
+            profile - self.max_peak_to_peak / 2,
+            profile + self.max_peak_to_peak / 2,
+            min_magnitude=min_magnitude,
+            free_offset=True,
+        )
+        self.desired_delay = self._values(profile, "desired_delay")
+
+    def to_objective(self) -> "Objective":
+        """Minimize the peak-to-peak residual in the same units as the bound."""
+        from fird.objective import GroupDelayRippleObjective  # noqa: PLC0415
+
+        return GroupDelayRippleObjective(
+            self.frequencies, self.desired_delay, min_magnitude=self.min_magnitude
+        )
+
+
 class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
     r"""
     Bound sampled magnitude without imposing a desired phase.
@@ -156,10 +304,13 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
     Notes
     -----
     Imposes :math:`L_i\leq\left|\frac{H\left(f_i\right)}{g}\right|\leq U_i` at supplied points only.
-    Requires a magnitude phase mode. The autocorrelation backend squares the
-    endpoints, preserving their amplitude meaning. See :ref:`ref-wu1998`,
-    equations (1.3) and (1.6).
+    In a magnitude phase mode this bounds autocorrelation power; see
+    :ref:`ref-wu1998`, equations (1.3) and (1.6). With ordinary FIR taps and
+    fixed gain it bounds squared complex magnitude directly. A positive lower
+    magnitude is generally nonconvex in the taps.
     """
+
+    _supports_complex_response = True
 
     def plot(
         self,
@@ -222,20 +373,30 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
     ) -> None:
         """
-        Add linear power bounds to an autocorrelation model.
+        Bound sampled power in an autocorrelation or direct-tap FIR model.
 
         Parameters
         ----------
         problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
-            Magnitude optimization model.
+            Magnitude or direct-tap FIR optimization model.
         coefficients : :class:`~pyomo.core.base.var.Var`
-            Autocorrelation variables.
+            Autocorrelation or tap variables.
         **kwargs : :class:`object`
             Additional designer context.
         """
-        for power, lower, upper in zip(
-            _power_rows(problem, self.frequencies), self.lower, self.upper, strict=True
-        ):
+        direct_taps = hasattr(problem, "_fir_response")
+        if direct_taps:
+            components, basis = _sampled_fir_basis(problem, self.frequencies)
+            powers = [
+                real**2 + imag**2
+                for real, imag in (_complex_parts(row, components) for row in basis)
+            ]
+        else:
+            powers = _power_rows(problem, self.frequencies)
+        for power, lower, upper in zip(powers, self.lower, self.upper, strict=True):
+            if not lower and direct_taps:
+                problem.constraints.add((None, power, float(upper**2)))
+                continue
             problem.constraints.add(
                 pyo.inequality(float(lower**2), power, float(upper**2))
             )
@@ -1174,7 +1335,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         mag_response = (
             np.ones_like(self._frequencies)
             if cascade_filter is None
-            else magnitude_response(cascade_filter, self._frequencies)
+            else np.abs(_cascade_response(cascade_filter, self._frequencies))
         )
         for freq, desired, deviation, mag in zip(
             self._frequencies,
@@ -1911,6 +2072,7 @@ class NyquistRippleConstraint(Constraint):
         **kwargs : :class:`object`
             Additional designer context.
         """
+        _require_fir_cascade(cascade_filter, type(self).__name__)
         cascade = np.atleast_1d(1.0 if cascade_filter is None else cascade_filter)
         if (
             np.iscomplexobj(cascade)

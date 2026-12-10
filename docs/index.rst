@@ -66,7 +66,12 @@ Supported features
   nonadjacent signed digits, for FIR and Farrow filters.
 - Nyquist coefficient constraints for interpolation filters.
 - Design of one stage of a multistage filter using the known cascade response
-  for supported frequency specifications.
+  for supported frequency specifications. Sampled FIR designs can include a
+  known IIR numerator and denominator; see
+  :ref:`sphx_glr_examples_iirphaseequalizer.py`.
+- :ref:`Sampled FIR group-delay equalization <fir-group-delay>` with absolute
+  or relative delay bounds, weighted minimax error, and peak-to-peak ripple.
+  The equalizer can have its own magnitude mask independent of the total delay.
 - Joint optimization of :ref:`fir-interconnections`, including
   cascades and aligned parallel branches, with coefficient warm starts.
 - :doc:`Multirate FIR signal paths <api/multirate>` with internal sample-rate changes,
@@ -131,8 +136,6 @@ Not yet supported
 ^^^^^^^^^^^^^^^^^
 
 - Complex hardware-cost models beyond SPT digit counts.
-- Direct group-delay constraints. Arbitrary phase may be specified through
-  sampled complex-response targets.
 - Semidefinite programming (SDP) formulations for enforcing FIR response bounds
   over continuous frequency bands without gridding, using positive
   trigonometric polynomials or equivalent linear matrix inequalities for

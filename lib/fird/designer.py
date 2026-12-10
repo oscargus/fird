@@ -8,6 +8,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird._cascade import _cascade_response, _known_cascade, _require_fir_cascade
 from fird._complexity import (
     _direct_costs,
     _hardware_cost_breakdown,
@@ -24,6 +25,7 @@ from fird._error import (
     _plot_error,
     _signed_taps,
 )
+from fird._group_delay import _cascade_delay, _polynomial_delay
 from fird._magnitude import _MagnitudeDesign
 from fird._plot import (
     ResponseMode,
@@ -44,11 +46,13 @@ from fird._solver_log import (
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
+from fird._specification import _frequency_grid
 from fird._spt import _seed_spt, _spt_term_counts
 from fird.constraint import (
     CICDroopQuadraticConstraint,
     Constraint,
     FlatnessConstraint,
+    GroupDelayBoundsConstraint,
     LinearConstraint,
     MagnitudeBoundsConstraint,
     NyquistConstraint,
@@ -140,7 +144,8 @@ class FIRDesigner:
         real coefficients and none for complex coefficients. Even and odd
         symmetry apply to both components. Conjugate symmetry uses even real
         and odd imaginary components. Unsymmetric or complex
-        designs require response-error, L2 tap, or SPT objectives and constraints.
+        designs support sampled complex-response and group-delay specifications,
+        magnitude bounds, and supported tap-cost specifications.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
     phase : {"unrestricted", "minimum"}, optional
         Select magnitude-only design with real or complex coefficients, explicit
@@ -167,7 +172,13 @@ class FIRDesigner:
         phase. This explicit regularization excludes exact spectral zeros.
         Unused when phase is omitted.
     cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
-        The optional filter in cascade with the designed.
+        Numerator coefficients of the known filter on the output clock.
+        Without a denominator, these are its FIR taps.
+    cascade_denominator : 1D :obj:`~numpy.typing.ArrayLike`, optional
+        Denominator coefficients of the known filter in ascending delay order.
+        Requires a numerator and a nonzero leading denominator coefficient.
+        Sampled frequency specifications support IIR cascades; see
+        :ref:`fir-constraint-scope`. Only the designed FIR taps are optimized.
     period : :class:`int`, default: 1
         The period of the designed filter in relation to the specification.
     gain : :class:`float`, default: 1
@@ -235,12 +246,14 @@ class FIRDesigner:
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,
+        cascade_denominator: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
         bigM: float = 100,
     ) -> None:
         self._magnitude = None
+        cascade = _known_cascade(cascade_filter, cascade_denominator)
         ordinary = _constraint_list(constraints)
         designed = _constraint_list(designed_constraints)
         total = _constraint_list(total_constraints)
@@ -257,6 +270,7 @@ class FIRDesigner:
                     NyquistRippleConstraint,
                     NyquistConstraint,
                     FlatnessConstraint,
+                    GroupDelayBoundsConstraint,
                     MagnitudeBoundsConstraint,
                 ),
             ):
@@ -484,7 +498,7 @@ class FIRDesigner:
                     raise ValueError("ComplexBound requires complex coefficients")
                 bounds.apply_to(self._coefficients, fractional_bits)
         self._even_symmetry = even_symmetry
-        self._cascade_filter = cascade_filter
+        self._cascade_filter = cascade
         self._period = period
         components = [
             (c, 0 if self._imag_coefficients is None else self._imag_coefficients[i])
@@ -502,7 +516,7 @@ class FIRDesigner:
         self._problem._fir_response = (
             [(real / scale, imag / scale) for real, imag in components],
             period,
-            cascade_filter,
+            cascade,
             gain,
         )
         if symmetry in ("even", "odd"):
@@ -545,7 +559,7 @@ class FIRDesigner:
             "odd_order": self._odd_order,
             "fractional_bits": fractional_bits,
             "even_symmetry": even_symmetry,
-            "cascade_filter": cascade_filter,
+            "cascade_filter": cascade,
             "period": period,
             "gain": gain,
             "L1_coefficients": self._L1_coefficients,
@@ -625,6 +639,7 @@ class FIRDesigner:
             Exact Nyquist or flatness specifications in the total scope.
         """
         components, period, cascade, gain = self._problem._fir_response
+        _require_fir_cascade(cascade, "Total tap constraints")
         kernel = np.asarray([1.0] if cascade is None else cascade)
         if (
             kernel.ndim != 1
@@ -1166,6 +1181,38 @@ class FIRDesigner:
             **stem_kwargs,
         )
 
+    def group_delay(
+        self,
+        frequencies: npt.ArrayLike,
+        *,
+        scope: Literal["designed", "total"] = "total",
+    ) -> np.ndarray:
+        """
+        Evaluate the group delay in output samples without unwrapping phase.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Nonempty grid normalized to Nyquist. A numerical response zero
+            or a plant pole on the evaluation grid makes delay undefined.
+        scope : {"designed", "total"}, optional
+            Evaluate the FIR alone or include the known cascade (default).
+
+        Returns
+        -------
+        :class:`~numpy.ndarray`
+            Group delay in the supplied frequency order.
+        """
+        grid = _frequency_grid(frequencies)
+        if not grid.size:
+            raise ValueError("frequencies must be nonempty")
+        if scope not in ("designed", "total"):
+            raise ValueError("scope must be 'designed' or 'total'")
+        delay = _polynomial_delay(self.get_impulse_response(), grid, self._period)
+        if scope == "total" and self._cascade_filter is not None:
+            delay += _cascade_delay(self._cascade_filter, grid)
+        return delay
+
     def frequency_response(
         self,
         frequencies: npt.ArrayLike,
@@ -1199,9 +1246,7 @@ class FIRDesigner:
             self.get_impulse_response(),
         )
         if scope == "total" and self._cascade_filter is not None:
-            response *= np.polynomial.polynomial.polyval(
-                np.exp(-1j * np.pi * frequencies), self._cascade_filter
-            )
+            response *= _cascade_response(self._cascade_filter, frequencies)
         return response / self.gain
 
     @property

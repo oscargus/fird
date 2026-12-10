@@ -966,7 +966,9 @@ class BoundSolver(_CoefficientBoundSolver):
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility; unused without a
         magnitude phase mode.
     cascade_filter : :obj:`~numpy.typing.ArrayLike`, optional
-        Impulse response of a filter cascaded with the designed filter.
+        Numerator of the known filter cascaded with the designed FIR.
+    cascade_denominator : :obj:`~numpy.typing.ArrayLike`, optional
+        Denominator of the known filter, as in :class:`~fird.designer.FIRDesigner`.
     period : :class:`int`, default: 1
         Filter period relative to the frequency specification.
     gain : :class:`float`, default: 1
@@ -998,6 +1000,7 @@ class BoundSolver(_CoefficientBoundSolver):
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,
+        cascade_denominator: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
@@ -1034,6 +1037,7 @@ class BoundSolver(_CoefficientBoundSolver):
             minimum_phase_radius=minimum_phase_radius,
             spectral_floor=spectral_floor,
             cascade_filter=cascade_filter,
+            cascade_denominator=cascade_denominator,
             period=period,
             gain=gain,
             unity_gain=unity_gain,

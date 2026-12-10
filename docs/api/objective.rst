@@ -80,6 +80,63 @@ The ``weight`` returned here multiplies amplitude error. In
 :class:`~fird.objective.FunctionQuadraticObjective`, weights instead enter
 the squared-error integral once.
 
+.. _fir-group-delay:
+
+Group delay and cascade compensation
+------------------------------------
+
+Group-delay specifications operate on phase slope, in **output-clock
+samples**, not on phase or complex-amplitude error. For a known plant
+:math:`C` and designed equalizer :math:`E`, the total delay is
+:math:`\tau_C\left(f\right)+\tau_E\left(f\right)`. With no cascade, a
+measured plant delay curve can instead be subtracted from the desired total
+delay before passing the target to the FIR objective.
+
+* :class:`~fird.objective.GroupDelayMinimaxObjective` minimizes
+  :math:`\max_i w_i\left|\tau_i-d_i\right|`. For a fixed latency, supply that
+  latency as ``desired_delay``. With ``free_offset=True``, one common offset
+  is fitted as well. With ``reference_frequency``, the delay at the specified
+  frequency is subtracted instead; it need not be a design point.
+* :class:`~fird.objective.GroupDelayRippleObjective` minimizes the full
+  peak-to-peak spread of :math:`\tau_i-d_i`. For unit weights this is twice
+  the minimax error with a free offset. Neither criterion penalizes a common
+  latency in this case. Reported, converted, and compound costs use unsquared
+  delay units.
+* Use :class:`~fird.constraint.GroupDelayBoundsConstraint` or
+  :class:`~fird.constraint.GroupDelayRippleConstraint` for a hard limit
+  independent of the objective. Set a meaningful ``min_magnitude``: delay is
+  undefined at a null. This lower magnitude applies to the selected response,
+  including the reference sample. It does not impose unity magnitude.
+
+For tap positions :math:`p_n` including the period, define the tap moment
+:math:`M\left(f\right)=\sum_n p_n h_n e^{-j\pi f p_n}`. The phase derivative
+can be evaluated without phase unwrapping (see :ref:`Smith <ref-smith2007>`):
+
+.. math::
+
+   \tau_E\left(f\right) =
+   -\frac{1}{\pi}\frac{d}{df}\arg E\left(f\right)
+   =\frac{\operatorname{Re}\left(M\left(f\right)
+        \overline{E\left(f\right)}\right)}{\left|E\left(f\right)\right|^2}.
+
+Here :math:`E` and :math:`M` use the same coefficient gain. For a known IIR
+the numerator delay adds and the denominator delay subtracts. Hard intervals
+are multiplied by the positive response power. When an unknown error or
+offset multiplies power, an auxiliary variable equals that power, so the
+constraints remain quadratic but are generally **nonconvex**. Real and
+complex FIR taps, including fixed-point taps, are supported with fixed gain.
+A nonzero coefficient warm start can help a local nonlinear solver; local
+termination does not establish a global optimum.
+
+For phase compensation with real FIR taps, use ``symmetry="none"``.
+Real symmetric or antisymmetric taps add constant delay wherever their
+response is nonzero and cannot cancel the plant's delay variation.
+
+Check :meth:`~fird.designer.FIRDesigner.group_delay` on an independent grid;
+the sampled constraints give no between-sample guarantee. See
+:ref:`sphx_glr_examples_iirphaseequalizer.py` for direct ripple minimization
+with a near-unity magnitude mask on the FIR alone.
+
 Sampled pulse-shaping targets
 -----------------------------
 
