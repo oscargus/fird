@@ -19,7 +19,15 @@ from fird.objective import Objective
 if TYPE_CHECKING:
     from graphviz import Digraph
 
-__all__ = ["FastFIR", "FastFIRBoundSolver", "FastFIRObjective", "ffa2", "phases"]
+__all__ = [
+    "FastFIR",
+    "FastFIRBoundSolver",
+    "FastFIRObjective",
+    "ffa2",
+    "ffa2_transposed",
+    "ffa3",
+    "phases",
+]
 
 
 @dataclass(frozen=True)
@@ -86,6 +94,22 @@ def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
     return {key: w for key, w in left.items() if w}
 
 
+def _wire(
+    node: _Node, sources: Sequence[_Node], width: int = 1, lane: int = 0
+) -> _Node:
+    # Sources are in time order: all channels at lane 0, then at lane 1, etc.
+    channels = len(sources) // width
+    if node.op == "source":
+        (channel,) = node.args
+        if not 0 <= channel < channels:
+            raise ValueError(f"source {channel} outside range of size {channels}")
+        return sources[lane * channels + channel]
+    if node.op == "D":
+        previous = _wire(node.args[0], sources, width, (lane - 1) % width)
+        return previous.delay() if lane == 0 else previous
+    return _Node(node.op, tuple(_wire(arg, sources, width, lane) for arg in node.args))
+
+
 @dataclass(frozen=True)
 class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     """
@@ -105,6 +129,42 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     parallelism: int
     branches: tuple[tuple[_Node, _Node], ...]
     outputs: tuple[_Node, ...]
+
+    def compose(self, inner: FastFIR) -> FastFIR:
+        """
+        Implement every branch subfilter with another parallel FIR algorithm.
+
+        Parameters
+        ----------
+        inner : :class:`FastFIR`
+            Algorithm applied independently to each branch, not a series filter.
+
+        Returns
+        -------
+        :class:`FastFIR`
+            Flattened realization with the product of the two parallelisms.
+            Phases remain in causal order; branches are ordered outer first.
+        """
+        width = inner.parallelism
+        inputs = phases(self.parallelism * width)
+        branch_outputs = phases(len(self.branches) * len(inner.branches))
+        branches = []
+        recombined = []
+        for b, (signal, taps) in enumerate(self.branches):
+            signals = tuple(_wire(signal, inputs, width, k) for k in range(width))
+            coefficients = tuple(_wire(taps, inputs, width, k) for k in range(width))
+            branches.extend(
+                (_wire(x, signals), _wire(h, coefficients)) for x, h in inner.branches
+            )
+            start = b * len(inner.branches)
+            local = branch_outputs[start : start + len(inner.branches)]
+            recombined.append(tuple(_wire(y, local) for y in inner.outputs))
+
+        sources = tuple(node for lane in zip(*recombined, strict=True) for node in lane)
+        outputs = tuple(
+            _wire(y, sources, width, k) for k in range(width) for y in self.outputs
+        )
+        return FastFIR(self.parallelism * width, tuple(branches), outputs)
 
     def to_graphviz(self, *, fanout_nodes: bool = True) -> Digraph:
         """
@@ -403,6 +463,63 @@ def ffa2(variant: Literal["+", "-"] = "+") -> FastFIR:
         2,
         ((even, even), (odd, odd), (mix, mix)),
         (a + b.delay(), output),
+    )
+
+
+def ffa2_transposed(variant: Literal["+", "-"] = "+") -> FastFIR:
+    """
+    Construct the transposed two-parallel sum or difference architecture.
+
+    Parameters
+    ----------
+    variant : {"+", "-"}, default: "+"
+        Select the sum or difference of the coefficient phases for the
+        combined branch, as in :func:`ffa2`. The sum form is equation (9.11)
+        of :ref:`ref-parhi1999-parallel`; the difference form applies the
+        same transposition to equation (6) of
+        :ref:`ref-gustafsson-wanhammar2004-polyphase`.
+
+    Returns
+    -------
+    :class:`FastFIR`
+        Three branches with one input-side block delay.
+    """
+    even, odd = phases(2)
+    a, b, combined = phases(3)
+    if variant == "+":
+        branches = ((odd - even, even), (odd.delay() - even, odd), (even, even + odd))
+        outputs = (combined + b, combined + a)
+    elif variant == "-":
+        branches = ((odd + even, even), (odd.delay() + even, odd), (even, even - odd))
+        outputs = (b + combined, a - combined)
+    else:
+        raise ValueError("variant must be '+' or '-'")
+    return FastFIR(2, branches, outputs)
+
+
+def ffa3() -> FastFIR:
+    """
+    Construct the six-branch three-parallel fast FIR algorithm.
+
+    Equation (9.8) of :ref:`ref-parhi1999-parallel` shares three intermediate
+    differences between the output phases.
+
+    Returns
+    -------
+    :class:`FastFIR`
+        Three input additions and seven output additions or subtractions.
+    """
+    x0, x1, x2 = phases(3)
+    x01 = x0 + x1
+    mixes = (x0, x1, x2, x01, x1 + x2, x01 + x2)
+    a, b, c, ab, bc, total = phases(6)
+    low = ab - b
+    high = bc - b
+    ends = a - c.delay()
+    return FastFIR(
+        3,
+        tuple((mix, mix) for mix in mixes),
+        (ends + high.delay(), low - ends, total - low - high),
     )
 
 

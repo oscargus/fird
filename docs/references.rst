@@ -15,6 +15,17 @@ Fast FIR filtering
   *IEEE Transactions on Signal Processing*, vol. 39, no. 6,
   pp. 1322–1332, 1991.
 
+.. _ref-parhi1999-parallel:
+
+Parallel FIR algorithms and their composition
+---------------------------------------------
+
+- K. K. Parhi, *VLSI Digital Signal Processing Systems: Design and
+  Implementation*, Wiley, 1999, section 9.2. See the
+  `author's chapter 9 slides <https://www.ece.umn.edu/users/parhi/SLIDES/chap9.pdf>`__
+  for the three-parallel algorithm (9.8), two-parallel transposition (9.11),
+  and iterated four-parallel construction (9.18)–(9.19).
+
 .. _ref-scip-parameters:
 
 SCIP numerical tolerances
