@@ -9,10 +9,12 @@ from matplotlib.figure import Figure
 from fird.constraint import (
     ChromaticDispersionConstraint,
     FunctionQuadraticConstraint,
+    GroupDelayBoundsConstraint,
     MagnitudeBoundsConstraint,
     PiecewiseLinearMagnitudeBoundsConstraint,
     ResponseErrorConstraint,
     ResponseLeastSquaresConstraint,
+    StepResponseConstraint,
 )
 from fird.farrow import FarrowDesigner, FarrowLeastSquaresObjective
 from fird.objective import (
@@ -22,7 +24,43 @@ from fird.objective import (
     PowerLeastSquaresObjective,
     ResponseLeastSquaresObjective,
     ResponseMinimaxObjective,
+    StepResponseObjective,
 )
+
+
+def test_group_delay_target_and_bounds_overlay() -> None:
+    ax = Figure().subplots()
+    bounds = GroupDelayBoundsConstraint([500, 1500], [1, 2], [3, 6], fs=4000)
+    bounds.to_objective().plot(ax, fs=None, label="Target")
+    bounds.plot(ax, fs=None, label="Bounds")
+
+    target, lower, upper = ax.lines
+    for line, expected in zip(
+        (target, lower, upper), ([2, 4], [1, 2], [3, 6]), strict=True
+    ):
+        np.testing.assert_array_equal(line.get_xdata(), [0.25, 0.75])
+        np.testing.assert_array_equal(line.get_ydata(), expected)
+        assert line.get_linestyle() == "None"
+    assert lower.get_color() == upper.get_color()
+    assert ax.get_legend_handles_labels()[1] == ["Target", "Bounds"]
+
+
+@pytest.mark.parametrize(
+    ("lower", "upper"), [(None, [1, 3]), ([-1, 0], None), ([-1, 0], [1, 3])]
+)
+def test_step_plots_mark_only_specified_samples_and_bounds(
+    lower: list[int] | None, upper: list[int] | None
+) -> None:
+    ax = Figure().subplots()
+    samples = [1, 5]
+    StepResponseObjective(samples, [0, 2]).plot(ax)
+    StepResponseConstraint(samples, lower=lower, upper=upper).plot(ax)
+    expected = [values for values in ([0, 2], lower, upper) if values is not None]
+    for line, values in zip(ax.lines, expected, strict=True):
+        np.testing.assert_array_equal(line.get_xdata(), samples)
+        np.testing.assert_array_equal(line.get_ydata(), values)
+        assert line.get_marker() != "None"
+        assert line.get_linestyle() == "None"
 
 
 @pytest.mark.parametrize(

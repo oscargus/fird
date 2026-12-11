@@ -7,7 +7,15 @@ import pytest
 
 from fird.bound import Bound, BoundSolver
 from fird.designer import FIRDesigner
-from fird.fastfir import FastFIR, FastFIRBoundSolver, FastFIRObjective, ffa2, phases
+from fird.fastfir import (
+    FastFIR,
+    FastFIRBoundSolver,
+    FastFIRObjective,
+    ffa2,
+    ffa2_transposed,
+    ffa3,
+    phases,
+)
 
 
 def test_difference_preset() -> None:
@@ -15,6 +23,57 @@ def test_difference_preset() -> None:
     algorithm.verify()
     assert algorithm.branch_symmetries(6) == ("none", "none", "odd")
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1])[2] == (-1, 0, 1)
+
+
+def test_transposed_variant_coefficients() -> None:
+    taps = (1, 2, 3, 3, 2, 1)
+    assert ffa2_transposed() == ffa2_transposed("+")
+    for variant in ("+", "-"):
+        expected = ffa2(variant).branch_coefficients(taps)
+        assert ffa2_transposed(variant).branch_coefficients(taps) == expected
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "parallelism", "branches", "pre", "post"),
+    [
+        (ffa2_transposed(), 2, 3, (0, 2, 1), (2, 0, 0)),
+        (ffa2_transposed("-"), 2, 3, (2, 0, 1), (1, 1, 0)),
+        (ffa3(), 3, 6, (3, 0, 0), (1, 6, 2)),
+        (ffa2().compose(ffa2()), 4, 9, (5, 0, 0), (5, 10, 4)),
+        (ffa2().compose(ffa3()), 6, 18, (12, 0, 0), (6, 24, 7)),
+        (ffa3().compose(ffa2()), 6, 18, (12, 0, 0), (8, 24, 8)),
+        (ffa2_transposed().compose(ffa2("-")), 4, 9, (0, 7, 1), (10, 3, 3)),
+        (ffa2().compose(ffa2()).compose(ffa2()), 8, 27, (19, 0, 0), (19, 38, 13)),
+    ],
+)
+def test_parallel_realizations(
+    algorithm: FastFIR,
+    parallelism: int,
+    branches: int,
+    pre: tuple[int, int, int],
+    post: tuple[int, int, int],
+) -> None:
+    algorithm.verify()  # Exact identity for arbitrary polyphase polynomials.
+    assert algorithm.parallelism == parallelism
+    assert len(algorithm.branches) == branches
+    keys = ("adders", "subtracters", "registers")
+    assert algorithm.processing_counts() == {
+        "pre": dict(zip(keys, pre, strict=True)),
+        "post": dict(zip(keys, post, strict=True)),
+    }
+
+
+def test_composed_cost_without_sharing_and_with_pruning() -> None:
+    algorithm = ffa2().compose(ffa2())
+    assert algorithm.processing_counts(share=False) == {
+        "pre": {"adders": 7, "subtracters": 0, "registers": 0},
+        "post": {"adders": 7, "subtracters": 14, "registers": 6},
+    }
+    # Only the four branches whose tap expressions include phase zero survive.
+    assert algorithm.processing_counts(taps=[1]) == {
+        "pre": {"adders": 4, "subtracters": 0, "registers": 0},
+        "post": {"adders": 0, "subtracters": 4, "registers": 0},
+    }
 
 
 def test_verify_unused_branch_sources() -> None:
@@ -126,6 +185,8 @@ def test_fastfir_invalid_prototype_dimensions() -> None:
 def test_fastfir_unrecognized_options() -> None:
     with pytest.raises(ValueError, match="variant must be"):
         ffa2("sum")
+    with pytest.raises(ValueError, match="variant must be"):
+        ffa2_transposed("sum")
     with pytest.raises(ValueError, match="unknown branch cost"):
         FastFIRObjective(ffa2(), metric="adders")
     with pytest.raises(ValueError, match="unknown subfilter form"):

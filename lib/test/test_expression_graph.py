@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from fird.expression import FIRDelay
+from fird.fastfir import ffa2
 from fird.joint import FIRCoefficients, FIRView
 from fird.multirate import MultirateSignal
 
@@ -64,6 +65,28 @@ def test_one_tap_filter_omits_frequency_argument() -> None:
     scalar = FIRView(FIRCoefficients(0))
     graph = scalar.upsample(3).to_graphviz().source
     assert "label=<H<SUB>1</SUB>>" in graph
+
+
+@pytest.mark.parametrize("fanout", [True, False])
+def test_composed_fastfir_graph_rendering(fanout: bool) -> None:
+    pytest.importorskip("graphviz")
+    if shutil.which("dot") is None:
+        pytest.skip("Graphviz executable is unavailable")
+    graph = ffa2().compose(ffa2("-")).to_graphviz(fanout_nodes=fanout)
+    root = ET.fromstring(graph.pipe(format="svg"))
+    ns = {"s": "http://www.w3.org/2000/svg"}
+    labels = [
+        group.findtext("s:text", namespaces=ns)
+        for group in root.findall(".//s:g[@class='node']", ns)
+    ]
+    assert {f"x{i}" for i in range(4)} | {f"y{i}" for i in range(4)} <= set(labels)
+    assert labels.count("((E0 + E1) - (E2 + E3))") == 1
+    assert sum(label is not None and "E" in label for label in labels) == 9
+    assert labels.count("+") == 20
+    assert labels.count("D") == 4
+    assert (None in labels) == fanout  # Junction points have no text.
+    signs = root.findall(".//s:g[@class='edge']/s:text", ns)
+    assert sum(sign.text == "\N{MINUS SIGN}" for sign in signs) == 10
 
 
 def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:

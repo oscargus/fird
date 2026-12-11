@@ -38,6 +38,43 @@ per implemented tap, not adders in an optimized shared multiplier network.
 only; provide solved taps to prune zero branches. A coefficient-phase sum is
 computed at design time, not by a run-time pre-adder.
 
+:func:`~fird.fastfir.ffa2_transposed` also accepts ``"+"`` (the default) and
+``"-"``. Both place the block delay on the input side. The sum form uses two
+input subtracters and two output adders; the difference form uses two input
+adders, one output adder and one output subtracter.
+:func:`~fird.fastfir.ffa3` processes three samples per block using six
+subfilters. See equations (9.11) and (9.8) of :ref:`ref-parhi1999-parallel`
+for the transposed sum form and the three-parallel algorithm, respectively.
+
+Recursive parallel structures
+-----------------------------
+
+Use :meth:`~fird.fastfir.FastFIR.compose` to implement every subfilter of an
+outer algorithm with an inner algorithm. This implements the **same** prototype
+at higher parallelism; it does not cascade two filter responses. For example,
+composing two instances of :func:`~fird.fastfir.ffa2` gives the four-parallel
+sum form of equations (9.18) and (9.19) in :ref:`ref-parhi1999-parallel`:
+
+.. code-block:: python
+
+    from fird.fastfir import ffa2
+
+    four = ffa2().compose(ffa2())
+    four.verify()
+    counts = four.processing_counts()
+
+The four-parallel realization has nine subfilters. The outer input adder now
+operates on two lanes, and each of the three inner algorithms adds one input
+adder: five pre-adders in all. The output network has five adders, ten
+subtracters and four word delays. An outer delay shifts between lanes; only
+the lane that wraps around needs a register. Counts apply to the flattened
+graph, so shared operations are counted once even across composition levels.
+With ``share=False``, each occurrence in the expanded expressions is counted.
+
+Composition order matters: a two-parallel outer stage with three-parallel
+subfilters uses 12 pre-processing and 30 post-processing arithmetic operations;
+reversing the stages gives 12 and 32. Both use 18 subfilters.
+
 The :ref:`sphx_glr_examples_fastfirspt.py` example solves first for prototype
 endpoints, then for branch endpoints under the same response constraints.
 The second bounding step is optional: without it, the objective propagates
