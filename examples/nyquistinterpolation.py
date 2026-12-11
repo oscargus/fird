@@ -68,7 +68,7 @@ print(f"Dense-grid peak error:  {peak:.6f}")
 
 fig, ax = plt.subplots(layout="constrained")
 ax.plot(f, amplitude, label="Fixed-point design")
-objective.plot(ax, frequency_scale=1, zero_phase=True, desired_line="k--")
+objective.plot(ax, zero_phase=True, desired_line="k--")
 ax.set(xlabel="Frequency (output Nyquist = 1)", ylabel="Zero-phase amplitude / 3")
 ax.legend()
 plt.show()

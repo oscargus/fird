@@ -18,17 +18,20 @@ from fird._complexity import _native_interval, _refresh_sparsity_bounds
 from fird._convexity import _is_convex
 from fird._error import (
     ErrorView,
+    _common_fs,
     _default_error_specs,
     _error_data,
     _ErrorData,
     _plot_error,
     _signed_taps,
+    _spec_leaves,
 )
+from fird._frequency import _UNSET, _nyquist, _PlotRate
 from fird._plot import (
     ResponseMode,
-    _frequency_scale,
     _plot_axes,
     _plot_frequency_grid,
+    _plot_nyquist,
     _plot_response,
     _plot_taps,
 )
@@ -918,6 +921,18 @@ class JointFIRDesigner:
                 bindings.append(spec)
             else:
                 raise TypeError("joint constraints must be bound to a view or bank")
+        self._stage_clocks: dict[FIRExpression, list[tuple[str, float]]] = {}
+        for binding in bindings:
+            if isinstance(binding.target, FIRExpression):
+                for leaf in _spec_leaves([binding.spec]):
+                    if leaf._clock_fs is not None:
+                        self._stage_clocks.setdefault(binding.target, []).append(
+                            (type(leaf).__name__, leaf._clock_fs)
+                        )
+        self._response_fs = {
+            node: _common_fs(b.spec for b in bindings if b.target is node)
+            for node in filters.values()
+        }
         self._error_specs = {
             node: _default_error_specs(
                 (b.spec for b in bindings[:objective_count] if b.target is node),
@@ -1487,6 +1502,7 @@ class JointFIRDesigner:
         frequencies: npt.ArrayLike | None,
         target: npt.ArrayLike | Callable | None,
         spec: object,
+        nyquist: float,
         weighted: bool,
     ) -> _ErrorData:
         node = self.filters[name]
@@ -1507,6 +1523,7 @@ class JointFIRDesigner:
             spec,
             frequencies,
             target,
+            nyquist=nyquist,
             weighted=weighted,
             response=lambda f: self.frequency_response(name, f, normalized=True),
             signed=lambda f: _signed_taps(
@@ -1523,6 +1540,7 @@ class JointFIRDesigner:
         *,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
+        fs: float | None = None,
     ) -> np.ndarray:
         """
         Return the gain-normalized designed response minus the target in its native units.
@@ -1532,17 +1550,20 @@ class JointFIRDesigner:
         name : :class:`str`
             Named filter output.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in Hz or, by default, normalized to Nyquist.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
             Override the response objective or resolve ambiguity. If no objective
             defines a target, use the target-bearing constraints.
         weighted : :class:`bool`, optional
             Multiply the residual by the specification weight, without squaring or summing.
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
 
         Returns
         -------
@@ -1554,6 +1575,7 @@ class JointFIRDesigner:
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=_nyquist(fs),
             weighted=weighted,
         )
         return data.residual
@@ -1565,7 +1587,7 @@ class JointFIRDesigner:
         target: npt.ArrayLike | Callable | None = None,
         *,
         ax: "Axes | None" = None,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
         view: ErrorView = "absolute",
@@ -1579,16 +1601,19 @@ class JointFIRDesigner:
         name : :class:`str`
             Named filter output.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in the units selected by ``fs``.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
             Override the response objective or resolve ambiguity. If no objective
             defines a target, use the target-bearing constraints.
@@ -1605,14 +1630,19 @@ class JointFIRDesigner:
             Plotted error curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
-        if frequencies is not None:
-            frequencies = np.asarray(frequencies) / scale
+        scale = _plot_nyquist(
+            ax,
+            fs,
+            _common_fs([spec])
+            if spec is not None
+            else self._response_fs[self.filters[name]],
+        )
         data = self._response_error_data(
             name=name,
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=scale,
             weighted=weighted,
         )
         return _plot_error(ax, data, view, False, scale, **kwargs)
@@ -1623,7 +1653,7 @@ class JointFIRDesigner:
         frequencies: npt.ArrayLike | None = None,
         *,
         ax: "Axes | None" = None,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         normalized: bool = False,
         mode: ResponseMode = "magnitude",
         reference_delay: float | None = None,
@@ -1638,12 +1668,14 @@ class JointFIRDesigner:
             Registered filter name.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
             Defaults to 1025 points up to Nyquist, starting at negative Nyquist
-            for complex taps or DC for real taps. Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+            for complex taps or DC for real taps. Grid in the frequency units selected by ``fs``. For phase, pass one
             contiguous band per call to unwrap each band independently.
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         normalized : :class:`bool`, default: False
             Divide by the named output's fixed gain.
         mode : {"magnitude", "db", "power", "phase", "signed"}
@@ -1661,7 +1693,7 @@ class JointFIRDesigner:
             Plotted response curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
+        scale = _plot_nyquist(ax, fs, self._response_fs[self.filters[name]])
         frequencies = _plot_frequency_grid(
             frequencies,
             scale,
@@ -1782,7 +1814,12 @@ class JointFIRDesigner:
         return tuple(result)
 
     def frequency_response(
-        self, name: str, frequencies: npt.ArrayLike, *, normalized: bool = False
+        self,
+        name: str,
+        frequencies: npt.ArrayLike,
+        *,
+        normalized: bool = False,
+        fs: float | None = None,
     ) -> npt.NDArray[np.complex128]:
         """
         Evaluate a named view's complex response, including period and cascade.
@@ -1792,9 +1829,11 @@ class JointFIRDesigner:
         name : :class:`str`
             Registered filter name.
         frequencies : :obj:`~numpy.typing.ArrayLike`
-            Frequencies normalized to Nyquist.
+            Frequencies in Hz or, by default, normalized to Nyquist.
         normalized : :class:`bool`, default: False
             Divide the response by the view's fixed gain.
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
 
         Returns
         -------
@@ -1802,7 +1841,7 @@ class JointFIRDesigner:
             Complex frequency response with the frequencies' shape.
         """
         view = self.filters[name]
-        z = np.exp(-1j * np.pi * np.asarray(frequencies))
+        z = np.exp(-1j * np.pi * (np.asarray(frequencies) / _nyquist(fs)))
         if not isinstance(view, FIRView):
             response = np.polynomial.polynomial.polyval(
                 z, self.get_impulse_response(name)

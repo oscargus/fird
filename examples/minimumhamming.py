@@ -43,7 +43,7 @@ amplitude = (response * np.exp(4j * np.pi * f)).real
 print("Dense-grid peak passband error:", np.max(np.abs(amplitude[f <= 0.2] - 1)))
 print("Dense-grid peak stopband amplitude:", np.max(np.abs(amplitude[f >= 0.6])))
 fig, (ax, impulse) = plt.subplots(2, 1, layout="constrained")
-spec.plot(ax, frequency_scale=1, plot_db=False)
+spec.plot(ax, plot_db=False)
 ax.plot(f, amplitude)
 ax.set(xlabel="Frequency normalized to Nyquist", ylabel="Signed amplitude")
 designer.plot_impulse_response(impulse)

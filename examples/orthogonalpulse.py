@@ -59,7 +59,7 @@ truncated = (
 
 grid = np.linspace(0, 1, 8193)
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
-stopband.plot(axes[0], frequency_scale=1, desired_line=None, plot_range=True)
+stopband.plot(axes[0], desired_line=None, plot_range=True)
 for label, taps in [
     ("Truncated RRC", truncated / np.linalg.norm(truncated)),
     ("Optimized RRC", optimized / np.linalg.norm(optimized)),

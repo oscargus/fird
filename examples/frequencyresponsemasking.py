@@ -109,7 +109,7 @@ freqz_fir(
     label="Joint FRM design",
 )
 ax.set_xlabel("Normalized frequency (Nyquist = 1)")
-spec.plot(ax, frequency_scale=1, plot_db=True, plot_range=True)
+spec.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-70, 5)
 ax.legend()
 plt.show()

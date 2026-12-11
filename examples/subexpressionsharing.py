@@ -76,7 +76,7 @@ frequencies = np.linspace(0, 1, 2001)
 magnitude = magnitude_response(h, frequencies)
 fig, axes = plt.subplots(2, 1, layout="constrained")
 axes[0].plot(frequencies, magnitude)
-specification.plot(axes[0], frequency_scale=1, desired_line=None, deviation_line="r--")
+specification.plot(axes[0], desired_line=None, deviation_line="r--")
 axes[0].set(
     xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude"
 )

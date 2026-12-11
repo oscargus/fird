@@ -14,7 +14,8 @@ from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
 from fird._cascade import _cascade_response
-from fird._plot import _frequency_scale, _plot_axes
+from fird._frequency import _UNSET, _nyquist, _PlotRate
+from fird._plot import _plot_axes, _plot_nyquist
 from fird._specification import _frequency_grid, _real_array, _sample_indices
 
 if TYPE_CHECKING:
@@ -35,7 +36,11 @@ def _response_method(
 
 
 def _fractional_delay_samples(
-    frequency_range: npt.ArrayLike, delay: float, points: int
+    frequency_range: npt.ArrayLike,
+    delay: float,
+    points: int,
+    *,
+    fs: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Return samples and the ideal causal fractional-delay response.
@@ -49,8 +54,10 @@ def _fractional_delay_samples(
     points : :class:`int`
         Number of uniformly spaced frequencies, including both endpoints.
         Must be at least two.
+    fs : :class:`float`, optional
+        Sample rate for frequency endpoints in Hz.
     """
-    endpoints = _real_array(frequency_range, "frequency_range")
+    endpoints = _real_array(frequency_range, "frequency_range") / _nyquist(fs)
     if (
         endpoints.shape != (2,)
         or not np.all(np.isfinite(endpoints))
@@ -72,7 +79,12 @@ def _fractional_delay_samples(
 
 
 def _differentiator_samples(
-    frequency_range: npt.ArrayLike, delay: float, points: int, order: float
+    frequency_range: npt.ArrayLike,
+    delay: float,
+    points: int,
+    order: float,
+    *,
+    fs: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Sample the principal-branch derivative with the specified delay.
@@ -87,10 +99,14 @@ def _differentiator_samples(
         Sample count including both endpoints.
     order : :class:`float`
         Nonnegative derivative order.
+    fs : :class:`float`, optional
+        Sample rate for frequency endpoints in Hz.
     """
     if not np.isfinite(order) or order < 0:
         raise ValueError("order must be finite and nonnegative")
-    frequencies, phase = _fractional_delay_samples(frequency_range, delay, points)
+    frequencies, phase = _fractional_delay_samples(
+        frequency_range, delay, points, fs=fs
+    )
     return frequencies, _differentiator_target(frequencies, order, phase)
 
 
@@ -367,8 +383,11 @@ class _FIRResponseSpecification:
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike | Callable,
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self.frequencies = _frequency_grid(frequencies).copy()
+        self._fs = fs
+        self.frequencies = _frequency_grid(frequencies, fs).copy()
         if not self.frequencies.size:
             raise ValueError("frequencies must be nonempty")
         self.desired_values = (
@@ -411,7 +430,10 @@ class _FIRResponseSpecification:
         grid = _frequency_grid(frequencies)
         if callable(self.desired_values):
             values = np.broadcast_to(
-                np.asarray(self.desired_values(grid), dtype=complex), grid.shape
+                np.asarray(
+                    self.desired_values(grid * _nyquist(self.fs)), dtype=complex
+                ),
+                grid.shape,
             )
             if not np.all(np.isfinite(values)):
                 raise ValueError("desired_values must be finite")
@@ -421,15 +443,16 @@ class _FIRResponseSpecification:
     def _target_values(self) -> np.ndarray:
         desired = self.desired_values
         if callable(desired):
-            desired = self._values(desired(self.frequencies), "desired_values", complex)
+            desired = self._values(
+                desired(self.frequencies * _nyquist(self.fs)), "desired_values", complex
+            )
         return desired
 
     def plot(
         self,
         ax: "Axes | None" = None,
         *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
+        fs: _PlotRate = _UNSET,
         component: Literal["real", "imag", "magnitude", "phase"] = "magnitude",
         **kwargs: object,
     ) -> None:
@@ -441,9 +464,8 @@ class _FIRResponseSpecification:
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
-        frequency_scale : :class:`float`, default: :math:`\pi`
-            Multiplier for frequencies normalized to Nyquist.
+            Omit to use the specification rate; pass None for local Nyquist units
+            or a positive sample rate for a physical frequency axis.
         component : {"real", "imag", "magnitude", "phase"}
             Target component. Phase is the principal angle in radians.
         **kwargs : :class:`dict`
@@ -451,7 +473,7 @@ class _FIRResponseSpecification:
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         ax = _plot_axes(ax)
-        frequency_scale = _frequency_scale(fs, frequency_scale)
+        nyquist = _plot_nyquist(ax, fs, self.fs)
         target = self._target_values()
         if component == "real":
             values = target.real
@@ -463,7 +485,7 @@ class _FIRResponseSpecification:
             values = np.abs(target)
         else:
             raise ValueError("component must be real, imag, magnitude, or phase")
-        ax.plot(self.frequencies * frequency_scale, values, ".", **kwargs)
+        ax.plot(self.frequencies * nyquist, values, ".", **kwargs)
 
     def _errors(self, problem: pyo.ConcreteModel) -> list[tuple]:
         components, basis = _sampled_fir_basis(problem, self.frequencies)

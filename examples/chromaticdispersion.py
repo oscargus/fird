@@ -104,7 +104,7 @@ phase = np.unwrap(np.angle(response[inside]))
 dc = np.argmin(abs(band_frequencies))
 phase -= 2 * np.pi * np.rint(phase[dc] / (2 * np.pi))
 axes[2].plot(band_frequencies, phase, label="Designed phase")
-objective.plot(axes[2], frequency_scale=1, linestyle="--", label="Target phase")
+objective.plot(axes[2], linestyle="--", label="Target phase")
 axes[2].set(
     xlim=(-1, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Phase (rad)"
 )

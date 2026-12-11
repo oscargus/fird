@@ -58,7 +58,7 @@ delay_response = np.exp(-1j * np.pi * frequencies * delay)
 centered_response = response * delay_response.conj()
 fig, axes = plt.subplots(2, 1, figsize=(9, 6), sharex=True, layout="constrained")
 axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
-objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
+objective.plot(axes[0], markersize=3, label="Target magnitude")
 axes[0].set(ylabel="Magnitude", title="Real FIR Hilbert transformer", xlim=(-1, 1))
 axes[0].legend()
 # Phase is undefined at the response zeros.

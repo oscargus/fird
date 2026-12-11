@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import numpy.typing as npt
 
+from fird._frequency import _nyquist, _PlotRate, _Unset
+
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.lines import Line2D
@@ -29,12 +31,14 @@ def _plot_frequency_grid(
     return np.asarray(frequencies) / scale
 
 
-def _frequency_scale(fs: float | None, default: float) -> float:
-    if fs is None:
-        return default
-    if not np.isfinite(fs) or fs <= 0:
-        raise ValueError("fs must be positive and finite")
-    return fs / 2
+def _plot_nyquist(ax: "Axes", fs: _PlotRate, stored: float | None) -> float:
+    rate = stored if isinstance(fs, _Unset) else fs
+    nyquist = _nyquist(rate)
+    normalized = "Frequency (normalized to Nyquist)"
+    physical = "Frequency (Hz)"
+    if ax.get_xlabel() in ("", normalized, physical):
+        ax.set_xlabel(normalized if rate is None else physical)
+    return nyquist
 
 
 def _plot_response(  # noqa: PLR0917

@@ -40,7 +40,7 @@ def test_sampled_and_piecewise_targets(
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [-np.inf, factor])
     assert ax.lines[0].get_linestyle() == "None"
     spec = piecewise([0, 0.3, 0.3, 0.6, 0.8, 1], [1, 1, 2, 2, 3, 3], points=[2, 4, 3])
-    spec.plot(ax, frequency_scale=1)
+    spec.plot(ax)
     assert len(ax.lines) == 4
     for line, count, value in zip(
         list(ax.lines)[1:], [2, 4, 3], [1, 2, 3], strict=True
@@ -56,7 +56,7 @@ def test_magnitude_masks() -> None:
     np.testing.assert_allclose(ax.lines[1].get_ydata(), 20)
     PiecewiseLinearMagnitudeBoundsConstraint(
         [0, 0.2, 0.7, 1], upper=[1, 2, 3, 4], points=2
-    ).plot(ax, frequency_scale=1)
+    ).plot(ax)
     np.testing.assert_allclose(ax.lines[-1].get_xdata(), [0.7, 1])
     np.testing.assert_allclose(ax.lines[-1].get_ydata(), [3, 4])
 
@@ -83,7 +83,7 @@ def test_complex_target_components(
         ("phase", np.angle(target)),
     ]:
         spec.plot(ax, component=component)
-        np.testing.assert_allclose(ax.lines[-1].get_xdata(), [-np.pi, np.pi])
+        np.testing.assert_allclose(ax.lines[-1].get_xdata(), [-1, 1])
         np.testing.assert_allclose(ax.lines[-1].get_ydata(), values)
 
 
@@ -105,7 +105,7 @@ def test_complex_error_magnitude_bounds() -> None:
     spec = ResponseErrorConstraint(
         [-1, 0, 1], [0, 1j, 3 + 4j], [1, 2, 3], weights=[2, 1, 3]
     )
-    spec.plot(ax, component="magnitude_bounds", frequency_scale=1)
+    spec.plot(ax, component="magnitude_bounds")
     lower, upper = ax.lines
     np.testing.assert_allclose(lower.get_xdata(), [-1, 0, 1])
     np.testing.assert_allclose(lower.get_ydata(), [0, 0, 4])
@@ -118,7 +118,8 @@ def test_dispersion_and_integrated_constraints() -> None:
     with pytest.raises(ValueError, match="physical_order"):
         constraint.plot(ax)
     constraint.plot(ax, physical_order=6)
-    omega, phase = ax.lines[0].get_data()
+    frequency, phase = ax.lines[0].get_data()
+    omega = np.pi * frequency
     np.testing.assert_allclose(phase, 2 * omega**2 - 3 * omega)
     ax.clear()
     FunctionQuadraticConstraint([0, 1], lambda f: -f, bound=4, sample_number=3).plot(

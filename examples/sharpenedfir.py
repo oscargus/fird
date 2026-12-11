@@ -94,10 +94,8 @@ for ax, (name, title) in zip(axes, panels, strict=True):
         magnitude_db = 20 * np.log10(np.maximum(abs(response), 1e-8))
         ax.plot(frequency, magnitude_db, label=label, color=color)
         inset.plot(frequency[passband], magnitude_db[passband], color=color)
-    target.plot(
-        ax, frequency_scale=1, plot_db=True, desired_line="k--", plot_range=True
-    )
-    target.plot(inset, frequency_scale=1, plot_db=True, desired_line="k--")
+    target.plot(ax, plot_db=True, desired_line="k--", plot_range=True)
+    target.plot(inset, plot_db=True, desired_line="k--")
     inset.set(
         xlim=(0, pass_edge), ylim=(-1, 1), xticks=[0, pass_edge], yticks=[-1, 0, 1]
     )

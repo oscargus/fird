@@ -281,6 +281,7 @@ Overview
     :maxdepth: 1
 
     api/index
+    frequency-units
     plotting
     examples/index
     benchmarks

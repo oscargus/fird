@@ -56,7 +56,7 @@ for label, constraints in [
         frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
     )
 
-objective.plot(axes[0], frequency_scale=1, zero_phase=True, desired_line="k--")
+objective.plot(axes[0], zero_phase=True, desired_line="k--")
 axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
 passband_ax.axhline(1, color="k", linestyle="--")
 passband_ax.set(xlim=(0, passband_edge), title="Passband")

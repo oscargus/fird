@@ -20,7 +20,7 @@ d.solve()
 h30 = d.get_impulse_response()
 fig = freqz_fir(h30, freq_unit="fs", fs=2)
 fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
-o.plot(fig.axes[0], frequency_scale=1, plot_db=True, plot_range=True)
+o.plot(fig.axes[0], plot_db=True, plot_range=True)
 plt.show()
 
 # %%
@@ -30,7 +30,7 @@ d.solve()
 h31 = d.get_impulse_response()
 fig = freqz_fir(h31, freq_unit="fs", fs=2)
 fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
-o.plot(fig.axes[0], frequency_scale=1, plot_db=True, plot_range=True)
+o.plot(fig.axes[0], plot_db=True, plot_range=True)
 plt.show()
 
 # %%

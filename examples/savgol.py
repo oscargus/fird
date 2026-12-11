@@ -58,7 +58,7 @@ for label, solver, constraints in [
     )
     designer.plot_frequency_response(axes[0], grid, label=label)
 
-stopband.plot(axes[0], frequency_scale=1, desired_line=None)
+stopband.plot(axes[0], desired_line=None)
 axes[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 axes[0].legend()
 designer.plot_impulse_response(axes[1])

@@ -180,7 +180,7 @@ def test_quadratic_rejects_nonconstant_cascade(tap: complex) -> None:
 def test_quadratic_plot() -> None:
     axes = Mock()
     PiecewiseQuadraticObjective([0, 0.3, 0.5, 1], [1, 0]).plot(
-        axes, frequency_scale=100, plot_range=True, label="desired"
+        axes, fs=200, plot_range=True, label="desired"
     )
     np.testing.assert_allclose(axes.plot.call_args_list[0].args[0], [0, 30])
     np.testing.assert_allclose(axes.plot.call_args_list[1].args[1], [0, 0])

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from math import ceil, floor, gcd, isfinite, lcm
+from math import ceil, floor, gcd, isclose, isfinite, lcm
 from numbers import Integral, Real
 from typing import TYPE_CHECKING, Literal
 
@@ -16,11 +16,12 @@ from pyomo.core.expr.numvalue import NumericValue
 from pyomo.core.expr.relational_expr import EqualityExpression
 from pyomo.core.expr.visitor import identify_variables
 
+from fird._frequency import _nyquist
 from fird._response import _response_method, _sampled_error_bounds
 from fird._solver_log import _time_limit_options, _validate_time_limit
 from fird._solver_select import _default_solver
 from fird.constraint import Constraint
-from fird.expression import FIRExpression, _GraphDisplay
+from fird.expression import FIRExpression, _GraphDisplay, _Operation
 from fird.joint import JointFIRDesigner, _real_array, _stage_taps
 from fird.objective import Objective
 
@@ -340,14 +341,18 @@ class MultirateSignal(_GraphDisplay):
             for phase, row in enumerate(self._rows)
         )
 
-    def polyphase_response(self, frequencies: Iterable[float]) -> np.ndarray:
+    def polyphase_response(
+        self, frequencies: Iterable[float], *, fs: float | None = None
+    ) -> np.ndarray:
         r"""
         Evaluate the lifted transfer matrix on the common block clock.
 
         Parameters
         ----------
         frequencies : iterable of :class:`float`
-            Frequencies normalized to **block-clock** Nyquist.
+            Frequencies in Hz or, by default, normalized to **block-clock** Nyquist.
+        fs : :class:`float`, optional
+            Sample rate of the block clock for frequencies in Hz.
 
         Returns
         -------
@@ -357,7 +362,7 @@ class MultirateSignal(_GraphDisplay):
             column :math:`p` uses samples :math:`x[kP+p]` and output row
             :math:`q` uses :math:`y[kQ+q]`.
         """
-        f = _frequency_vector(frequencies)
+        f = _frequency_vector(frequencies, fs)
         inputs = len(self._rows)
         outputs = int(inputs * self.rate)
         matrix = np.zeros((outputs, inputs, len(f)), dtype=complex)
@@ -367,14 +372,18 @@ class MultirateSignal(_GraphDisplay):
                 matrix[q, p] += pyo.value(tap) * np.exp(-1j * np.pi * f * float(lag))
         return matrix
 
-    def image_responses(self, frequencies: Iterable[float]) -> np.ndarray:
+    def image_responses(
+        self, frequencies: Iterable[float], *, fs: float | None = None
+    ) -> np.ndarray:
         r"""
         Evaluate all output tone amplitudes for unit-amplitude input tones.
 
         Parameters
         ----------
         frequencies : iterable of :class:`float`
-            Tone frequencies normalized to **input** Nyquist.
+            Tone frequencies in Hz or, by default, normalized to **input** Nyquist.
+        fs : :class:`float`, optional
+            Sample rate of the input clock for frequencies in Hz.
 
         Returns
         -------
@@ -383,7 +392,7 @@ class MultirateSignal(_GraphDisplay):
             For a rate :math:`R=Q/P`, row :math:`s` is at output frequency
             :math:`\frac{f}{R}+\frac{2s}{Q}` modulo two (output Nyquist units).
         """
-        f = _frequency_vector(frequencies)
+        f = _frequency_vector(frequencies, fs)
         inputs = len(self._rows)
         matrix = self.polyphase_response(inputs * f)
         outputs = matrix.shape[0]
@@ -394,37 +403,45 @@ class MultirateSignal(_GraphDisplay):
         )
         return np.fft.fft(phases, axis=0) / outputs
 
-    def alias_components(self, frequency: float, alias: int = 0) -> tuple[Tap, Tap]:
+    def alias_components(
+        self, frequency: float, alias: int = 0, *, fs: float | None = None
+    ) -> tuple[Tap, Tap]:
         """
         Build real and imaginary expressions for one transfer sample.
 
         Parameters
         ----------
         frequency : :class:`float`
-            Output frequency normalized to output Nyquist.
+            Output frequency in Hz or normalized to output Nyquist.
         alias : :class:`int`
             Input spectral copy; zero selects the desired transfer.
+        fs : :class:`float`, optional
+            Local output sample rate for frequencies in Hz. Omit for output Nyquist units.
 
         Returns
         -------
         :class:`tuple`
             Real and imaginary components suitable for Pyomo objectives or bounds.
         """
-        (frequency,) = _frequency_vector((frequency,))
+        (frequency,) = _frequency_vector((frequency,), fs)
         return _alias_components(self.phase_responses(), frequency, alias)
 
-    def alias_responses(self, frequencies: Iterable[float]) -> np.ndarray:
+    def alias_responses(
+        self, frequencies: Iterable[float], *, fs: float | None = None
+    ) -> np.ndarray:
         """
         Evaluate input alias transfers after assigning any variable taps.
 
         Parameters
         ----------
         frequencies : iterable of :class:`float`
-            Output frequencies normalized to output Nyquist. For output/input
+            Output frequencies in Hz or normalized to output Nyquist. For output/input
             rate :math:`R`, row :math:`r` multiplies the input DTFT at
             :math:`Rf+2r/P` in input Nyquist units, modulo two.
+        fs : :class:`float`, optional
+            Local output sample rate for frequencies in Hz. Omit for output Nyquist units.
         """
-        f = _frequency_vector(frequencies)
+        f = _frequency_vector(frequencies, fs)
         responses = self.phase_responses()
         spectra = np.zeros((len(responses), len(f)), dtype=complex)
         for phase, row in enumerate(responses):
@@ -466,8 +483,10 @@ class MultirateSignal(_GraphDisplay):
         )
 
 
-def _frequency_vector(frequencies: Iterable[float]) -> np.ndarray:
-    f = _real_array(tuple(frequencies), "frequencies")
+def _frequency_vector(
+    frequencies: Iterable[float], fs: float | None = None
+) -> np.ndarray:
+    f = _real_array(tuple(frequencies), "frequencies") / _nyquist(fs)
     if f.ndim != 1 or not np.all(np.isfinite(f)):
         raise ValueError("Expected a finite frequency vector.")
     return f
@@ -509,6 +528,17 @@ def _alias_components(
     return real / period, imag / period
 
 
+def _stage_clocks(
+    stage: FIRExpression, ratio: Fraction
+) -> Iterator[tuple[FIRExpression, Fraction]]:
+    yield stage, ratio
+    if isinstance(stage, _Operation):
+        if stage.kind == "upsample":
+            ratio /= int(stage.argument)
+        for child in stage.inputs:
+            yield from _stage_clocks(child, ratio)
+
+
 class _ComponentDesigner:
     def __init__(
         self,
@@ -533,10 +563,67 @@ class _ComponentDesigner:
         self._model = model
         model.coefficients = pyo.VarList()
         self._stage_specs = stage_objective is not None or bool(stage_constraints)
+        self._path_rates: list[tuple[_Flow, float | None]] = []
         self._responses = 0
         self._requirements = 0
         self._needs_nonlinear_solver = False
         self._solved = False
+
+    def _record_path(
+        self, path: MultirateSignal | FIRExpression, fs: float | None
+    ) -> None:
+        flow = (
+            path._flow
+            if isinstance(path, MultirateSignal)
+            else _Flow(path, Fraction(1))
+        )
+        self._path_rates.append((flow, fs))
+
+    def check_fs(self, input_fs: float | None = None) -> None:
+        """
+        Check explicit sample rates on registered response paths and their stages.
+
+        Parameters
+        ----------
+        input_fs : :class:`float`, optional
+            Physical system input rate. If omitted, infer it from the first
+            explicit rate. Normalized specifications do not assert a clock.
+
+        Raises
+        ------
+        ValueError
+            A specified local rate disagrees with the reference input rate
+            and the path's rate ratio.
+        """
+        _nyquist(input_fs)
+
+        for label, fs, ratio in self._specified_rates():
+            if input_fs is None:
+                input_fs = fs / float(ratio)
+            expected = input_fs * float(ratio)
+            if not isclose(fs, expected):
+                raise ValueError(
+                    f"{label}: fs={fs:g}, expected {expected:g} at rate ratio {ratio}"
+                )
+
+    def _specified_rates(self) -> Iterator[tuple[str, float, Fraction]]:
+        seen: set[_Flow] = set()
+        for flow, fs in self._path_rates:
+            if fs is not None:
+                yield "Output response", fs, flow.rate
+            if self._joint is None:
+                continue
+            pending = [flow]
+            while pending:
+                node = pending.pop()
+                if node in seen:
+                    continue
+                seen.add(node)
+                pending.extend(node.inputs)
+                if isinstance(node.operation, FIRExpression):
+                    for stage, ratio in _stage_clocks(node.operation, node.rate):
+                        for label, local_fs in self._joint._stage_clocks.get(stage, ()):
+                            yield label, local_fs, ratio
 
     def input_signal(self, *, allow_bilinear: bool = False) -> MultirateSignal:
         """
@@ -664,8 +751,9 @@ class _ComponentDesigner:
         desired: Iterable[complex],
         *,
         alias: int = 0,
+        fs: float | None = None,
     ) -> tuple[pyo.Block, list[tuple[Tap, Tap]]]:
-        frequencies = _frequency_vector(frequencies)
+        frequencies = _frequency_vector(frequencies, fs)
         targets = np.asarray(tuple(desired), dtype=complex)
         if (
             not len(frequencies)
@@ -703,6 +791,7 @@ class _ComponentDesigner:
         limit: float | Iterable[float],
         *,
         alias: int = 0,
+        fs: float | None = None,
         method: Literal["quadratic", "linear", "box"] = "quadratic",
         projection_count: int = 16,
     ) -> None:
@@ -714,7 +803,7 @@ class _ComponentDesigner:
         path : :class:`MultirateSignal` or :class:`~fird.expression.FIRExpression`
             Output path or physical single-rate stage using this designer's coefficients.
         frequencies : iterable of :class:`float`
-            Frequencies normalized to output Nyquist.
+            Frequencies in Hz or, by default, normalized to output Nyquist.
         desired : iterable of :class:`complex`
             One target per sample. Use zeros for an alias leakage ceiling.
         limit : :class:`float` or iterable of :class:`float`
@@ -723,6 +812,8 @@ class _ComponentDesigner:
             rate before supplying it here.
         alias : :class:`int`, optional
             Input spectral copy; zero selects the direct transfer.
+        fs : :class:`float`, optional
+            Local output sample rate for frequencies in Hz. Omit for output Nyquist units.
         method : {"quadratic", "linear", "box"}, optional
             Exact complex-error disk, conservative inscribed polygon, or
             independent bounds on the absolute real and imaginary errors.
@@ -733,7 +824,9 @@ class _ComponentDesigner:
         """
         if method != "box":
             _response_method(method, projection_count)
-        block, errors = self._prepare_response(path, frequencies, desired, alias=alias)
+        block, errors = self._prepare_response(
+            path, frequencies, desired, alias=alias, fs=fs
+        )
         limits = (limit,) * len(errors) if isinstance(limit, Real) else tuple(limit)
         if len(limits) != len(errors) or not all(
             isinstance(v, Real) and isfinite(v) and v >= 0 for v in limits
@@ -769,6 +862,7 @@ class _ComponentDesigner:
                 lower, body, upper = constraint.to_bounded_expression()
                 constraint.set_value((lower, body + block.zero, upper))
         self._model.add_component(f"requirement_{self._requirements}", block)
+        self._record_path(path, fs)
         self._requirements += 1
         self._needs_nonlinear_solver |= method == "quadratic" or bool(len(block.taps))
         self._solved = False
@@ -783,6 +877,7 @@ class _ComponentDesigner:
             Full-rate output path. Its common transfer is not prescribed.
         """
         self._add_exact(path.alias_cancellation())
+        self._record_path(path, None)
 
     def add_perfect_reconstruction(
         self, path: MultirateSignal, delay: int, gain: float = 1.0
@@ -800,6 +895,7 @@ class _ComponentDesigner:
             Finite nonzero gain of the reconstructed signal.
         """
         self._add_exact(path.perfect_reconstruction(delay, gain))
+        self._record_path(path, None)
 
     def _add_exact(self, constraints: pyo.ConstraintList) -> None:
         nonlinear = False
@@ -952,6 +1048,7 @@ class MultirateComponentMinimaxDesigner(_ComponentDesigner):
         desired: Iterable[complex],
         *,
         alias: int = 0,
+        fs: float | None = None,
     ) -> None:
         """
         Include one sampled transfer in the common peak-error objective.
@@ -961,20 +1058,25 @@ class MultirateComponentMinimaxDesigner(_ComponentDesigner):
         path : :class:`MultirateSignal` or :class:`~fird.expression.FIRExpression`
             Output path or physical single-rate stage at any rate using coefficients owned by this designer.
         frequencies : iterable of :class:`float`
-            Nonempty finite frequency grid normalized to output Nyquist.
+            Nonempty finite frequency grid in Hz or normalized to output Nyquist.
         desired : iterable of :class:`complex`
             Finite complex target at each frequency.
         alias : :class:`int`, optional
             Input spectral copy; zero selects the desired path. Other copies
             are not penalized unless explicitly added.
+        fs : :class:`float`, optional
+            Local output sample rate for frequencies in Hz. Omit for output Nyquist units.
         """
-        block, errors = self._prepare_response(path, frequencies, desired, alias=alias)
+        block, errors = self._prepare_response(
+            path, frequencies, desired, alias=alias, fs=fs
+        )
         block.limits = pyo.ConstraintList()
         for components in errors:
             for error in components:
                 block.limits.add(error <= self._model.peak)
                 block.limits.add(-error <= self._model.peak)
         self._attach(block)
+        self._record_path(path, fs)
 
 
 class MultirateComponentQuadraticDesigner(_ComponentDesigner):
@@ -1023,6 +1125,7 @@ class MultirateComponentQuadraticDesigner(_ComponentDesigner):
         desired: Iterable[complex],
         *,
         alias: int = 0,
+        fs: float | None = None,
         weights: Iterable[float] | float = 1.0,
     ) -> None:
         """
@@ -1033,15 +1136,19 @@ class MultirateComponentQuadraticDesigner(_ComponentDesigner):
         path : :class:`MultirateSignal` or :class:`~fird.expression.FIRExpression`
             Output path or physical single-rate stage at any rate using this designer's coefficients.
         frequencies : iterable of :class:`float`
-            Frequencies normalized to output Nyquist.
+            Frequencies in Hz or, by default, normalized to output Nyquist.
         desired : iterable of :class:`complex`
             One finite complex target per frequency.
         alias : :class:`int`, optional
             Input spectral copy; zero selects the desired transfer.
+        fs : :class:`float`, optional
+            Local output sample rate for frequencies in Hz. Omit for output Nyquist units.
         weights : :class:`float` or iterable of :class:`float`, optional
             Nonnegative finite weight shared by all samples, or one per sample.
         """
-        block, errors = self._prepare_response(path, frequencies, desired, alias=alias)
+        block, errors = self._prepare_response(
+            path, frequencies, desired, alias=alias, fs=fs
+        )
         values = (
             (weights,) * len(errors) if isinstance(weights, Real) else tuple(weights)
         )
@@ -1056,4 +1163,5 @@ class MultirateComponentQuadraticDesigner(_ComponentDesigner):
             for w, (real, imag) in zip(values, errors, strict=True)
         )
         self._attach(block)
+        self._record_path(path, fs)
         self._model.objective.set_value(self._model.objective.expr + cost)

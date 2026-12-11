@@ -19,19 +19,21 @@ from fird._complexity import (
 from fird._convexity import _is_convex
 from fird._error import (
     ErrorView,
+    _common_fs,
     _default_error_specs,
     _error_data,
     _ErrorData,
     _plot_error,
     _signed_taps,
 )
+from fird._frequency import _UNSET, _nyquist, _PlotRate
 from fird._group_delay import _cascade_delay, _polynomial_delay
 from fird._magnitude import _MagnitudeDesign
 from fird._plot import (
     ResponseMode,
-    _frequency_scale,
     _plot_axes,
     _plot_frequency_grid,
+    _plot_nyquist,
     _plot_response,
     _plot_taps,
 )
@@ -46,7 +48,7 @@ from fird._solver_log import (
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
-from fird._specification import _frequency_grid
+from fird._specification import _frequency_grid, _real_array
 from fird._spt import _seed_spt, _spt_term_counts
 from fird.constraint import (
     CICDroopQuadraticConstraint,
@@ -215,6 +217,7 @@ class FIRDesigner:
         "_coefficient_domain",
         "_coefficients",
         "_designed_error_specs",
+        "_designed_fs",
         "_error_specs",
         "_even_symmetry",
         "_fractional_bits",
@@ -225,6 +228,7 @@ class FIRDesigner:
         "_odd_order",
         "_period",
         "_problem",
+        "_response_fs",
         "_symmetry",
     )
 
@@ -277,6 +281,8 @@ class FIRDesigner:
                 raise TypeError(
                     f"{type(constraint).__name__} is not supported in total_constraints"
                 )
+        self._response_fs = _common_fs([objective, *ordinary, *total])
+        self._designed_fs = _common_fs(designed) if designed else self._response_fs
         constraints = ordinary + designed + total
         self._designed_error_specs = _default_error_specs([], designed)
         if magnitude_formulation not in ("auto", "autocorrelation", "taps"):
@@ -965,6 +971,7 @@ class FIRDesigner:
         frequencies: npt.ArrayLike | None,
         target: npt.ArrayLike | Callable | None,
         spec: object,
+        nyquist: float,
         weighted: bool,
         scope: Literal["designed", "total"],
     ) -> _ErrorData:
@@ -976,6 +983,7 @@ class FIRDesigner:
             spec,
             frequencies,
             target,
+            nyquist=nyquist,
             weighted=weighted,
             response=lambda f: self.frequency_response(f, scope=scope),
             signed=lambda f: _signed_taps(
@@ -997,6 +1005,7 @@ class FIRDesigner:
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
         scope: Literal["designed", "total"] = "total",
+        fs: float | None = None,
     ) -> np.ndarray:
         """
         Return the gain-normalized designed response minus the target in its native units.
@@ -1004,11 +1013,12 @@ class FIRDesigner:
         Parameters
         ----------
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in Hz or, by default, normalized to Nyquist.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
             Override the response objective or resolve ambiguity. If no objective
@@ -1018,6 +1028,8 @@ class FIRDesigner:
         scope : {"designed", "total"}, optional
             Compare the designed stage alone or the complete filter (default).
             The designed scope uses the targets from ``designed_constraints``.
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
 
         Returns
         -------
@@ -1028,6 +1040,7 @@ class FIRDesigner:
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=_nyquist(fs),
             weighted=weighted,
             scope=scope,
         )
@@ -1039,7 +1052,7 @@ class FIRDesigner:
         frequencies: npt.ArrayLike | None = None,
         target: npt.ArrayLike | Callable | None = None,
         *,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         spec: Objective | Constraint | None = None,
         weighted: bool = False,
         scope: Literal["designed", "total"] = "total",
@@ -1054,14 +1067,17 @@ class FIRDesigner:
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in the units selected by ``fs``.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         spec : :class:`~fird.objective.Objective` or :class:`~fird.constraint.Constraint`, optional
             Override the response objective or resolve ambiguity. If no objective
             defines a target, use the target-bearing constraints.
@@ -1080,13 +1096,18 @@ class FIRDesigner:
             Plotted error curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
-        if frequencies is not None:
-            frequencies = np.asarray(frequencies) / scale
+        scale = _plot_nyquist(
+            ax,
+            fs,
+            _common_fs([spec])
+            if spec is not None
+            else (self._designed_fs if scope == "designed" else self._response_fs),
+        )
         data = self._response_error_data(
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=scale,
             weighted=weighted,
             scope=scope,
         )
@@ -1097,7 +1118,7 @@ class FIRDesigner:
         ax: "Axes | None" = None,
         frequencies: npt.ArrayLike | None = None,
         *,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         scope: Literal["designed", "total"] = "total",
         mode: ResponseMode = "magnitude",
         reference_delay: float | None = None,
@@ -1112,10 +1133,12 @@ class FIRDesigner:
             Destination axes. Defaults to the current axes.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
             Defaults to 1025 points up to Nyquist, starting at negative Nyquist
-            for complex taps or DC for real taps. Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+            for complex taps or DC for real taps. Grid in the frequency units selected by ``fs``. For phase, pass one
             contiguous band per call to unwrap each band independently.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         scope : {"designed", "total"}, optional
             Exclude the known cascade or include it (default).
         mode : {"magnitude", "db", "power", "phase", "signed"}
@@ -1133,7 +1156,11 @@ class FIRDesigner:
             Plotted response curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
+        scale = _plot_nyquist(
+            ax,
+            fs,
+            (self._designed_fs if scope == "designed" else self._response_fs),
+        )
         frequencies = _plot_frequency_grid(
             frequencies, scale, two_sided=self._coefficient_domain == "complex"
         )
@@ -1186,6 +1213,7 @@ class FIRDesigner:
         frequencies: npt.ArrayLike,
         *,
         scope: Literal["designed", "total"] = "total",
+        fs: float | None = None,
     ) -> np.ndarray:
         """
         Evaluate the group delay in output samples without unwrapping phase.
@@ -1193,17 +1221,19 @@ class FIRDesigner:
         Parameters
         ----------
         frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-            Nonempty grid normalized to Nyquist. A numerical response zero
+            Nonempty grid in Hz or, by default, normalized to Nyquist. A numerical response zero
             or a plant pole on the evaluation grid makes delay undefined.
         scope : {"designed", "total"}, optional
             Evaluate the FIR alone or include the known cascade (default).
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
 
         Returns
         -------
         :class:`~numpy.ndarray`
             Group delay in the supplied frequency order.
         """
-        grid = _frequency_grid(frequencies)
+        grid = _frequency_grid(frequencies, fs)
         if not grid.size:
             raise ValueError("frequencies must be nonempty")
         if scope not in ("designed", "total"):
@@ -1218,6 +1248,7 @@ class FIRDesigner:
         frequencies: npt.ArrayLike,
         *,
         scope: Literal["designed", "total"] = "total",
+        fs: float | None = None,
     ) -> np.ndarray:
         r"""
         Return the gain-normalized complex response on the output clock.
@@ -1225,11 +1256,13 @@ class FIRDesigner:
         Parameters
         ----------
         frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-            Nonempty finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+            Nonempty finite frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
         scope : {"designed", "total"}, optional
             Exclude the known cascade or include it (default).
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
         """
-        frequencies = np.asarray(frequencies, dtype=float)
+        frequencies = _real_array(frequencies, "frequencies") / _nyquist(fs)
         if (
             frequencies.ndim != 1
             or not frequencies.size

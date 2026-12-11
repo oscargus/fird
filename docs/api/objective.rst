@@ -1,6 +1,8 @@
 Objective
 =========
 
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
+
 An objective tells the designer what to minimize. Choose a response-error
 objective to fit a target, or a coefficient or hardware objective to reduce
 implementation cost. Use a :doc:`constraint` for a limit that must be met.
@@ -734,9 +736,8 @@ depth limits, hardware accounting, and examples.
 Plotting targets
 ----------------
 
-Use ``objective.plot(ax, frequency_scale=1)`` to overlay a target on a response
-whose frequency axis is normalized to Nyquist. The default frequency scale
-is :math:`\pi`. Sampled magnitude and power targets are shown as points;
+Use ``objective.plot(ax)`` to overlay a target on a response
+whose axis uses the specification frequency units. See :doc:`/frequency-units`. Sampled magnitude and power targets are shown as points;
 piecewise targets connect points only within the same band. Set
 ``plot_db=True`` for :math:`20\log_{10} A` for magnitude or :math:`10\log_{10} P`
 for power.

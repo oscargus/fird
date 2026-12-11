@@ -34,16 +34,18 @@ from fird._complexity import (
 from fird._convexity import _is_convex
 from fird._error import (
     ErrorView,
+    _common_fs,
     _default_error_specs,
     _error_data,
     _ErrorData,
     _plot_error,
 )
+from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate
 from fird._plot import (
     ResponseMode,
-    _frequency_scale,
     _plot_axes,
     _plot_frequency_grid,
+    _plot_nyquist,
     _plot_response,
     _plot_taps,
 )
@@ -118,7 +120,7 @@ def _uniform_bounds(bounds: npt.ArrayLike, *, delay: bool) -> tuple[float, float
     return float(lower), float(upper)
 
 
-class FarrowConstraint(ABC):
+class FarrowConstraint(_FrequencySpec, ABC):
     """Base for constraints on a Farrow design, separate from FIR constraints."""
 
     _supports_complex_coefficients = False
@@ -135,7 +137,7 @@ class FarrowConstraint(ABC):
         """
 
 
-class FarrowObjective(ABC):
+class FarrowObjective(_FrequencySpec, ABC):
     """Base for Farrow objectives."""
 
     _supports_complex_coefficients = False
@@ -172,8 +174,11 @@ class _ResponseSpecification:
         delays: npt.ArrayLike,
         desired_values: npt.ArrayLike | Callable | None = None,
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self.frequencies = _vector(frequencies, "frequencies")
+        self._fs = fs
+        self.frequencies = _vector(frequencies, "frequencies") / _nyquist(fs)
         if np.any(np.abs(self.frequencies) > 1):
             raise ValueError("frequencies must be between -1 and 1 (Nyquist)")
         self.delays = _vector(delays, "delays")
@@ -237,7 +242,9 @@ class _ResponseSpecification:
                 raise ValueError("the default target requires a finite base_delay")
             return np.exp(-1j * np.pi * f[:, None] * (base_delay + mu))
         if callable(desired):
-            values = np.asarray(desired(f[:, None], mu[None, :]), dtype=complex)
+            values = np.asarray(
+                desired(f[:, None] * _nyquist(self.fs), mu[None, :]), dtype=complex
+            )
             if not np.all(np.isfinite(values)):
                 raise ValueError("desired_values must be finite")
             return np.broadcast_to(values, (f.size, mu.size)).copy()
@@ -262,7 +269,8 @@ class _ResponseSpecification:
 
     def _reporting_copy(self, desired: np.ndarray) -> "_ResponseSpecification":
         snapshot = copy(self)
-        frequencies = snapshot.frequencies = self.frequencies.copy()
+        snapshot.frequencies = self.frequencies.copy()
+        frequencies = self.frequencies * _nyquist(self.fs)
         delays = snapshot.delays = self.delays.copy()
         snapshot.weights = self.weights.copy()
         if callable(self.desired_values):
@@ -319,7 +327,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
     Parameters
     ----------
     frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
-        Cartesian grid. Frequencies are normalized to Nyquist, delays in samples.
+        Cartesian grid in the units of ``fs`` and in samples, respectively.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to ``(len(frequencies), len(delays))``.
         A callable receives frequency column and delay row arrays. The default
@@ -337,6 +345,9 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
     projection_count : :class:`int`, default: 16
         Number of polygon sides for the linear method. More sides reduce the
         conservatism (worst radial factor :math:`\frac{1}{\cos\left(\frac{\pi}{K}\right)}`, with :math:`K` equal to ``projection_count``).
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -354,8 +365,9 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         *,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, delays, desired_values, weights)
+        super().__init__(frequencies, delays, desired_values, weights, fs=fs)
         _method(method, projection_count)
         self.method = method
         self.projection_count = projection_count
@@ -404,13 +416,14 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
             Nonnegative upper limit in the units reported by this objective.
         """
         return FarrowMinimaxConstraint(
-            self.frequencies,
+            self.frequencies * _nyquist(self.fs),
             self.delays,
             bound,
             self.desired_values,
             self.weights,
             method=self.method,
             projection_count=self.projection_count,
+            fs=self.fs,
         )
 
 
@@ -426,7 +439,7 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
     Parameters
     ----------
     frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
-        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+        Cartesian grid, with frequencies in the units of ``fs`` and delays in samples.
     error_bounds : :obj:`~numpy.typing.ArrayLike`
         Nonnegative weighted amplitude bounds broadcasting to the grid shape.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
@@ -439,6 +452,9 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
         Exact circular bounds or a conservative inscribed polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of polygon sides for the linear method, at least four.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -451,8 +467,9 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
         *,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, delays, desired_values, weights)
+        super().__init__(frequencies, delays, desired_values, weights, fs=fs)
         _method(method, projection_count)
         self.method = method
         self.projection_count = projection_count
@@ -490,7 +507,7 @@ class _UniformGrid:
         self._delay_bounds = _uniform_bounds(delay_bounds, delay=True)
         return (
             np.linspace(
-                *self.frequency_bounds,
+                *self._frequency_bounds,
                 _integer(frequency_points, "frequency_points", 1),
             ),
             np.linspace(*self.delay_bounds, _integer(delay_points, "delay_points", 1)),
@@ -526,12 +543,15 @@ class _UniformGrid:
 
     @property
     def frequency_bounds(self) -> tuple[float, float]:
-        """Normalized endpoints of the sampled frequency interval."""
-        return self._frequency_bounds
+        """Return endpoints in the specification frequency units."""
+        lo, hi = self._frequency_bounds
+        return lo * _nyquist(self.fs), hi * _nyquist(self.fs)
 
     @frequency_bounds.setter
     def frequency_bounds(self, value: npt.ArrayLike) -> None:
-        self._set_axis(value, self.frequency_points, delay=False)
+        self._set_axis(
+            np.asarray(value) / _nyquist(self.fs), self.frequency_points, delay=False
+        )
 
     @property
     def delay_bounds(self) -> tuple[float, float]:
@@ -549,7 +569,7 @@ class _UniformGrid:
 
     @frequency_points.setter
     def frequency_points(self, value: int) -> None:
-        self._set_axis(self.frequency_bounds, value, delay=False)
+        self._set_axis(self._frequency_bounds, value, delay=False)
 
     @property
     def delay_points(self) -> int:
@@ -568,8 +588,8 @@ class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
     Parameters
     ----------
     frequency_bounds : :obj:`~numpy.typing.ArrayLike`
-        One normalized frequency and zero, or an ordered pair of endpoints
-        in :math:`\left[-1,1\right]`.
+        One frequency and zero, or an ordered pair of endpoints;
+        normalized range :math:`\left[-1,1\right]`.
     frequency_points, delay_points : :class:`int`
         Number of samples on each axis, including both endpoints. A count
         of one selects the lower endpoint.
@@ -584,6 +604,9 @@ class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
         Exact circular bounds or a conservative polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of sides for the linear method.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -597,16 +620,21 @@ class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
         weights: npt.ArrayLike = 1,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
         super().__init__(
             *self._init_grid(
-                frequency_bounds, delay_bounds, frequency_points, delay_points
+                np.asarray(frequency_bounds) / _nyquist(fs),
+                delay_bounds,
+                frequency_points,
+                delay_points,
             ),
             desired_values,
             weights,
             method=method,
             projection_count=projection_count,
         )
+        self._fs = fs
 
     def to_constraint(self, bound: float) -> "FarrowUniformMinimaxConstraint":
         """
@@ -627,6 +655,7 @@ class FarrowUniformMinimaxObjective(_UniformGrid, FarrowMinimaxObjective):
             weights=self.weights,
             method=self.method,
             projection_count=self.projection_count,
+            fs=self.fs,
         )
 
 
@@ -637,8 +666,8 @@ class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
     Parameters
     ----------
     frequency_bounds : :obj:`~numpy.typing.ArrayLike`
-        One normalized frequency and zero, or an ordered pair of endpoints
-        in :math:`\left[-1,1\right]`.
+        One frequency and zero, or an ordered pair of endpoints;
+        normalized range :math:`\left[-1,1\right]`.
     error_bounds : :obj:`~numpy.typing.ArrayLike`
         Nonnegative weighted amplitude bounds broadcasting to the grid.
     frequency_points, delay_points : :class:`int`
@@ -655,6 +684,9 @@ class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
         Exact circular bounds or a conservative polygon approximation.
     projection_count : :class:`int`, default: 16
         Number of sides for the linear method.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -669,10 +701,14 @@ class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
         weights: npt.ArrayLike = 1,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
         super().__init__(
             *self._init_grid(
-                frequency_bounds, delay_bounds, frequency_points, delay_points
+                np.asarray(frequency_bounds) / _nyquist(fs),
+                delay_bounds,
+                frequency_points,
+                delay_points,
             ),
             error_bounds,
             desired_values,
@@ -680,6 +716,7 @@ class FarrowUniformMinimaxConstraint(_UniformGrid, FarrowMinimaxConstraint):
             method=method,
             projection_count=projection_count,
         )
+        self._fs = fs
 
 
 # The AST validation hook cannot resolve inherited constructor parameters.
@@ -701,13 +738,16 @@ class FarrowLeastSquaresObjective(
     Parameters
     ----------
     frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
-        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+        Cartesian grid, with frequencies in the units of ``fs`` and delays in samples.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
         Complex target broadcasting to the grid shape. A callable receives
         frequency-column and delay-row arrays. Defaults to the fractional-delay
         response :math:`\exp\left[-j\pi f\left(\tau_0+\mu\right)\right]`, where :math:`\tau_0` is ``base_delay``.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive squared-error weights broadcasting to the grid shape.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -750,7 +790,12 @@ class FarrowLeastSquaresObjective(
             Finite nonnegative upper bound on the weighted squared-error sum.
         """
         return FarrowLeastSquaresConstraint(
-            self.frequencies, self.delays, bound, self.desired_values, self.weights
+            self.frequencies * _nyquist(self.fs),
+            self.delays,
+            bound,
+            self.desired_values,
+            self.weights,
+            fs=self.fs,
         )
 
 
@@ -771,6 +816,9 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         Delay integration interval in samples, with positive width.
     weights : :class:`~numbers.Number` or 1D :obj:`~numpy.typing.ArrayLike`, default: 1
         Nonnegative constant energy weight for each frequency band.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -784,8 +832,10 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         bounds: npt.ArrayLike,
         delay_bounds: tuple[float, float] = (-0.5, 0.5),
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
-        bounds = _vector(bounds, "bounds")
+        bounds = _vector(bounds, "bounds") / _nyquist(fs)
         if (
             bounds.size % 2
             or np.any(bounds < 0)
@@ -811,6 +861,7 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
             raise ValueError(
                 "weights must be finite and nonnegative, with a positive weight"
             )
+        self._fs = fs
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         """
@@ -871,7 +922,11 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
             Finite nonnegative upper bound on the weighted energy integral.
         """
         return FarrowStopbandEnergyConstraint(
-            self.bounds.ravel(), bound, tuple(self.delay_bounds), self.weights
+            self.bounds.ravel() * _nyquist(self.fs),
+            bound,
+            tuple(self.delay_bounds),
+            self.weights,
+            fs=self.fs,
         )
 
 
@@ -886,7 +941,7 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
     Parameters
     ----------
     frequencies, delays : 1D :obj:`~numpy.typing.ArrayLike`
-        Cartesian grid, with frequencies normalized to Nyquist and delays in samples.
+        Cartesian grid, with frequencies in the units of ``fs`` and delays in samples.
     bound : :class:`float`
         Finite nonnegative bound on the weighted squared-error sum.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
@@ -895,6 +950,9 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
         as in :class:`~fird.farrow.FarrowLeastSquaresObjective`.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive squared-error weights broadcasting to the grid shape.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -939,13 +997,20 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
         bound: float,
         desired_values: npt.ArrayLike | Callable | None = None,
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
         self._objective = FarrowLeastSquaresObjective(
-            frequencies, delays, desired_values, weights
+            frequencies,
+            delays,
+            desired_values,
+            weights,
+            fs=fs,
         )
+        self._fs = fs
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         expression = self._objective.expression(designer)
@@ -970,13 +1035,16 @@ class FarrowStopbandEnergyConstraint(FarrowConstraint):
     Parameters
     ----------
     bounds : 1D :obj:`~numpy.typing.ArrayLike`
-        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+        Ordered nonoverlapping band endpoint pairs in the units of ``fs``.
     bound : :class:`float`
         Finite nonnegative upper bound on the weighted energy integral.
     delay_bounds : :class:`tuple` of :class:`float`, default: (-0.5, 0.5)
         Delay integration interval in samples, with positive width.
     weights : :class:`~numbers.Number` or 1D :obj:`~numpy.typing.ArrayLike`, default: 1
         Nonnegative constant energy weight per band; at least one is positive.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -991,11 +1059,16 @@ class FarrowStopbandEnergyConstraint(FarrowConstraint):
         bound: float,
         delay_bounds: tuple[float, float] = (-0.5, 0.5),
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
-        self._objective = FarrowStopbandEnergyObjective(bounds, delay_bounds, weights)
+        self._objective = FarrowStopbandEnergyObjective(
+            bounds, delay_bounds, weights, fs=fs
+        )
+        self._fs = fs
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         designer.problem.constraints.add(
@@ -1681,6 +1754,7 @@ class FarrowDesigner:
         )
         if any(not isinstance(c, FarrowConstraint) for c in constraints):
             raise TypeError("constraints must contain FarrowConstraint instances")
+        self._response_fs = _common_fs([objective, *constraints])
         self._error_specs = list(_default_error_specs([objective], constraints))
         self._design_base_delay = self.base_delay
         if coefficient_domain == "complex" and not all(
@@ -2024,6 +2098,7 @@ class FarrowDesigner:
         frequencies: npt.ArrayLike | None,
         target: npt.ArrayLike | Callable | None,
         spec: object,
+        nyquist: float,
         weighted: bool,
         delays: npt.ArrayLike | None,
     ) -> _ErrorData:
@@ -2032,6 +2107,7 @@ class FarrowDesigner:
             spec,
             frequencies,
             target,
+            nyquist=nyquist,
             weighted=weighted,
             response=self.frequency_response,
             delays=delays,
@@ -2046,6 +2122,7 @@ class FarrowDesigner:
         spec: FarrowObjective | FarrowConstraint | None = None,
         weighted: bool = False,
         delays: npt.ArrayLike | None = None,
+        fs: float | None = None,
     ) -> np.ndarray:
         """
         Return the gain-normalized designed response minus the target in its native units.
@@ -2053,11 +2130,12 @@ class FarrowDesigner:
         Parameters
         ----------
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in Hz or, by default, normalized to Nyquist.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         spec : :class:`~fird.farrow.FarrowObjective` or :class:`~fird.farrow.FarrowConstraint`, optional
             Override the response objective or resolve ambiguity. If no objective
@@ -2066,6 +2144,8 @@ class FarrowDesigner:
             Multiply the residual by the specification weight, without squaring or summing.
         delays : :obj:`~numpy.typing.ArrayLike`, optional
             Variable delays; defaults to the specification delay grid.
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
 
         Returns
         -------
@@ -2076,6 +2156,7 @@ class FarrowDesigner:
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=_nyquist(fs),
             weighted=weighted,
             delays=delays,
         )
@@ -2087,7 +2168,7 @@ class FarrowDesigner:
         frequencies: npt.ArrayLike | None = None,
         target: npt.ArrayLike | Callable | None = None,
         *,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         spec: FarrowObjective | FarrowConstraint | None = None,
         weighted: bool = False,
         delays: npt.ArrayLike | None = None,
@@ -2103,14 +2184,17 @@ class FarrowDesigner:
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
-            Frequencies in units of fs, or normalized to Nyquist by default.
+            Frequencies in the units selected by ``fs``.
             Defaults to the design samples
             or a grid within each specified band.
         target : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, optional
-            Override the target values on the evaluation grid. By default use
+            Override target values on the evaluation grid. A callable receives frequencies
+            in the same units as that grid. By default use
             the selected specification; sampled targets are not interpolated.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         spec : :class:`~fird.farrow.FarrowObjective` or :class:`~fird.farrow.FarrowConstraint`, optional
             Override the response objective or resolve ambiguity. If no objective
             defines a target, use the target-bearing constraints.
@@ -2131,15 +2215,16 @@ class FarrowDesigner:
             Plotted error curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
-        if frequencies is not None:
-            frequencies = np.asarray(frequencies) / scale
+        scale = _plot_nyquist(
+            ax, fs, _common_fs([spec]) if spec is not None else self._response_fs
+        )
         if over_delays not in ("each", "peak"):
             raise ValueError("over_delays must be each or peak")
         data = self._response_error_data(
             frequencies=frequencies,
             target=target,
             spec=spec,
+            nyquist=scale,
             weighted=weighted,
             delays=delays,
         )
@@ -2151,7 +2236,7 @@ class FarrowDesigner:
         frequencies: npt.ArrayLike | None = None,
         delays: npt.ArrayLike | None = None,
         *,
-        fs: float | None = None,
+        fs: _PlotRate = _UNSET,
         mode: ResponseMode = "magnitude",
         reference_delay: float | None = None,
         **plot_kwargs: object,
@@ -2165,13 +2250,15 @@ class FarrowDesigner:
             Destination axes. Defaults to the current axes.
         frequencies : :obj:`~numpy.typing.ArrayLike`, optional
             Defaults to 1025 points up to Nyquist, starting at negative Nyquist
-            for complex taps or DC for real taps. Grid in units of fs, or normalized to Nyquist by default. For phase, pass one
+            for complex taps or DC for real taps. Grid in the frequency units selected by ``fs``. For phase, pass one
             contiguous band per call to unwrap each band independently.
         delays : :obj:`~numpy.typing.ArrayLike`, optional
             Variable delay settings in samples, one curve per setting. Defaults to the first,
             middle and last distinct sorted design delays if the grid is unambiguous.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis and any input frequency grid.
+            Sample rate for the axis and supplied grid. Defaults to the common rate
+            of the selected response specifications, or normalized if not unique.
+            Explicit None always selects normalized frequencies.
         mode : {"magnitude", "db", "power", "phase", "signed"}
             Magnitude, magnitude in decibels, squared magnitude, unwrapped
             phase in radians, or signed amplitude after removing linear phase.
@@ -2187,7 +2274,7 @@ class FarrowDesigner:
             Plotted response curves.
         """
         ax = _plot_axes(ax)
-        scale = _frequency_scale(fs, 1.0)
+        scale = _plot_nyquist(ax, fs, self._response_fs)
         frequencies = _plot_frequency_grid(
             frequencies, scale, two_sided=self.coefficient_domain == "complex"
         )
@@ -2254,7 +2341,11 @@ class FarrowDesigner:
         _plot_taps(ax, series, x_offset=x_offset, x_shift=x_shift, **stem_kwargs)
 
     def frequency_response(
-        self, frequencies: npt.ArrayLike, delays: npt.ArrayLike
+        self,
+        frequencies: npt.ArrayLike,
+        delays: npt.ArrayLike,
+        *,
+        fs: float | None = None,
     ) -> np.ndarray:
         r"""
         Return normalized complex :math:`\frac{H\left(f,\mu\right)}{g}` with shape ``(frequencies, delays)``.
@@ -2262,11 +2353,13 @@ class FarrowDesigner:
         Parameters
         ----------
         frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-            Nonempty finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+            Nonempty finite frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
         delays : 1D :obj:`~numpy.typing.ArrayLike`
             Nonempty finite variable delays in samples, excluding base_delay.
+        fs : :class:`float`, optional
+            Local sample rate for frequencies in Hz. Omit for local Nyquist units.
         """
-        frequencies = _vector(frequencies, "frequencies")
+        frequencies = _vector(frequencies, "frequencies") / _nyquist(fs)
         delays = _vector(delays, "delays")
         if np.any(np.abs(frequencies) > 1):
             raise ValueError("frequencies must be between -1 and 1")

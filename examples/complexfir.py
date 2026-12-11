@@ -72,7 +72,7 @@ print(f"Dense-grid stopband peak magnitude: {np.max(abs(response[stop_mask])):.6
 
 fig, axes = plt.subplots(3, 1, figsize=(9, 8), layout="constrained")
 designer.plot_frequency_response(axes[0], validation)
-objective.plot(axes[0], frequency_scale=1, markersize=3, label="Target magnitude")
+objective.plot(axes[0], markersize=3, label="Target magnitude")
 axes[0].plot(
     stopband,
     limit.error_bounds / limit.weights,

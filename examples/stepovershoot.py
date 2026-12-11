@@ -61,7 +61,7 @@ axes[0, 1].plot(budgets, attenuations, "o-")
 axes[0, 1].set(
     xlabel="Allowed overshoot", ylabel="Dense-grid stopband attenuation (dB)"
 )
-passband.plot(axes[1, 0], frequency_scale=1, plot_db=True)
+passband.plot(axes[1, 0], plot_db=True)
 axes[1, 0].set(
     xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)", ylim=(-85, 5)
 )
