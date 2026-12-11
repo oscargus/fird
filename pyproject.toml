@@ -28,7 +28,7 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://gitlab.liu.se/oscgu95/fird"
+Repository = "https://github.com/oscargus/fird"
 
 [project.optional-dependencies]
 ipopt = ["amplpy"]
