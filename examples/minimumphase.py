@@ -57,7 +57,7 @@ assert np.max(abs(response[stopband])) < 0.021
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
 axes[0].plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-8)))
-mask.plot(axes[0], frequency_scale=1, plot_db=True, markersize=2)
+mask.plot(axes[0], plot_db=True, markersize=2)
 axes[0].legend()
 axes[0].set(
     xlim=(0, 1),

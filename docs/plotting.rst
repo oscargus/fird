@@ -1,6 +1,9 @@
 Plotting filter designs
 =======================
 
+See :doc:`frequency-units` for stored sample rates, normalized axes, and
+overlays at different stage clocks.
+
 All built-in plot methods draw on the current Matplotlib axes
 (:func:`matplotlib.pyplot.gca`) unless you pass an explicit
 :class:`~matplotlib.axes.Axes` with ``ax=``. To compare a solved filter with
@@ -25,8 +28,8 @@ Response, error, and taps
 * **Frequency response:** ``plot_frequency_response()`` evaluates 1025
   evenly spaced points from DC to Nyquist for real taps, or from negative
   to positive Nyquist for complex taps. Pass ``frequencies=`` to zoom in or
-  evaluate specific points. Frequencies are normalized to Nyquist unless
-  ``fs`` is supplied. Choose ``mode="magnitude"``, ``"db"``, ``"power"``,
+  evaluate specific points in the axis units. Pass ``fs=None`` for local
+  Nyquist units or a numeric ``fs`` for Hz. Choose ``mode="magnitude"``, ``"db"``, ``"power"``,
   ``"phase"``, or ``"signed"``. For unwrapped phase, plot disjoint bands in
   separate calls. Signed amplitude requires a reference delay that makes the
   compensated response real. A dense plot is not a continuous-frequency

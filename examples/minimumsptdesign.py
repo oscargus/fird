@@ -133,9 +133,7 @@ fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 passband_ax = axes[0].inset_axes([0.10, 0.17, 0.36, 0.40])
 for ax in (axes[0], passband_ax):
     ax.plot(frequencies, magnitude_db)
-    specification.plot(
-        ax, frequency_scale=1, plot_db=True, desired_line=None, deviation_line="r--"
-    )
+    specification.plot(ax, plot_db=True, desired_line=None, deviation_line="r--")
 passband_ax.set(xlim=(0, passband_edge), ylim=(-0.7, 0.7), title="Passband (dB)")
 passband_ax.grid()
 axes[0].set(

@@ -92,7 +92,7 @@ for label, taps, cost in [
     )
     if label == "Two-stage":
         decisions.stem(lags, samples)
-target.plot(spectrum, frequency_scale=1, color="k", markersize=2, label="RRC target")
+target.plot(spectrum, color="k", markersize=2, label="RRC target")
 spectrum.set(xlabel="Frequency normalized to final Nyquist", ylabel="Root magnitude")
 spectrum.legend()
 decisions.set(xlabel="Lag (symbols)", ylabel="Two-stage matched pulse")

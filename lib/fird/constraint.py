@@ -20,6 +20,7 @@ from fird._complexity import (
     _fir_nonzero_count,
     _validate_count_mode,
 )
+from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate
 from fird._group_delay import _delay_limit, _GroupDelaySpec
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
@@ -27,7 +28,7 @@ from fird._magnitude import (
     _piecewise_magnitude_samples,
     _power_rows,
 )
-from fird._plot import _frequency_scale, _plot_axes
+from fird._plot import _plot_axes, _plot_nyquist
 from fird._response import (
     _complex_parts,
     _DelayTarget,
@@ -69,7 +70,7 @@ if TYPE_CHECKING:
     )
 
 
-class Constraint(ABC):
+class Constraint(_FrequencySpec, ABC):
     """
     Abstract base class for FIR filter design constraint.
     """
@@ -150,7 +151,7 @@ class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
     Parameters
     ----------
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+        Nonempty design grid in the units of ``fs``, including negative frequencies if needed.
     lower, upper : :obj:`~numpy.typing.ArrayLike`
         Finite lower and upper delays in samples, broadcast to the grid.
     min_magnitude : :class:`float`, default: 0.01
@@ -161,6 +162,9 @@ class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
     reference_frequency : :class:`float`, optional
         Subtract the delay at this frequency before applying the specification.
         Mutually exclusive with ``free_offset``.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -177,8 +181,11 @@ class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
         min_magnitude: float = 0.01,
         free_offset: bool = False,
         reference_frequency: float | None = None,
+        fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, min_magnitude, free_offset, reference_frequency)
+        super().__init__(
+            frequencies, min_magnitude, free_offset, reference_frequency, fs=fs
+        )
         self.lower = self._values(lower, "lower")
         self.upper = self._values(upper, "upper")
         if np.any(self.lower > self.upper):
@@ -201,19 +208,22 @@ class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
             )
         weights = radius.max() / radius if radius.max() > 0 else 1
         return GroupDelayMinimaxObjective(
-            self.frequencies,
+            self.frequencies * _nyquist(self.fs),
             self.lower / 2 + self.upper / 2,
             weights,
             min_magnitude=self.min_magnitude,
             free_offset=self.free_offset,
-            reference_frequency=self.reference_frequency,
+            reference_frequency=None
+            if self.reference_frequency is None
+            else self.reference_frequency * _nyquist(self.fs),
+            fs=self.fs,
         )
 
     def plot(
         self,
         ax: "Axes | None" = None,
         *,
-        frequency_scale: float = np.pi,
+        fs: _PlotRate = _UNSET,
         **kwargs: object,
     ) -> None:
         r"""
@@ -223,13 +233,15 @@ class GroupDelayBoundsConstraint(_GroupDelaySpec, Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
-        frequency_scale : :class:`float`, default: :math:`\pi`
-            Multiplier for frequencies normalized to Nyquist.
+        fs : :class:`float`, optional
+            Omit to use the specification rate; pass None for local Nyquist units
+            or a positive sample rate for a physical frequency axis.
         **kwargs : :class:`dict`
             Matplotlib line properties.
         """
         ax = _plot_axes(ax)
-        grid = self.frequencies * frequency_scale
+        nyquist = _plot_nyquist(ax, fs, self.fs)
+        grid = self.frequencies * nyquist
         (line,) = ax.plot(grid, self.lower, ".", **kwargs)
         upper_style = {**kwargs, "label": "_nolegend_"}
         if "c" not in upper_style:
@@ -244,7 +256,7 @@ class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
     Parameters
     ----------
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Nonempty design grid normalized to Nyquist, including negative frequencies if needed.
+        Nonempty design grid in the units of ``fs``, including negative frequencies if needed.
     max_peak_to_peak : :class:`float`
         Maximum difference between any two sampled delay residuals, in samples.
     desired_delay : :obj:`~numpy.typing.ArrayLike`, default: 0
@@ -252,6 +264,9 @@ class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
     min_magnitude : :class:`float`, default: 0.01
         Strictly positive lower bound on gain-normalized magnitude in the selected
         scope, including the reference sample if supplied.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -266,6 +281,7 @@ class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
         *,
         desired_delay: npt.ArrayLike = 0,
         min_magnitude: float = 0.01,
+        fs: float | None = None,
     ) -> None:
         self.max_peak_to_peak = _delay_limit(max_peak_to_peak, "max_peak_to_peak")
         profile = _real_array(desired_delay, "desired_delay")
@@ -275,6 +291,7 @@ class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
             profile + self.max_peak_to_peak / 2,
             min_magnitude=min_magnitude,
             free_offset=True,
+            fs=fs,
         )
         self.desired_delay = self._values(profile, "desired_delay")
 
@@ -283,7 +300,10 @@ class GroupDelayRippleConstraint(GroupDelayBoundsConstraint):
         from fird.objective import GroupDelayRippleObjective  # noqa: PLC0415
 
         return GroupDelayRippleObjective(
-            self.frequencies, self.desired_delay, min_magnitude=self.min_magnitude
+            self.frequencies * _nyquist(self.fs),
+            self.desired_delay,
+            min_magnitude=self.min_magnitude,
+            fs=self.fs,
         )
 
 
@@ -294,12 +314,15 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
     Parameters
     ----------
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Finite frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        Finite frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
     lower : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, default: 0
         Finite nonnegative lower magnitudes broadcasting to the grid.
     upper : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Finite nonnegative upper magnitudes, no smaller than lower magnitudes.
         Callables receive the frequency array.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -316,8 +339,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         self,
         ax: "Axes | None" = None,
         *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
+        fs: _PlotRate = _UNSET,
         plot_db: bool = False,
         **kwargs: object,
     ) -> None:
@@ -329,9 +351,8 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
-        frequency_scale : :class:`float`, default: :math:`\pi`
-            Multiplier for frequencies normalized to Nyquist.
+            Omit to use the specification rate; pass None for local Nyquist units
+            or a positive sample rate for a physical frequency axis.
         plot_db : :class:`bool`, default: False
             Display decibels instead of linear units.
         **kwargs : :class:`dict`
@@ -339,7 +360,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         ax = _plot_axes(ax)
-        frequency_scale = _frequency_scale(fs, frequency_scale)
+        nyquist = _plot_nyquist(ax, fs, self.fs)
         for values, color, label in (
             (self.lower, "b", "Lower magnitude"),
             (self.upper, "r", "Upper magnitude"),
@@ -347,9 +368,7 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
             options = {"label": label, **kwargs}
             if "c" not in options:
                 options.setdefault("color", color)
-            self._plot_curve(
-                ax, _plot_mag(values, False, plot_db), frequency_scale, options
-            )
+            self._plot_curve(ax, _plot_mag(values, False, plot_db), nyquist, options)
 
     def __init__(
         self,
@@ -357,8 +376,9 @@ class MagnitudeBoundsConstraint(_MagnitudeSpecification, Constraint):
         *,
         lower: npt.ArrayLike | Callable = 0,
         upper: npt.ArrayLike | Callable,
+        fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, 0)
+        super().__init__(frequencies, 0, fs=fs)
         self.lower = self._values(lower, "lower")
         self.upper = self._values(upper, "upper")
         if np.any(self.lower > self.upper):
@@ -409,7 +429,7 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs in :math:`\left[-1,1\right]`. Gaps are unspecified.
+        Ordered nonoverlapping band endpoint pairs; normalized range :math:`\left[-1,1\right]`. Gaps are unspecified.
     lower : :obj:`~numpy.typing.ArrayLike`, default: 0
         Nonnegative lower magnitudes at endpoints, or a scalar. Interpolation
         is in amplitude before conversion to power constraints.
@@ -418,6 +438,9 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
     points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
         Samples per band including endpoints; defaults to 100. At least two
         per band. Both copies of shared endpoints are retained.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -427,12 +450,15 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
         lower: npt.ArrayLike = 0,
         upper: npt.ArrayLike,
         points: Sequence[int] | int | None = None,
+        fs: float | None = None,
     ) -> None:
+        bounds = _real_array(bounds, "bounds") / _nyquist(fs)
         frequencies, lows, _, self._plot_counts = _piecewise_magnitude_samples(
             bounds, lower, None, points
         )
         _, highs, _, _ = _piecewise_magnitude_samples(bounds, upper, None, points)
         super().__init__(frequencies, lower=lows, upper=highs)
+        self._fs = fs
 
 
 class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
@@ -442,7 +468,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
     Parameters
     ----------
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        Sample frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Complex full-response target broadcasting to the frequency grid.
         A callable receives the grid.
@@ -454,6 +480,9 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         Exact circular bounds or a conservative inscribed polygon.
     projection_count : :class:`int`, default: 16
         Number of polygon sides, at least four.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -465,8 +494,9 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         *,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, desired_values, weights)
+        super().__init__(frequencies, desired_values, weights, fs=fs)
         _response_method(method, projection_count)
         self.method = method
         self.projection_count = projection_count
@@ -478,8 +508,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         self,
         ax: "Axes | None" = None,
         *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
+        fs: _PlotRate = _UNSET,
         component: Literal[
             "real", "imag", "magnitude", "phase", "magnitude_bounds"
         ] = "magnitude",
@@ -493,9 +522,8 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
-        frequency_scale : :class:`float`, default: :math:`\pi`
-            Multiplier for frequencies normalized to Nyquist.
+            Omit to use the specification rate; pass None for local Nyquist units
+            or a positive sample rate for a physical frequency axis.
         component : {"real", "imag", "magnitude", "phase", "magnitude_bounds"}
             Plot the real part, imaginary part, magnitude (default), or phase
             in radians of the target. "magnitude_bounds" instead plots the
@@ -506,15 +534,13 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.lines.Line2D.html>`_.
         """
         ax = _plot_axes(ax)
-        frequency_scale = _frequency_scale(fs, frequency_scale)
         if component != "magnitude_bounds":
-            super().plot(
-                ax, frequency_scale=frequency_scale, component=component, **kwargs
-            )
+            super().plot(ax, fs=fs, component=component, **kwargs)
             return
+        nyquist = _plot_nyquist(ax, fs, self.fs)
         magnitude = np.abs(self._target_values())
         radius = self.error_bounds / self.weights
-        frequencies = self.frequencies * frequency_scale
+        frequencies = self.frequencies * nyquist
         (lower,) = ax.plot(
             frequencies, np.maximum(0, magnitude - radius), ".", **kwargs
         )
@@ -602,11 +628,12 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         from fird.objective import ResponseMinimaxObjective  # noqa: PLC0415 -- avoids an import cycle
 
         return ResponseMinimaxObjective(
-            self.frequencies.copy(),
+            self.frequencies * _nyquist(self.fs),
             _deepcopy(self.desired_values),
             self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
+            fs=self.fs,
         )
 
 
@@ -620,7 +647,7 @@ class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
     Parameters
     ----------
     frequency_range : 1D :obj:`~numpy.typing.ArrayLike`
-        Increasing frequency endpoints normalized to Nyquist, in
+        Increasing frequency endpoints in the units of ``fs``; normalized range
         :math:`\left[-1,1\right]`.
     delay : :class:`float`
         Total causal delay in samples. This may be non-integer.
@@ -634,6 +661,9 @@ class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
         Exact circular error constraints, or a conservative inscribed polygon.
     projection_count : :class:`int`, default: 16
         Number of polygon sides when ``method="linear"``.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     See Also
     --------
@@ -662,8 +692,11 @@ class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
         weights: npt.ArrayLike = 1,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
-        frequencies, desired = _fractional_delay_samples(frequency_range, delay, points)
+        frequencies, desired = _fractional_delay_samples(
+            frequency_range, delay, points, fs=fs
+        )
         super().__init__(
             frequencies,
             desired,
@@ -675,18 +708,20 @@ class FractionalDelayConstraint(_DelayTarget, ResponseErrorConstraint):
         self.frequency_range = frequencies[[0, -1]].copy()
         self.delay = float(delay)
         self.points = int(points)
+        self._fs = fs
 
     def to_objective(self) -> "Objective":
         """Return a matching :class:`~fird.objective.FractionalDelayObjective`."""
         from fird.objective import FractionalDelayObjective  # noqa: PLC0415
 
         return FractionalDelayObjective(
-            self.frequency_range,
+            self.frequency_range * _nyquist(self.fs),
             self.delay,
             points=self.points,
             weights=self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
+            fs=self.fs,
         )
 
 
@@ -700,7 +735,7 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
     Parameters
     ----------
     frequency_range : 1D :obj:`~numpy.typing.ArrayLike`
-        Increasing frequency endpoints normalized to Nyquist, in
+        Increasing frequency endpoints in the units of ``fs``; normalized range
         :math:`\left[-1,1\right]`.
     delay : :class:`float`
         Total causal delay in samples. This may be non-integer.
@@ -716,6 +751,9 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
         Exact circular error constraints, or a conservative inscribed polygon.
     projection_count : :class:`int`, default: 16
         Number of polygon sides when ``method="linear"``.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     See Also
     --------
@@ -741,9 +779,10 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
         weights: npt.ArrayLike = 1,
         method: Literal["quadratic", "linear"] = "quadratic",
         projection_count: int = 16,
+        fs: float | None = None,
     ) -> None:
         frequencies, desired = _differentiator_samples(
-            frequency_range, delay, points, order
+            frequency_range, delay, points, order, fs=fs
         )
         super().__init__(
             frequencies,
@@ -757,19 +796,21 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
         self.order = float(order)
         self.delay = float(delay)
         self.points = int(points)
+        self._fs = fs
 
     def to_objective(self) -> "Objective":
         """Return a matching :class:`~fird.objective.DifferentiatorObjective`."""
         from fird.objective import DifferentiatorObjective  # noqa: PLC0415
 
         return DifferentiatorObjective(
-            self.frequency_range,
+            self.frequency_range * _nyquist(self.fs),
             self.delay,
             order=self.order,
             points=self.points,
             weights=self._minimax_weights(),
             method=self.method,
             projection_count=self.projection_count,
+            fs=self.fs,
         )
 
 
@@ -780,13 +821,16 @@ class ResponseLeastSquaresConstraint(Constraint):
     Parameters
     ----------
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Sample frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        Sample frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
     desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
         Complex full-response target, as for :class:`~fird.objective.ResponseLeastSquaresObjective`.
     bound : :class:`float`
         Finite nonnegative bound in squared-error units.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Strictly positive energy weights, entering the sum once.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     _supports_complex_response = True
@@ -814,6 +858,8 @@ class ResponseLeastSquaresConstraint(Constraint):
         desired_values: npt.ArrayLike | Callable,
         bound: float,
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
         from fird.objective import ResponseLeastSquaresObjective  # noqa: PLC0415 -- avoids an import cycle
 
@@ -821,10 +867,16 @@ class ResponseLeastSquaresConstraint(Constraint):
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
         self._objective = ResponseLeastSquaresObjective(
-            frequencies, desired_values, weights
+            frequencies,
+            desired_values,
+            weights,
+            fs=fs,
         )
+        self._fs = fs
 
-    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+    def plot(
+        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
+    ) -> None:
         """
         Plot the target, not the aggregate squared-error bound.
 
@@ -832,11 +884,13 @@ class ResponseLeastSquaresConstraint(Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
+        fs : :class:`float`, optional
+            Omit to use the specification rate, or pass None for local Nyquist units.
         **kwargs : :class:`dict`
             Plot options forwarded to the corresponding least-squares objective.
         """
         ax = _plot_axes(ax)
-        self._objective.plot(ax, **kwargs)
+        self._objective.plot(ax, fs=fs, **kwargs)
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -881,7 +935,7 @@ class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
     rolloff : :class:`float`
         Excess bandwidth in :math:`\left[0,1\right]`.
     frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-        Design frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        Design frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
     bound : :class:`float`
         Finite nonnegative upper bound in squared-error units.
     sps : :class:`int`, default: 2
@@ -892,6 +946,9 @@ class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
         Desired passband amplitude.
     weights : :obj:`~numpy.typing.ArrayLike`, default: 1
         Positive squared-error weights broadcasting to the design grid.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     _objective: "RaisedCosineLeastSquaresObjective"
@@ -906,6 +963,7 @@ class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
         delay: float = 0,
         amplitude: float = 1,
         weights: npt.ArrayLike = 1,
+        fs: float | None = None,
     ) -> None:
         from fird.objective import RaisedCosineLeastSquaresObjective  # noqa: PLC0415
 
@@ -919,7 +977,9 @@ class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
             delay=delay,
             amplitude=amplitude,
             weights=weights,
+            fs=fs,
         )
+        self._fs = fs
 
     def to_objective(self) -> "RaisedCosineLeastSquaresObjective":
         """Return an independent raised-cosine objective with the same metric."""
@@ -935,13 +995,16 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
     dispersion : :class:`float`
         Signed dimensionless K, as for :class:`~fird.objective.ChromaticDispersionObjective`.
     bounds : :class:`tuple` of :class:`float`
-        Integration frequencies normalized to Nyquist, in :math:`\left[-1,1\right]`.
+        Integration frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
     bound : :class:`float`
         Finite nonnegative bound in integrated squared-error units.
     delay : :class:`float`, optional
         Target delay in samples; defaults to half the physical filter order.
     regularization : :class:`float`, default: 0
         Nonnegative normalized full-tap energy penalty, included in the bound.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def target_response(
@@ -974,6 +1037,7 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
         *,
         delay: float | None = None,
         regularization: float = 0,
+        fs: float | None = None,
     ) -> None:
         from fird.objective import ChromaticDispersionObjective  # noqa: PLC0415 -- avoids an import cycle
 
@@ -981,8 +1045,13 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
         self._objective = ChromaticDispersionObjective(
-            dispersion, bounds, delay=delay, regularization=regularization
+            dispersion,
+            bounds,
+            delay=delay,
+            regularization=regularization,
+            fs=fs,
         )
+        self._fs = fs
 
     def to_objective(self) -> "Objective":
         """Return an independent analytic chromatic-dispersion objective."""
@@ -1002,10 +1071,13 @@ class FlatnessConstraint(Constraint):
     Parameters
     ----------
     frequency : :class:`float`
-        Frequency normalized to Nyquist, in :math:`\left[0,1\right]`.
+        Frequency in the units of ``fs``; normalized range :math:`\left[0,1\right]`.
     order : :class:`int`
         Positive highest derivative order. All lower positive orders are
         included, even when some vanish automatically by symmetry.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -1025,16 +1097,19 @@ class FlatnessConstraint(Constraint):
         "order": "Highest derivative order constrained to zero.",
     }
 
-    def __init__(self, frequency: float, order: int) -> None:
+    def __init__(
+        self, frequency: float, order: int, *, fs: float | None = None
+    ) -> None:
+        self._fs = fs
         if (
             not isinstance(frequency, Real)
             or not np.isfinite(frequency)
-            or not 0 <= frequency <= 1
+            or not 0 <= frequency <= _nyquist(fs)
         ):
             raise ValueError("frequency must be finite and in [0, 1]")
         if isinstance(order, bool) or not isinstance(order, Integral) or order < 1:
             raise ValueError("order must be a positive integer")
-        self.frequency = float(frequency)
+        self.frequency = float(frequency) / _nyquist(fs)
         self.order = int(order)
 
     def add_to_problem(
@@ -1114,7 +1189,7 @@ class PiecewiseQuadraticConstraint(Constraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+        Ordered nonoverlapping band endpoint pairs in the units of ``fs``.
     desired_values : :class:`~collections.abc.Sequence` of :class:`float`
         One constant target per band or one value per endpoint for linear
         interpolation within each band.
@@ -1122,6 +1197,9 @@ class PiecewiseQuadraticConstraint(Constraint):
         Finite nonnegative upper bound on the weighted squared-error integral.
     weights : :class:`~collections.abc.Sequence` of :class:`float`, optional
         Nonnegative weights, defaulting to one. One value per band or endpoint.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -1156,15 +1234,22 @@ class PiecewiseQuadraticConstraint(Constraint):
         desired_values: Sequence[float],
         bound: float,
         weights: Sequence[float] | None = None,
+        *,
+        fs: float | None = None,
     ) -> None:
         from fird.objective import PiecewiseQuadraticObjective  # noqa: PLC0415 -- shared formulation avoids an import cycle
 
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
-        self._objective = PiecewiseQuadraticObjective(bounds, desired_values, weights)
+        self._objective = PiecewiseQuadraticObjective(
+            bounds, desired_values, weights, fs=fs
+        )
+        self._fs = fs
 
-    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+    def plot(
+        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
+    ) -> None:
         """
         Plot the target, not the aggregate squared-error bound.
 
@@ -1172,11 +1257,13 @@ class PiecewiseQuadraticConstraint(Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
+        fs : :class:`float`, optional
+            Omit to use the specification rate, or pass None for local Nyquist units.
         **kwargs : :class:`dict`
             Plot options forwarded to the corresponding least-squares objective.
         """
         ax = _plot_axes(ax)
-        self._objective.plot(ax, **kwargs)
+        self._objective.plot(ax, fs=fs, **kwargs)
 
     def add_to_problem(
         self,
@@ -1222,7 +1309,7 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+        Ordered nonoverlapping band endpoint pairs in the units of ``fs``.
     function : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One shared callable or one per band, returning ``(desired, weight)``
         or a scalar target with weight one.
@@ -1231,6 +1318,9 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
     sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, default: 100
         Samples per band including endpoints, with at least two per band.
         An integer applies to every band; a sequence supplies one per band.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -1239,13 +1329,18 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
         function: ResponseFunction | Sequence[ResponseFunction],
         bound: float,
         sample_number: Sequence[int] | int = 100,
+        *,
+        fs: float | None = None,
     ) -> None:
         from fird.objective import FunctionQuadraticObjective  # noqa: PLC0415 -- avoids an import cycle
 
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
         self.bound = float(bound)
-        self._objective = FunctionQuadraticObjective(bounds, function, sample_number)
+        self._objective = FunctionQuadraticObjective(
+            bounds, function, sample_number, fs=fs
+        )
+        self._fs = fs
 
 
 class LinearConstraint(_SampledAmplitudeTarget, Constraint):
@@ -1280,6 +1375,9 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         One desired signed amplitude per frequency.
     deviations : 1D :obj:`~numpy.typing.ArrayLike`
         One allowed amplitude deviation per frequency. Zero imposes equality.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     See Also
     --------
@@ -1297,8 +1395,13 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike,
         deviations: npt.ArrayLike,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self._frequencies = _real_array(frequencies, "frequencies").copy()
+        self._fs = fs
+        self._frequencies = _real_array(frequencies, "frequencies").copy() / _nyquist(
+            fs
+        )
         self._desired_value_points = _real_array(
             desired_values, "desired_values"
         ).copy()
@@ -1396,9 +1499,10 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
                 "keep zero-deviation equalities as separate constraints"
             )
         converted = LinearObjective(
-            self._frequencies,
+            self._frequencies * _nyquist(self.fs),
             self._desired_value_points,
             np.max(self._deviation_points) / self._deviation_points,
+            fs=self.fs,
         )
         converted._response_multiplier = self._response_multiplier
         return converted
@@ -1407,8 +1511,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         self,
         ax: "Axes | None" = None,
         *,
-        fs: float | None = None,
-        frequency_scale: float = np.pi,
+        fs: _PlotRate = _UNSET,
         zero_phase: bool = False,
         desired_line: str | None = "g",
         deviation_line: str | None = "r",
@@ -1422,9 +1525,8 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
         fs : :class:`float`, optional
-            Sample frequency for the horizontal axis. Overrides ``frequency_scale``.
-        frequency_scale : :class:`float`, default: :math:`\pi`
-            Multiply the frequency values (normalized 0 to 1) when plotting.
+            Omit to use the specification rate; pass None for local Nyquist units
+            or a positive sample rate for a physical frequency axis.
         zero_phase : :class:`bool`, default: False
             If plotting the zero-phase magnitude response, i.e., the magnitude
             can take on negative values, set this to True.
@@ -1436,8 +1538,8 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
             If True, plot :math:`20\log_{10}\left|A\left(f\right)\right|` for constraint amplitude :math:`A\left(f\right)`.
         """
         ax = _plot_axes(ax)
-        frequency_scale = _frequency_scale(fs, frequency_scale)
-        grid = np.atleast_1d(self._frequencies) * frequency_scale
+        nyquist = _plot_nyquist(ax, fs, self.fs)
+        grid = np.atleast_1d(self._frequencies) * nyquist
         targets = np.atleast_1d(self._desired_value_points)
         targets = targets.astype(np.result_type(targets, float), copy=False)
         deviations = np.atleast_1d(self._deviation_points)
@@ -1475,7 +1577,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Band endpoint pairs normalized to Nyquist, for example
+        Band endpoint pairs in the units of ``fs``, for example (normalized)
         ``[0, 0.3, 0.5, 1]``. Gaps between bands are unspecified.
     desired_values : :class:`~collections.abc.Sequence` of :class:`float`
         One signed zero-phase amplitude target per endpoint, with the same
@@ -1489,6 +1591,9 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         Equally spaced samples per band, including both endpoints; defaults
         to 100. An integer applies to every band; a sequence supplies one
         count per band. Use at least two samples per band.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     See Also
     --------
@@ -1526,8 +1631,10 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
         desired_values: Sequence[float],
         deviations: Sequence[float],
         points: Sequence[int] | int | None = None,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self._bound_pairs = _linear_band_pairs(bounds)
+        self._bound_pairs = _linear_band_pairs(bounds, fs)
         number_of_bands = len(self._bound_pairs)
         targets = _real_array(desired_values, "desired_values")
         if targets.shape != (len(bounds),):
@@ -1543,6 +1650,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
 
         self._desired_values_pairs = targets.reshape(number_of_bands, 2).copy()
         super().__init__(*self._generate_values())
+        self._fs = fs
 
     def _generate_values(
         self,
@@ -1574,7 +1682,7 @@ class PiecewiseFunctionConstraint(LinearConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Ordered nonoverlapping band endpoint pairs normalized to Nyquist.
+        Ordered nonoverlapping band endpoint pairs in the units of ``fs``.
     functions : :class:`~collections.abc.Callable` or :class:`~collections.abc.Sequence` of :class:`~collections.abc.Callable`
         One shared callable or one per band. Each takes a scalar frequency
         and returns ``(desired, deviation)`` or a desired value with deviation
@@ -1584,6 +1692,9 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         band; a sequence supplies one count per band. Each count must be at
         least two. The spacing in a band is its width divided by the count
         minus one.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     Notes
     -----
@@ -1598,14 +1709,19 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         bounds: Sequence[float],
         functions: ResponseFunction | Sequence[ResponseFunction],
         sample_number: Sequence[int] | int = 100,
+        *,
+        fs: float | None = None,
     ) -> None:
-        bands = _sample_bands(bounds, functions, sample_number)
+        bands = _sample_bands(bounds, functions, sample_number, fs=fs)
         frequencies = np.concatenate([f for f, _ in bands])
         values = np.concatenate([v for _, v in bands])
         super().__init__(frequencies, values[:, 0], values[:, 1])
         self._sampled_bands = bands
+        self._fs = fs
 
-    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+    def plot(
+        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
+    ) -> None:
         """
         Plot sampled limits separately in each band, leaving gaps blank.
 
@@ -1613,12 +1729,17 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
+        fs : :class:`float`, optional
+            Omit to use the specification rate, or pass None for local Nyquist units.
         **kwargs : :class:`dict`
             Additional keyword arguments passed to :meth:`LinearConstraint.plot`.
         """
         ax = _plot_axes(ax)
+        fs = self.fs if fs is _UNSET else fs
         for frequencies, values in self._sampled_bands:
-            LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(ax, **kwargs)
+            LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(
+                ax, fs=fs, **kwargs
+            )
 
 
 class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
@@ -1628,7 +1749,7 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
     Parameters
     ----------
     bounds : :class:`~collections.abc.Sequence` of :class:`float`
-        Band endpoint pairs normalized to Nyquist. Gaps are unspecified.
+        Band endpoint pairs in the units of ``fs``. Gaps are unspecified.
     function : :class:`~collections.abc.Callable`
         Function receiving a scalar normalized frequency and returning a
         tuple ``(desired, deviation)``. A scalar return value specifies the
@@ -1640,6 +1761,9 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         Equally spaced samples per band, including both endpoints; defaults
         to 100. An integer applies to every band; a sequence supplies one
         count per band. Use at least two samples per band.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
 
     See Also
     --------
@@ -1671,12 +1795,16 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         bounds: Sequence[float],
         function: Callable[[float], tuple[float, float]] | Callable[[float], float],
         points: Sequence[int] | int | None = None,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self._bound_pairs = _linear_band_pairs(bounds)
+        self._bound_pairs = _linear_band_pairs(bounds, fs)
         number_of_bands = len(self._bound_pairs)
         self._points = _band_point_counts(points, number_of_bands)
         self._function = function
+        self._function_nyquist = _nyquist(fs)
         super().__init__(*self._generate_values())
+        self._fs = fs
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):
@@ -2021,19 +2149,34 @@ class NyquistRippleConstraint(Constraint):
         Frequencies normalized to symbol-rate Nyquist, between zero and one.
     limit : :class:`float`
         Finite nonnegative maximum absolute error in the normalized alias sum.
+    fs : :class:`float`, optional
+        Symbol rate. Frequency inputs are in Hz when supplied and normalized
+        to symbol-rate Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
-    def __init__(self, m: int, frequencies: npt.ArrayLike, limit: float) -> None:
+    def __init__(
+        self,
+        m: int,
+        frequencies: npt.ArrayLike,
+        limit: float,
+        *,
+        fs: float | None = None,
+    ) -> None:
+        self._fs = fs
         if isinstance(m, bool) or not isinstance(m, Integral) or m <= 0:
             raise ValueError("m must be a positive integer")
         if np.iscomplexobj(frequencies):
             raise ValueError("frequencies must be real")
-        grid = np.array(frequencies, dtype=float, copy=True)
+        grid = np.array(frequencies, dtype=float, copy=True) / _nyquist(fs)
         if grid.ndim != 1 or not grid.size or not np.all((grid >= 0) & (grid <= 1)):
             raise ValueError("frequencies must be a nonempty 1D grid in [0, 1]")
         if not isinstance(limit, Real) or not np.isfinite(limit) or limit < 0:
             raise ValueError("limit must be finite and nonnegative")
         self._m, self._grid, self._limit = int(m), grid, float(limit)
+
+    @property
+    def _clock_fs(self) -> float | None:
+        return None if self.fs is None else self.fs * self._m
 
     def add_to_problem(
         self,
@@ -2467,6 +2610,9 @@ class CICDroopLinearConstraint(LinearConstraint):
         The stopband limit defaults to one when a stopband is specified.
     points : :class:`int`, optional
         Number of equally spaced samples per band, including endpoints.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -2481,6 +2627,7 @@ class CICDroopLinearConstraint(LinearConstraint):
         passband_bound: float | None = None,
         stopband_bound: float = 1,
         points: int = 1000,
+        fs: float | None = None,
     ) -> None:
         bands = _CICBands(
             decimation,
@@ -2491,6 +2638,7 @@ class CICDroopLinearConstraint(LinearConstraint):
             stopband_response=stopband_response,
             pass_value=passband_bound,
             stop_value=stopband_bound,
+            fs=fs,
         )
         frequencies, targets, values, multiplier = bands.samples(
             points, objective=False
@@ -2498,6 +2646,7 @@ class CICDroopLinearConstraint(LinearConstraint):
         super().__init__(frequencies, targets, values)
         self._cic = bands
         self._response_multiplier = multiplier
+        self._fs = fs
 
 
 class CICDroopQuadraticConstraint(Constraint):
@@ -2521,6 +2670,9 @@ class CICDroopQuadraticConstraint(Constraint):
     passband_bound, stopband_bound : :class:`float`, optional
         Independent error limits. A passband requires an explicit bound.
         The stopband limit defaults to one when a stopband is specified.
+    fs : :class:`float`, optional
+        Local sample rate. Frequency inputs are in Hz when supplied and normalized
+        to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
     def __init__(
@@ -2534,6 +2686,7 @@ class CICDroopQuadraticConstraint(Constraint):
         stopband_response: Literal["compensator", "cascade"] = "compensator",
         passband_bound: float | None = None,
         stopband_bound: float = 1,
+        fs: float | None = None,
     ) -> None:
         bands = _CICBands(
             decimation,
@@ -2544,6 +2697,7 @@ class CICDroopQuadraticConstraint(Constraint):
             stopband_response=stopband_response,
             pass_value=passband_bound,
             stop_value=stopband_bound,
+            fs=fs,
         )
         from fird.objective import CICDroopQuadraticObjective  # noqa: PLC0415
 
@@ -2559,6 +2713,7 @@ class CICDroopQuadraticConstraint(Constraint):
                 stopband_weight=1,
             )
             self._constraints.append(objective.to_constraint(bound))
+        self._fs = fs
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -2566,7 +2721,9 @@ class CICDroopQuadraticConstraint(Constraint):
         for constraint in self._constraints:
             constraint.add_to_problem(problem, coefficients, **kwargs)
 
-    def plot(self, ax: "Axes | None" = None, **kwargs: object) -> None:
+    def plot(
+        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
+    ) -> None:
         """
         Plot each band's desired response, not the integrated error bound.
 
@@ -2574,12 +2731,15 @@ class CICDroopQuadraticConstraint(Constraint):
         ----------
         ax : :class:`~matplotlib.axes.Axes`, optional
             Destination axes. Defaults to the current axes.
+        fs : :class:`float`, optional
+            Omit to use the specification rate, or pass None for local Nyquist units.
         **kwargs : :class:`dict`
             Options forwarded to each band plot.
         """
         ax = _plot_axes(ax)
+        fs = self.fs if fs is _UNSET else fs
         for constraint in self._constraints:
-            constraint.plot(ax, **kwargs)
+            constraint.plot(ax, fs=fs, **kwargs)
 
 
 class StepResponseConstraint(Constraint):

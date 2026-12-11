@@ -1,6 +1,8 @@
 Constraint
 ==========
 
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
+
 Constraints specify limits a design must meet independently of its
 :doc:`objective`. Choose a response constraint according to what the mask
 limits: signed amplitude, magnitude, or error relative to a complex target.
@@ -307,7 +309,7 @@ use different axes for the frequency view and the complex-plane view:
    from fird.constraint import ResponseErrorConstraint
 
    limit = ResponseErrorConstraint([-0.5, 0.5], [1j, -1j], 0.1, weights=[1, 2])
-   limit.plot(ax_frequency, component="magnitude_bounds", frequency_scale=1)
+   limit.plot(ax_frequency, component="magnitude_bounds")
    limit.plot_region(1, ax=ax_complex)
 
 The first plot shows the lower and upper magnitudes of each error disk;

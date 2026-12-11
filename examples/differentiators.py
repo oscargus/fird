@@ -37,7 +37,7 @@ for (order, symmetry), axes in zip(
     response = designer.frequency_response(frequencies)
     target = objective.target_response(frequencies)
 
-    objective.plot(axes[0], frequency_scale=1, linestyle="--", label="Target")
+    objective.plot(axes[0], linestyle="--", label="Target")
     designer.plot_frequency_response(axes[0], frequencies, label="Designed", alpha=0.75)
     axes[0].set(
         ylabel=f"Order {order:g}",

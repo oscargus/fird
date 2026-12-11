@@ -74,7 +74,7 @@ print(f"Dense-grid stopband peak: {max(abs(amplitude[frequency >= stop_edge])):.
 
 fig, ax = plt.subplots(layout="constrained")
 ax.plot(frequency, amplitude, label="Factored half-band FIR")
-specification.plot(ax, frequency_scale=1, zero_phase=True, deviation_line="r--")
+specification.plot(ax, zero_phase=True, deviation_line="r--")
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Zero-phase amplitude")
 ax.legend()
 plt.show()

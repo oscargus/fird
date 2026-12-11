@@ -6,6 +6,8 @@ from numbers import Integral
 import numpy as np
 import numpy.typing as npt
 
+from fird._frequency import _nyquist
+
 ResponseFunction = Callable[[float], float | tuple[float, float]]
 
 
@@ -43,15 +45,17 @@ def _real_array(values: npt.ArrayLike, name: str) -> np.ndarray:
     return np.asarray(array, dtype=float)
 
 
-def _frequency_grid(frequencies: npt.ArrayLike) -> np.ndarray:
+def _frequency_grid(frequencies: npt.ArrayLike, fs: float | None = None) -> np.ndarray:
     grid = _real_array(frequencies, "frequencies")
+    if fs is not None:
+        grid = grid / _nyquist(fs)
     if grid.ndim != 1 or not np.all(np.abs(grid) <= 1):
         raise ValueError("frequencies must be a finite 1D array in [-1, 1]")
     return grid
 
 
-def _linear_band_pairs(bounds: Sequence[float]) -> np.ndarray:
-    endpoints = _frequency_grid(bounds)
+def _linear_band_pairs(bounds: Sequence[float], fs: float | None = None) -> np.ndarray:
+    endpoints = _frequency_grid(bounds, fs)
     if not endpoints.size:
         raise ValueError("bounds must be nonempty")
     if endpoints.size % 2:
@@ -126,6 +130,8 @@ class _BandTarget:
 
 
 class _FunctionTarget:
+    _function_nyquist: float = 1.0
+
     def _generate_values(
         self,
     ) -> tuple[npt.NDArray[float], npt.NDArray[float], npt.NDArray[float]]:
@@ -134,7 +140,7 @@ class _FunctionTarget:
         weights = []
         for bounds, points in zip(self._bound_pairs, self._points, strict=True):
             for frequency in np.linspace(*bounds, points):
-                value = self._function(frequency)
+                value = self._function(frequency * self._function_nyquist)
                 target, weight = value if isinstance(value, tuple) else (value, 1)
                 frequencies.append(frequency)
                 targets.append(target)
@@ -142,7 +148,9 @@ class _FunctionTarget:
         return np.asarray(frequencies), np.asarray(targets), np.asarray(weights)
 
     def _callable_amplitudes(self, grid: np.ndarray) -> np.ndarray:
-        outputs = (self._function(frequency) for frequency in grid)
+        outputs = (
+            self._function(frequency * self._function_nyquist) for frequency in grid
+        )
         targets = [value[0] if isinstance(value, tuple) else value for value in outputs]
         amplitudes = _real_array(targets, "desired_values")
         if amplitudes.shape != grid.shape or not np.all(np.isfinite(amplitudes)):
@@ -176,6 +184,7 @@ def _sample_bands(
     functions: ResponseFunction | Sequence[ResponseFunction],
     sample_number: Sequence[int] | int,
     *,
+    fs: float | None = None,
     two_sided: bool = False,
 ) -> list[tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]]:
     """
@@ -194,12 +203,15 @@ def _sample_bands(
     sample_number : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`
         Number of samples per band, including both endpoints. Each count must
         be at least two; a scalar applies to all bands.
+    fs : :class:`float`, optional
+        Sample rate for the band edges and function arguments.
     two_sided : :class:`bool`, default: False
         Allow negative frequencies down to negative Nyquist.
     """
     if np.iscomplexobj(bounds):
         raise ValueError("bounds must be real")
-    endpoints = np.asarray(bounds, dtype=float)
+    nyquist = _nyquist(fs)
+    endpoints = np.asarray(bounds, dtype=float) / nyquist
     if endpoints.ndim != 1 or not endpoints.size or endpoints.size % 2:
         raise ValueError("bounds must be a nonempty, even-length sequence")
     minimum = -1 if two_sided else 0
@@ -233,7 +245,7 @@ def _sample_bands(
         frequencies = np.linspace(lo, hi, count)
         values = []
         for frequency in frequencies:
-            value = function(float(frequency))
+            value = function(float(frequency * nyquist))
             values.append(value if isinstance(value, tuple) else (value, 1))
         if np.iscomplexobj(values):
             raise ValueError(

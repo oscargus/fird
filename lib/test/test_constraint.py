@@ -66,7 +66,7 @@ def test_linear_constraint_owns_sample_arrays() -> None:
     constraint = LinearConstraint(grid, targets, deviations)
     grid[:] = targets[:] = deviations[:] = 0
     axes = Mock()
-    constraint.plot(axes, frequency_scale=1, zero_phase=True)
+    constraint.plot(axes, zero_phase=True)
     target, lower, upper = axes.plot.call_args_list
     np.testing.assert_array_equal(target.args[0], [0.25, 0.75])
     np.testing.assert_array_equal(target.args[1], [-1, 1])
@@ -239,7 +239,7 @@ def test_function_plot_uses_stored_samples_per_band() -> None:
     target = Mock(side_effect=[1, 2, 3, 4, 5])
     constraint = FunctionLinearConstraint([0, 0.2, 0.6, 1], target, points=[2, 3])
     axes = Mock()
-    constraint.plot(axes, frequency_scale=1, deviation_line=None)
+    constraint.plot(axes, deviation_line=None)
     assert target.call_count == 5
     first, second = axes.plot.call_args_list
     np.testing.assert_allclose(first.args[0], [0, 0.2])

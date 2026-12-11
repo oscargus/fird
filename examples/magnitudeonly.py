@@ -51,9 +51,7 @@ assert np.max(abs(response)) < 1.1 + 1e-5
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
 designer.plot_frequency_response(axes[0], frequencies, mode="power", label="Designed")
-objective.plot(
-    axes[0], frequency_scale=1, markersize=2, linewidth=0.6, label="Target power"
-)
+objective.plot(axes[0], markersize=2, linewidth=0.6, label="Target power")
 axes[0].set(
     xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)", ylabel="Normalized power"
 )

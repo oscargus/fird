@@ -113,7 +113,7 @@ for (response_ax, impulse_ax), ((order, variant), (_, _, designer)) in zip(
     axes, designs.items(), strict=True
 ):
     designer.plot_frequency_response(response_ax, mode="db")
-    spec.plot(response_ax, frequency_scale=1, plot_db=True)
+    spec.plot(response_ax, plot_db=True)
     response_ax.set_title(f"Frequency response (order {order}, {variant})")
     designer.plot_impulse_response(impulse_ax)
     impulse_ax.set_title(f"Impulse response (order {order}, {variant})")

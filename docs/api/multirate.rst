@@ -1,6 +1,8 @@
 Multirate FIR signal paths
 ==========================
 
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
+
 :class:`~fird.multirate.MultirateSignal` starts at a single input. Each
 operation returns a new path; reusing a path creates a branch. Unlike
 coefficient upsampling in :ref:`fir-interconnections`, rate changes act on signals.

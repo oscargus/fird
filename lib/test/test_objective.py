@@ -271,7 +271,7 @@ def test_objective_plot_scaling_and_kwargs(kind: str) -> None:
         "function": FunctionLinearObjective([0, 0.5], lambda _: 1),
     }
     axes = Mock()
-    objectives[kind].plot(axes, frequency_scale=100, label="desired")
+    objectives[kind].plot(axes, fs=200, label="desired")
     call = axes.plot.call_args
     assert call.args[0][0] == 0
     assert call.args[0][-1] == 50

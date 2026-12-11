@@ -113,9 +113,7 @@ for designer, label in [
         label=label,
     )
     ax.set_xlabel("Normalized frequency (Nyquist = 1)")
-constraint.plot(
-    ax, frequency_scale=1, plot_db=True, desired_line=None, deviation_line="k--"
-)
+constraint.plot(ax, plot_db=True, desired_line=None, deviation_line="k--")
 ax.set_ylim(-60, 5)
 ax.legend()
 plt.show()

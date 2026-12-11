@@ -76,7 +76,7 @@ def test_sample_number_derives_band_spacing(
 def test_cosine_plot_preserves_curved_target(cls: type, rolloff: float) -> None:
     objective = cls(rolloff)
     ax = Mock()
-    objective.plot(ax, frequency_scale=1, plot_range=True, color="blue")
+    objective.plot(ax, plot_range=True, color="blue")
     for call in ax.plot.call_args_list:
         frequencies, values, _ = call.args
         expected = np.ones_like(frequencies)

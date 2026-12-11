@@ -53,7 +53,7 @@ freqz_fir(
     h31_rounded, freq_unit="fs", fs=2, ax=axins, label="Rounded", style="magnitude"
 )
 freqz_fir(h31, freq_unit="fs", fs=2, ax=axins, label="Continuous", style="magnitude")
-o.plot(axins, frequency_scale=1, plot_db=True, desired_line="k--")
+o.plot(axins, plot_db=True, desired_line="k--")
 axins.set_xlim(0, 0.3)
 axins.set_ylim(-0.04, 0.04)
 axins.xaxis.label.set_visible(False)

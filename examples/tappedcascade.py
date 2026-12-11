@@ -81,7 +81,7 @@ for label, design in [("Supplied subfilter", fixed), ("Joint design", joint)]:
     print("Outer weights:", [float(design.get_coefficients(w)[0]) for w in weights])
     ax.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
 print("Joint subfilter:", joint.get_impulse_response("stage"))
-error.plot(ax, frequency_scale=1, plot_db=True, desired_line="k--", plot_range=True)
+error.plot(ax, plot_db=True, desired_line="k--", plot_range=True)
 ax.set(
     xlim=(0, 1),
     xlabel="Normalized frequency (Nyquist = 1)",

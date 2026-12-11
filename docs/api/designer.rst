@@ -1,6 +1,8 @@
 Designer
 ========
 
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
+
 Use :class:`~fird.designer.FIRDesigner` to choose FIR taps that minimize an
 :doc:`objective` while satisfying each :doc:`constraint`. Choose the tap
 symmetry and coefficient precision when constructing the designer.

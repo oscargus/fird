@@ -119,9 +119,9 @@ print(f"Worst dense-grid measurement-band margin: {margin:.3f} dB")
 assert margin >= 0
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
-mask.plot(axes[0], frequency_scale=nyquist, desired_line=None, deviation_line="r:")
+mask.plot(axes[0], fs=2 * nyquist, desired_line=None, deviation_line="r:")
 axes[0].lines[0].set_label("Design bounds")
-passband.plot(axes[0], frequency_scale=nyquist, label="Passband target")
+passband.plot(axes[0], fs=2 * nyquist, label="Passband target")
 design.plot_frequency_response(
     ax=axes[0], frequencies=offsets, fs=2 * nyquist, label="Designed matched cascade"
 )

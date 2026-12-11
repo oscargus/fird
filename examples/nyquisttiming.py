@@ -84,7 +84,7 @@ for i, (name, objective) in enumerate(zip(["RC", "Flipped"], objectives, strict=
     taps = design.get_impulse_response()
     samples = taps[::sps]
     np.testing.assert_allclose(samples, np.arange(samples.size) == span // 2, atol=1e-8)
-    objective.plot(axes[0], frequency_scale=1, label=name + " target")
+    objective.plot(axes[0], label=name + " target")
     axes[0].plot(
         grid, abs(freqz(taps, worN=np.pi * grid)[1]) / sps, "--", label=name + " fit"
     )

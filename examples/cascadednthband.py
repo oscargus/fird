@@ -56,7 +56,7 @@ for name, order, edge, ax in zip(("A", "B"), (30, 14), (0.6, 0.7), axes, strict=
     design.plot_frequency_response(
         ax, np.linspace(0, 1, 2049), mode="signed", reference_delay=center
     )
-    stopband.plot(ax, frequency_scale=1, desired_line="r--")
+    stopband.plot(ax, desired_line="r--")
     ax.set(ylabel=f"Stage {name} amplitude", xlabel="Stage-local normalized frequency")
 plt.show()
 
@@ -144,7 +144,7 @@ for label, response in [
     peak = np.max(magnitude[frequency >= 0.3])
     print(f"{label}: dense-grid stopband attenuation {-20 * np.log10(peak):.2f} dB")
     spectrum.plot(frequency, 20 * np.log10(np.maximum(magnitude, 1e-8)), label=label)
-stopband.plot(spectrum, frequency_scale=1, desired_line=None, plot_range=True)
+stopband.plot(spectrum, desired_line=None, plot_range=True)
 spectrum.set(
     xlabel="Frequency normalized to output Nyquist", ylabel="Relative magnitude (dB)"
 )

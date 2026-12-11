@@ -51,7 +51,7 @@ print(f"Equalized peak-to-peak delay: {np.ptp(total_delay):.3f} samples")
 
 fig, axes = plt.subplots(3, 1, figsize=(7, 8), layout="constrained")
 designer.plot_frequency_response(axes[0], check, label="Equalized cascade")
-objective.plot(axes[0], frequency_scale=1, label="Plant magnitude", markersize=2)
+objective.plot(axes[0], label="Plant magnitude", markersize=2)
 axes[0].set_ylabel("Magnitude")
 axes[0].legend()
 axes[1].plot(check, plant_delay, label="Plant")
@@ -100,12 +100,12 @@ fig, axes = plt.subplots(3, 1, figsize=(7, 8), layout="constrained")
 equalizer.plot_frequency_response(
     axes[0], fine, scope="designed", label="FIR equalizer"
 )
-mask.plot(axes[0], frequency_scale=1)
+mask.plot(axes[0])
 axes[0].set_ylabel("Magnitude")
 axes[0].legend()
 axes[1].plot(fine, before - (before.min() + before.max()) / 2, label="Plant")
 axes[1].plot(fine, after - (after.min() + after.max()) / 2, label="Equalized cascade")
-ripple.plot(axes[1], frequency_scale=1, label="Relative target")
+ripple.plot(axes[1], label="Relative target")
 axes[1].set(
     xlabel="Normalized frequency (Nyquist = 1)", ylabel="Relative delay (samples)"
 )

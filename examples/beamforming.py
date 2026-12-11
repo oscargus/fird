@@ -59,7 +59,7 @@ axes[0].set(
 )
 axes[0].legend(ncols=2)
 designer.plot_frequency_response(axes[1], np.linspace(-1, 1, 1001))
-objective.plot(axes[1], frequency_scale=1, label="Sidelobe target")
+objective.plot(axes[1], label="Sidelobe target")
 axes[1].set(xlabel="Spatial frequency", ylabel="Magnitude")
 axes[1].legend()
 designer.plot_impulse_response(axes[2])

@@ -7,6 +7,7 @@ import numpy as np
 import numpy.typing as npt
 
 from fird._cascade import _cascade_response, _IIRCascade
+from fird._frequency import _nyquist
 from fird._magnitude import _MagnitudeTarget
 from fird._specification import (
     _BandTarget,
@@ -67,18 +68,29 @@ def _signed_taps(
     return values / gain
 
 
-def _leaves(specs: Iterable) -> Iterable:
+def _spec_leaves(specs: Iterable) -> Iterable:
     for spec in specs:
         if isinstance(spec, _ObjectiveUpperBound):
-            yield from _leaves((spec.objective,))
+            yield from _spec_leaves((spec.objective,))
         elif isinstance(spec, CompoundObjective):
-            yield from _leaves(child for child, _ in spec._terms)
+            yield from _spec_leaves(child for child, _ in spec._terms)
         elif isinstance(spec, MinimaxObjective):
-            yield from _leaves(spec._objectives)
+            yield from _spec_leaves(spec._objectives)
         else:
-            inner = getattr(spec, "_objective", spec)
-            if hasattr(inner, "target_response"):
-                yield inner
+            yield getattr(spec, "_objective", spec)
+
+
+def _leaves(specs: Iterable) -> Iterable:
+    return (leaf for leaf in _spec_leaves(specs) if hasattr(leaf, "target_response"))
+
+
+def _common_fs(specs: Iterable) -> float | None:
+    rates = {
+        leaf._clock_fs
+        for leaf in _spec_leaves(specs)
+        if getattr(leaf, "fs", None) is not None
+    }
+    return rates.pop() if len(rates) == 1 else None
 
 
 def _default_error_specs(objectives: Iterable, constraints: Iterable) -> tuple:
@@ -94,7 +106,7 @@ def _bands(spec: object) -> np.ndarray:
     if getattr(spec, "_plot_counts", None) is not None:
         chunks = np.split(spec.frequencies, spec._plot_counts.cumsum()[:-1])
         return np.array([f[[0, -1]] for f in chunks])
-    for name in ("frequency_range", "frequency_bounds", "bounds"):
+    for name in ("frequency_range", "_frequency_bounds", "bounds"):
         if hasattr(spec, name):
             return np.asarray(getattr(spec, name)).reshape(-1, 2)
     return np.empty((0, 2))
@@ -136,10 +148,12 @@ def _weights(  # noqa: PLR0911 -- band, sampled, and callable specifications sto
             [row[3] for row in reversed(_cic_rows(spec))],
         )
     if isinstance(spec, _FunctionTarget) and hasattr(spec, "_weight_points"):
-        values = [spec._function(x) for x in f]
+        values = [spec._function(x * spec._function_nyquist) for x in f]
         return np.array([v[1] if isinstance(v, tuple) else 1 for v in values])
     if getattr(spec, "_weight_function", None) is not None:
-        return spec._values(spec._weight_function(f), "weights", f.shape)
+        return spec._values(
+            spec._weight_function(f * _nyquist(spec.fs)), "weights", f.shape
+        )
     if hasattr(spec, "_weights") and len(bands):
         weights = np.ones_like(f)
         for (lo, hi), w in zip(bands, spec._weights, strict=True):
@@ -172,6 +186,7 @@ def _evaluate(
     frequencies: npt.ArrayLike | None,
     target: npt.ArrayLike | Callable | None,
     *,
+    nyquist: float,
     weighted: bool,
     response: Callable,
     signed: Callable | None,
@@ -225,7 +240,8 @@ def _evaluate(
         else:
             target = spec.target_response(f)
     elif callable(target):
-        target = target(f) if mu is None else target(f[:, None], mu[None, :])
+        grid = f * nyquist
+        target = target(grid) if mu is None else target(grid[:, None], mu[None, :])
     if isinstance(spec, (_BandTarget, _SampledAmplitudeTarget, _FunctionTarget)):
         if signed is None:
             raise ValueError("Signed amplitude requires a linear-phase FIR output")
@@ -278,6 +294,7 @@ def _error_data(
     frequencies: npt.ArrayLike | None,
     target: npt.ArrayLike | Callable | None,
     *,
+    nyquist: float,
     weighted: bool,
     response: Callable,
     signed: Callable | None = None,
@@ -285,6 +302,8 @@ def _error_data(
     base_delay: float | None = None,
     physical_order: int | None = None,
 ) -> _ErrorData:
+    if frequencies is not None:
+        frequencies = np.asarray(frequencies) / nyquist
     if spec is not None:
         candidates = list(_leaves([spec]))
         if not candidates:
@@ -304,6 +323,7 @@ def _error_data(
                 candidate,
                 frequencies,
                 target,
+                nyquist=nyquist,
                 weighted=weighted,
                 response=response,
                 signed=signed,

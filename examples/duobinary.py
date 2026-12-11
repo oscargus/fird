@@ -49,7 +49,7 @@ np.testing.assert_allclose(received[instants], expected, atol=1e-8)
 
 fig, axes = plt.subplots(3, 1, figsize=(7, 8), layout="constrained")
 designer.plot_frequency_response(axes[0], grid)
-objective.plot(axes[0], frequency_scale=1)
+objective.plot(axes[0])
 axes[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 designer.plot_impulse_response(axes[1])
 axes[2].plot(received, label="Pulse-shaped sequence")

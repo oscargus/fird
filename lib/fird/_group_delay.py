@@ -63,8 +63,11 @@ class _GroupDelaySpec:
         min_magnitude: float,
         free_offset: bool,
         reference_frequency: float | None,
+        *,
+        fs: float | None = None,
     ) -> None:
-        self.frequencies = _frequency_grid(frequencies).copy()
+        self._fs = fs
+        self.frequencies = _frequency_grid(frequencies, fs).copy()
         if not self.frequencies.size:
             raise ValueError("frequencies must be nonempty")
         self.min_magnitude = _delay_limit(min_magnitude, "min_magnitude")
@@ -77,7 +80,7 @@ class _GroupDelaySpec:
                 raise ValueError(
                     "free_offset and reference_frequency are mutually exclusive"
                 )
-            reference_frequency = float(_frequency_grid([reference_frequency])[0])
+            reference_frequency = float(_frequency_grid([reference_frequency], fs)[0])
         self.free_offset = free_offset
         self.reference_frequency = reference_frequency
 

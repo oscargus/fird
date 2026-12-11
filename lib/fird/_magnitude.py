@@ -13,6 +13,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults, TerminationCondition
 from scipy.signal import minimum_phase
 
+from fird._frequency import _nyquist
 from fird._response import _diagonal_quadratic
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
@@ -76,10 +77,13 @@ class _MagnitudeSpecification:
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike | Callable,
         weights: npt.ArrayLike = 1,
+        *,
+        fs: float | None = None,
     ) -> None:
+        self._fs = fs
         if np.iscomplexobj(frequencies):
             raise ValueError("frequencies must be real")
-        self.frequencies = np.array(frequencies, dtype=float, copy=True)
+        self.frequencies = np.array(frequencies, dtype=float, copy=True) / _nyquist(fs)
         if (
             self.frequencies.ndim != 1
             or not self.frequencies.size
@@ -99,12 +103,12 @@ class _MagnitudeSpecification:
     _plot_counts: np.ndarray | None = None
 
     def _plot_curve(
-        self, ax: "Axes", values: np.ndarray, frequency_scale: float, kwargs: dict
+        self, ax: "Axes", values: np.ndarray, nyquist: float, kwargs: dict
     ) -> None:
         style = "." if self._plot_counts is None else ".-"
         splits = [] if self._plot_counts is None else self._plot_counts.cumsum()[:-1]
         for x, y in zip(
-            np.split(self.frequencies * frequency_scale, splits),
+            np.split(self.frequencies * nyquist, splits),
             np.split(values, splits),
             strict=True,
         ):
@@ -116,7 +120,9 @@ class _MagnitudeSpecification:
     def _values(
         self, values: npt.ArrayLike | Callable, name: str, shape: tuple | None = None
     ) -> np.ndarray:
-        values = values(self.frequencies) if callable(values) else values
+        values = (
+            values(self.frequencies * _nyquist(self.fs)) if callable(values) else values
+        )
         if np.iscomplexobj(values):
             raise ValueError(f"{name} must be real")
         values = np.array(
@@ -158,7 +164,9 @@ class _MagnitudeTarget(_MagnitudeSpecification):
             return result
         if self._target_function is not None:
             return self._values(
-                self._target_function(grid), "desired_values", grid.shape
+                self._target_function(grid * _nyquist(self.fs)),
+                "desired_values",
+                grid.shape,
             )
         return self.desired_values[_sample_indices(grid, self.frequencies)]
 
