@@ -103,3 +103,62 @@ def test_identity_restricted_to_symmetric_prototype() -> None:
     algorithm.verify(2, "even")
     with pytest.raises(ValueError, match="transfer residual"):
         algorithm.verify(2, "none")
+
+
+def test_verify_missing_output_phase() -> None:
+    algorithm = ffa2()
+    with pytest.raises(ValueError, match="one output per phase"):
+        replace(algorithm, outputs=algorithm.outputs[:-1]).verify()
+
+
+def test_fastfir_invalid_prototype_dimensions() -> None:
+    algorithm = ffa2()
+    with pytest.raises(ValueError, match="requires a prototype length"):
+        algorithm.verify(symmetry="even")
+    with pytest.raises(ValueError, match="length must be positive"):
+        algorithm.verify(length=0)
+    with pytest.raises(ValueError, match="invalid prototype length"):
+        algorithm.branch_symmetries(0)
+    with pytest.raises(ValueError, match="count must be positive"):
+        phases(0)
+
+
+def test_fastfir_unrecognized_options() -> None:
+    with pytest.raises(ValueError, match="variant must be"):
+        ffa2("sum")
+    with pytest.raises(ValueError, match="unknown branch cost"):
+        FastFIRObjective(ffa2(), metric="adders")
+    with pytest.raises(ValueError, match="unknown subfilter form"):
+        ffa2().multiplier_groups(6, form="symmetric")
+
+
+def test_fastfir_spt_requires_quantization() -> None:
+    with pytest.raises(ValueError, match="fixed-point real FIR"):
+        FastFIRBoundSolver(ffa2(), BoundSolver(4))
+    with pytest.raises(ValueError, match="fixed-point branch coefficients"):
+        FIRDesigner(4, FastFIRObjective(ffa2()))
+
+
+def test_fastfir_rejects_missing_or_stale_prototype_bounds() -> None:
+    algorithm = ffa2()
+    with pytest.raises(
+        ValueError, match="finite prototype coefficient bounds required"
+    ):
+        FIRDesigner(3, FastFIRObjective(algorithm), fractional_bits=2)
+    box = Bound(lower=1, upper=1)
+    prototype = BoundSolver(1, bounds=box, fractional_bits=0)
+    prototype.solve()
+    branches = FastFIRBoundSolver(algorithm, prototype)
+    branches.solve()
+    objective = FastFIRObjective(algorithm, branch_bounds=branches)
+    with pytest.raises(ValueError, match="branch bounds do not match prototype"):
+        FIRDesigner(3, objective, bounds=box, fractional_bits=0)
+    with pytest.raises(ValueError, match="inconsistent prototype and branch bounds"):
+        FIRDesigner(1, objective, bounds=Bound(lower=-1, upper=-1), fractional_bits=0)
+
+
+def test_fastfir_objective_requires_real_filter_model() -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(2))
+    with pytest.raises(ValueError, match="requires a real FIR designer"):
+        FastFIRObjective(ffa2()).expression(model, model.taps)

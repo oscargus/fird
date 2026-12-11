@@ -310,3 +310,16 @@ def test_appsi_logging_routing_and_restoration(capsys: pytest.CaptureFixture) ->
     assert capsys.readouterr().out == ""
     assert solver.config.value() == original_config
     assert dict(solver.options) == original_options
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("glpk", "whole seconds"), ("custom", "not supported for solver")],
+)
+def test_time_limit_rejected_before_solver_call(name: str, message: str) -> None:
+    solver = Mock()
+    solver.name = name
+    solver.options = {}
+    with pytest.raises(ValueError, match=message):
+        _designer("fir").solve(solver, max_time=0.25)
+    solver.solve.assert_not_called()

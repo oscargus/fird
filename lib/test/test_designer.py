@@ -264,3 +264,108 @@ def test_invalid_initial_coefficients(invalid: list) -> None:
     designer = FIRDesigner(0, LinearObjective([0], [1], [1]))
     with pytest.raises(ValueError, match="initial_coefficients"):
         designer.solve(initial_coefficients=invalid)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"coefficient_domain": "complex"}, {"phase": "minimum", "symmetry": "none"}],
+)
+def test_negative_order_rejected_before_model_build(options: dict) -> None:
+    with pytest.raises(ValueError, match="filter_order must be a nonnegative integer"):
+        FIRDesigner(-1, L1CoefficientsObjective(), **options)
+
+
+def test_swapped_objective_and_constraint() -> None:
+    objective = LinearObjective([0], [1], [1])
+    limit = L1CoefficientsConstraint(1)
+    with pytest.raises(TypeError, match="objective must be an Objective"):
+        FIRDesigner(4, limit)
+    with pytest.raises(
+        TypeError, match="constraints must contain Constraint instances"
+    ):
+        FIRDesigner(4, objective, [limit, objective])
+
+
+def test_complex_design_rejects_adaptive_gain_and_hardware_cost() -> None:
+    with pytest.raises(ValueError, match="requires fixed gain"):
+        FIRDesigner(
+            4,
+            L1CoefficientsObjective(),
+            coefficient_domain="complex",
+            unity_gain=False,
+            fractional_bits=4,
+        )
+    designer = FIRDesigner(4, L1CoefficientsObjective(), coefficient_domain="complex")
+    with pytest.raises(
+        ValueError, match="Hardware costs are not defined for complex taps"
+    ):
+        designer.hardware_cost_breakdown()
+
+
+def test_designer_rejects_unknown_scope_or_invalid_grid() -> None:
+    designer = FIRDesigner(4, L1CoefficientsObjective())
+    with pytest.raises(ValueError, match="frequencies must be nonempty"):
+        designer.group_delay([])
+    with pytest.raises(ValueError, match="finite 1D array"):
+        designer.frequency_response([0, 0.5, 1.1])
+    for evaluate in (
+        designer.group_delay,
+        designer.frequency_response,
+        designer.response_error,
+    ):
+        with pytest.raises(ValueError, match="scope must be"):
+            evaluate([0.5], scope="cascade")
+    with pytest.raises(IndexError, match="tap index out of range"):
+        designer.coefficient_components(5)
+
+
+def test_nyquist_constraint_cannot_set_missing_output_center() -> None:
+    with pytest.raises(ValueError, match="Total Nyquist center is structurally zero"):
+        FIRDesigner(
+            1,
+            L1CoefficientsObjective(),
+            total_constraints=NyquistConstraint(2),
+            period=2,
+        )
+
+
+@pytest.mark.parametrize(
+    ("options", "error", "message"),
+    [
+        ({"phase": "linear"}, ValueError, "phase must be"),
+        ({"even_symmetry": "even"}, TypeError, "even_symmetry must be a bool"),
+        ({"unity_gain": 2}, TypeError, "unity_gain must be a bool"),
+    ],
+)
+def test_designer_distinguishes_flags_from_mode_and_gain(
+    options: dict, error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message):
+        FIRDesigner(4, L1CoefficientsObjective(), **options)
+
+
+def test_total_nyquist_rejects_complex_cascade() -> None:
+    with pytest.raises(
+        ValueError, match="Total tap constraints require a finite real cascade"
+    ):
+        FIRDesigner(
+            2,
+            L1CoefficientsObjective(),
+            total_constraints=NyquistConstraint(2),
+            cascade_filter=[0.25j, 1, 0.25j],
+        )
+
+
+def test_frequency_response_rejects_missing_known_cascade_taps() -> None:
+    designer = FIRDesigner(
+        0, L1CoefficientsObjective(), cascade_filter=[], bounds=Bound(lower=1, upper=1)
+    )
+    with pytest.raises(
+        ValueError, match="cascade_filter must be a nonempty finite 1D array"
+    ):
+        designer.frequency_response([0, 0.5])
+
+
+def test_nonzero_count_rejects_norm_instead_of_count_mode() -> None:
+    with pytest.raises(ValueError, match="count_mode must be"):
+        MaxNonzeroCoefficientsObjective(count_mode="l1")

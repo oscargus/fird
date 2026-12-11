@@ -7,12 +7,23 @@ import pytest
 
 from fird.designer import FIRDesigner
 from fird.objective import (
+    ChromaticDispersionObjective,
+    ComplexityObjective,
+    CompoundObjective,
     FunctionLinearObjective,
+    GroupDelayMinimaxObjective,
+    L1CoefficientsObjective,
     LinearObjective,
+    MagnitudeMinimaxObjective,
+    MaxNonzeroCoefficientsObjective,
+    Objective,
     PiecewiseLinearObjective,
     PiecewiseQuadraticObjective,
+    RaisedCosineLeastSquaresObjective,
     RaisedCosineLinearObjective,
+    ResponseLeastSquaresObjective,
     RootRaisedCosineLinearObjective,
+    StepResponseObjective,
 )
 
 
@@ -265,3 +276,119 @@ def test_objective_plot_scaling_and_kwargs(kind: str) -> None:
     assert call.args[0][0] == 0
     assert call.args[0][-1] == 50
     assert call.kwargs["label"] == "desired"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"bounds": [-0.8]}, "bounds must be an increasing finite pair"),
+        ({"dispersion": np.nan}, "dispersion must be finite"),
+        ({"delay": np.inf}, "delay must be finite"),
+        ({"regularization": -0.01}, "regularization must be finite and nonnegative"),
+    ],
+)
+def test_dispersion_specification_errors(options: dict, message: str) -> None:
+    settings = {"dispersion": 0.5, "bounds": [-0.8, 0.8], **options}
+    with pytest.raises(ValueError, match=message):
+        ChromaticDispersionObjective(**settings)
+
+
+def test_implicit_dispersion_target_requires_filter_order() -> None:
+    objective = ChromaticDispersionObjective(0.5, [-0.8, 0.8])
+    with pytest.raises(
+        ValueError, match="physical_order is required for implicit delay"
+    ):
+        objective.target_response([0, 0.5])
+
+
+def test_unsupported_objective_conversion() -> None:
+    objective = CompoundObjective([LinearObjective([0], [1], [1])])
+    with pytest.raises(
+        TypeError, match="Cannot convert CompoundObjective to Constraint"
+    ):
+        objective.to_constraint(1)
+
+
+@pytest.mark.parametrize(
+    ("objective", "message"),
+    [
+        (L1CoefficientsObjective(), "L1_coefficients must be provided"),
+        (MaxNonzeroCoefficientsObjective(), "Linf_coefficients must be provided"),
+        (ComplexityObjective(), "Linf_coefficients must be provided"),
+        (
+            ResponseLeastSquaresObjective([0], 1),
+            "sampled response specifications require FIRDesigner",
+        ),
+        (
+            GroupDelayMinimaxObjective([0.25], 2),
+            "group delay specifications require an FIRDesigner",
+        ),
+        (ChromaticDispersionObjective(1, [-1, 1]), "requires FIRDesigner"),
+        (MagnitudeMinimaxObjective([0], 1), "requires standalone magnitude bisection"),
+    ],
+)
+def test_objective_on_custom_model_missing_required_context(
+    objective: Objective, message: str
+) -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(2))
+    with pytest.raises(ValueError, match=message):
+        objective.expression(model, model.taps)
+
+
+@pytest.mark.parametrize(
+    ("objective", "message"),
+    [
+        (
+            ResponseLeastSquaresObjective([0], 1),
+            "sampled response specifications require fixed gain",
+        ),
+        (ChromaticDispersionObjective(1, [-1, 1]), "requires fixed gain"),
+    ],
+)
+def test_response_expression_cannot_use_an_adaptive_gain_model(
+    objective: Objective, message: str
+) -> None:
+    designer = FIRDesigner(
+        2, L1CoefficientsObjective(), fractional_bits=3, unity_gain=False
+    )
+    with pytest.raises(ValueError, match=message):
+        objective.expression(designer.problem, designer.problem.FilterTap)
+
+
+def test_dispersion_cannot_ignore_known_cascade() -> None:
+    with pytest.raises(ValueError, match="does not support cascade_filter"):
+        FIRDesigner(
+            2,
+            ChromaticDispersionObjective(1, [-1, 1]),
+            cascade_filter=[0.25, 0.5, 0.25],
+        )
+
+
+def test_analytic_quadratic_rejects_invalid_expression_inputs() -> None:
+    objective = PiecewiseQuadraticObjective([0, 0.4], [1])
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var([-1, 0, 1])
+    with pytest.raises(
+        ValueError, match="coefficients must have nonnegative integer indices"
+    ):
+        objective.expression(model, model.taps)
+    with pytest.raises(ValueError, match="gain must be finite and positive"):
+        objective.expression(model, model.taps, gain=0)
+    with pytest.raises(ValueError, match="cascade_filter must be a finite, nonempty"):
+        objective.expression(model, model.taps, cascade_filter=[])
+
+
+def test_raised_cosine_and_step_response_limits() -> None:
+    with pytest.raises(ValueError, match="delay and amplitude must be finite"):
+        RaisedCosineLeastSquaresObjective(0.25, [0, 0.5], delay=np.nan)
+    with pytest.raises(ValueError, match="bound must be finite and nonnegative"):
+        StepResponseObjective([1, 3], [0.5, 1]).to_constraint(-0.1)
+
+
+def test_response_callable_undefined_off_design_grid() -> None:
+    objective = ResponseLeastSquaresObjective(
+        [0, 1], lambda f: np.where(f == 0.5, np.nan, 1)
+    )
+    with pytest.raises(ValueError, match="desired_values must be finite"):
+        objective.target_response([0, 0.5, 1])

@@ -6,14 +6,24 @@ import pytest
 
 from fird.bound import Bound
 from fird.constraint import (
+    ChromaticDispersionConstraint,
     FunctionLinearConstraint,
+    FunctionQuadraticConstraint,
+    GroupDelayBoundsConstraint,
+    HammingDistanceConstraint,
+    L1CoefficientsConstraint,
     LinearConstraint,
     NyquistConstraint,
     NyquistRippleConstraint,
     PiecewiseLinearConstraint,
+    ResponseErrorConstraint,
+    ResponseLeastSquaresConstraint,
+    SharingConstraint,
+    SPTTermConstraint,
+    StepResponseConstraint,
 )
 from fird.designer import FIRDesigner
-from fird.objective import LinearObjective
+from fird.objective import LinearObjective, MinimaxObjective
 
 
 @pytest.mark.parametrize(
@@ -299,3 +309,128 @@ def test_nyquist_ripple_rejects_invalid_specs(
         ValueError, match=r"positive integer|nonempty 1D grid|finite and nonnegative"
     ):
         NyquistRippleConstraint(m, grid, limit)
+
+
+@pytest.mark.parametrize("field", ["desired_values", "weights", "error_bounds"])
+def test_response_error_rejects_missing_sample(field: str) -> None:
+    frequencies = [-0.8, -0.2, 0.2, 0.8]
+    samples = {
+        "desired_values": [0, -1j, 1j, 0],
+        "weights": [2, 1, 1, 2],
+        "error_bounds": [0.01, 0.05, 0.05, 0.01],
+    }
+    samples[field].pop()
+    with pytest.raises(
+        ValueError, match=f"{field} must broadcast to the frequency grid"
+    ):
+        ResponseErrorConstraint(frequencies, **samples)
+
+
+@pytest.mark.parametrize("field", ["lower", "upper"])
+def test_group_delay_rejects_missing_limit(field: str) -> None:
+    limits = {"lower": [2.8, 2.9, 2.8], "upper": [3.2, 3.1, 3.2]}
+    limits[field].pop()
+    with pytest.raises(ValueError, match="broadcast"):
+        GroupDelayBoundsConstraint([0.1, 0.3, 0.5], **limits)
+
+
+def test_group_delay_rejects_reversed_last_interval() -> None:
+    with pytest.raises(ValueError, match="lower delay must not exceed upper delay"):
+        GroupDelayBoundsConstraint([0.1, 0.3, 0.5], [2, 2, 3], [3, 3, 2])
+
+
+def test_group_delay_conversion_with_one_exact_sample() -> None:
+    constraint = GroupDelayBoundsConstraint([0, 0.5], lower=[3, 2.9], upper=[3, 3.1])
+    with pytest.raises(ValueError, match="keep exact delays as separate constraints"):
+        constraint.to_objective()
+
+
+def test_response_error_rejects_negative_stopband_tolerance() -> None:
+    with pytest.raises(ValueError, match="error_bounds must be nonnegative"):
+        ResponseErrorConstraint([0, 0.8], [1, 0], [0.01, -0.001])
+
+
+def test_negative_squared_error_budget() -> None:
+    with pytest.raises(ValueError, match="bound must be finite and nonnegative"):
+        ResponseLeastSquaresConstraint([0, 0.8], [1, 0], -0.01)
+    with pytest.raises(ValueError, match="bound must be finite and nonnegative"):
+        ChromaticDispersionConstraint(0.5, [-0.8, 0.8], -0.01)
+    with pytest.raises(ValueError, match="bound must be finite and nonnegative"):
+        FunctionQuadraticConstraint([0, 1], np.cos, -0.01)
+
+
+def test_l1_constraint_requires_auxiliary_variables() -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(3))
+    with pytest.raises(ValueError, match="L1_coefficients must be provided"):
+        L1CoefficientsConstraint(2).add_to_problem(model, model.taps)
+
+
+def test_minimax_bound_rejects_unbounded_budget_and_adaptive_gain() -> None:
+    objective = MinimaxObjective([LinearObjective([0], [1], [1])])
+    with pytest.raises(ValueError, match="Objective bound must be finite"):
+        objective.to_constraint(np.inf)
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(3))
+    model.GainScale = pyo.Var()
+    with pytest.raises(ValueError, match="does not support adaptive gain"):
+        objective.to_constraint(1).add_to_problem(model, model.taps)
+
+
+@pytest.mark.parametrize(
+    ("cascade", "message"),
+    [
+        ([0.25, np.nan, 0.25], "finite real vector"),
+        ([0.25, 0.5], "symmetric FIR stages"),
+        ([0.5, 0.5], "integer pulse center"),
+    ],
+)
+def test_nyquist_ripple_rejects_incompatible_cascade(
+    cascade: list[float], message: str
+) -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(3))
+    constraint = NyquistRippleConstraint(2, [0, 0.5, 1], 0.01)
+    with pytest.raises(ValueError, match=message):
+        constraint.add_to_problem(
+            model, model.taps, odd_order=False, cascade_filter=cascade
+        )
+
+
+def test_nyquist_ripple_rejects_phasors_instead_of_frequencies() -> None:
+    with pytest.raises(ValueError, match="frequencies must be real"):
+        NyquistRippleConstraint(2, np.exp(1j * np.pi * np.array([0, 0.5, 1])), 0.01)
+
+
+def test_sharing_constraint_requires_config_object() -> None:
+    with pytest.raises(TypeError, match="config must be a SharingConfig"):
+        SharingConstraint(4, config={"max_candidates": 20})
+
+
+def test_hamming_budget_arguments() -> None:
+    with pytest.raises(ValueError, match="max_distance must be a nonnegative integer"):
+        HammingDistanceConstraint(-1)
+    with pytest.raises(TypeError, match="whole_filter must be a bool"):
+        HammingDistanceConstraint(2, whole_filter="false")
+
+
+def test_constraints_require_at_least_one_limit() -> None:
+    with pytest.raises(ValueError, match="supply max_terms or per_coefficient_terms"):
+        SPTTermConstraint()
+    with pytest.raises(ValueError, match="supply a lower or upper step bound"):
+        StepResponseConstraint([0, 2, 4])
+
+
+@pytest.mark.parametrize(
+    ("upper", "message"),
+    [
+        ([1, np.nan, 1], "step specifications must be finite"),
+        ([1, 1j, 1], "step specifications must be real"),
+        ([1, 1], "broadcast"),
+    ],
+)
+def test_step_response_rejects_incomplete_or_nonreal_envelope(
+    upper: list, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        StepResponseConstraint([0, 4, 8], upper=upper)

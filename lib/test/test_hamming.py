@@ -65,3 +65,15 @@ def test_slack_budget_reports_exact_cost_without_minimization() -> None:
     assert (
         sum(pyo.value(value) for value in designer.problem.Hamming._edges.values()) == 4
     )
+
+
+def test_hamming_word_must_represent_the_bounded_taps() -> None:
+    with pytest.raises(ValueError, match="exclude all representable Hamming words"):
+        FIRDesigner(
+            2,
+            HammingDistanceObjective(),
+            fractional_bits=3,
+            bounds=Bound(lower=1, upper=1.5),
+        )
+    with pytest.raises(TypeError, match="whole_filter must be a bool"):
+        HammingDistanceObjective(whole_filter="false")

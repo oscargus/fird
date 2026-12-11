@@ -3,6 +3,7 @@ import pyomo.environ as pyo
 import pytest
 from matplotlib.figure import Figure
 
+from fird._plot import _plot_response
 from fird.bound import Bound
 from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
@@ -122,3 +123,113 @@ def test_objective_precedence_and_constraint_fallback() -> None:
             designer.response_error(), [0 if cost is objective else 1]
         )
         np.testing.assert_allclose(designer.response_error(spec=limit), [1])
+
+
+def test_coefficient_only_design_requires_explicit_target_and_grid() -> None:
+    cost = L2CoefficientsObjective()
+    designer = FIRDesigner(0, cost, bounds=Bound(lower=1, upper=1))
+    with pytest.raises(ValueError, match="No response target or weights"):
+        designer.response_error([0, 0.5])
+    with pytest.raises(
+        ValueError, match="Selected specification has no response target"
+    ):
+        designer.response_error([0, 0.5], spec=cost)
+    with pytest.raises(ValueError, match="Supply frequencies"):
+        designer.response_error(target=1)
+    with pytest.raises(ValueError, match="frequencies must be nonempty"):
+        designer.response_error([], target=1)
+
+
+def test_signed_error_target_must_be_finite_and_real() -> None:
+    designer = FIRDesigner(
+        0, LinearObjective([0, 1], [1, 0], [1, 1]), bounds=Bound(lower=1, upper=1)
+    )
+    with pytest.raises(ValueError, match="Target is undefined"):
+        designer.response_error(target=[1, np.nan])
+    with pytest.raises(ValueError, match="requires a real target"):
+        designer.response_error(target=[1, 1j])
+
+
+def test_objectives_on_different_grids_require_explicit_selection() -> None:
+    low = LinearObjective([0, 0.2], [1, 1], [1, 1])
+    high = LinearObjective([0.8, 1], [0, 0], [2, 2])
+    designer = FIRDesigner(0, low + high, bounds=Bound(lower=1, upper=1))
+    with pytest.raises(ValueError, match="No unique target on this grid"):
+        designer.response_error([0.2])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"fs": 0}, "fs must be positive and finite"),
+        ({"mode": "amplitude"}, "Unknown frequency response mode"),
+        (
+            {"mode": "phase", "reference_delay": 1},
+            "reference_delay is only used for signed amplitude",
+        ),
+        (
+            {"mode": "signed", "reference_delay": np.nan},
+            "signed amplitude requires a finite reference_delay",
+        ),
+        (
+            {"mode": "signed", "reference_delay": 0},
+            "response is not real after removing the reference delay",
+        ),
+    ],
+)
+def test_frequency_plot_rejects_invalid_units_and_phase_reference(
+    options: dict, message: str
+) -> None:
+    designer = FIRDesigner(2, L2CoefficientsObjective(), bounds=Bound(lower=1, upper=1))
+    with pytest.raises(ValueError, match=message):
+        designer.plot_frequency_response(Figure().subplots(), [0.25], **options)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"x_offset": -0.1}, "x_offset must be finite and nonnegative"),
+        ({"x_shift": np.nan}, "x_shift must be finite"),
+    ],
+)
+def test_impulse_plot_rejects_invalid_offsets(options: dict, message: str) -> None:
+    designer = FIRDesigner(0, L2CoefficientsObjective(), bounds=Bound(lower=1, upper=1))
+    with pytest.raises(ValueError, match=message):
+        designer.plot_impulse_response(Figure().subplots(), **options)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"over_delays": "mean"}, "over_delays must be each or peak"),
+        ({"view": "phase"}, "view must be"),
+        (
+            {"view": "real", "over_delays": "peak"},
+            "Peak over delays requires absolute error",
+        ),
+    ],
+)
+def test_farrow_error_plot_rejects_incompatible_views(
+    options: dict, message: str
+) -> None:
+    designer = FarrowDesigner([1], FarrowLeastSquaresObjective([0], [-0.25, 0.25]))
+    pyo.assert_optimal_termination(designer.solve())
+    with pytest.raises(ValueError, match=message):
+        designer.plot_response_error(Figure().subplots(), **options)
+
+
+def test_signed_error_cannot_be_applied_to_complex_taps() -> None:
+    designer = FIRDesigner(0, L2CoefficientsObjective(), coefficient_domain="complex")
+    pyo.assert_optimal_termination(designer.solve())
+    with pytest.raises(
+        ValueError,
+        match="Signed amplitude requires real symmetric or antisymmetric taps",
+    ):
+        designer.response_error([0], spec=LinearObjective([0], [1], [1]))
+
+
+def test_response_plot_rejects_empty_frequency_axis() -> None:
+    with pytest.raises(
+        ValueError, match="frequencies must be a nonempty finite 1D grid"
+    ):
+        _plot_response(Figure().subplots(), [], np.array([]), "magnitude", None, 1)

@@ -1,10 +1,12 @@
 from itertools import product
+from unittest.mock import Mock
 
 import numpy as np
 import pyomo.environ as pyo
 import pytest
+from pyomo.opt import SolverResults
 
-from fird._magnitude import _power_extrema
+from fird._magnitude import _power_extrema, _spectral_factor
 from fird.bound import Bound
 from fird.constraint import (
     MagnitudeBoundsConstraint,
@@ -496,3 +498,130 @@ def test_fixedpoint_unrestricted_zero_filter() -> None:
 def test_magnitude_formulation_requires_phase() -> None:
     with pytest.raises(ValueError, match="phase mode"):
         FIRDesigner(1, PowerLeastSquaresObjective([0], 1), magnitude_formulation="taps")
+
+
+@pytest.mark.parametrize(
+    ("correlation", "message"),
+    [
+        ([1, np.nan], "requires finite autocorrelations"),
+        ([0, 0], "zero filter is not strictly minimum phase"),
+        ([0, 0.25], "nonzero spectral factors require positive energy"),
+        ([1, 0.9], "failed autocorrelation verification"),
+    ],
+)
+def test_invalid_spectral_factor_input(correlation: list[float], message: str) -> None:
+    with pytest.raises(RuntimeError, match=message):
+        _spectral_factor(np.asarray(correlation), strict=True)
+
+
+def test_magnitude_specification_cannot_use_phasors_as_amplitudes_or_grid() -> None:
+    with pytest.raises(ValueError, match="piecewise values and weights must be real"):
+        PiecewiseLinearMagnitudeMinimaxObjective([0, 0.5], [1, -1j])
+    with pytest.raises(ValueError, match="frequencies must be real"):
+        MagnitudeBoundsConstraint([1, 1j], upper=1)
+
+
+def test_continuous_magnitude_solution_has_no_fixed_point_export() -> None:
+    designer = _designer(0, PowerLeastSquaresObjective([0, 1], [1, 1]))
+    pyo.assert_optimal_termination(designer.solve())
+    with pytest.raises(
+        ValueError, match="APyTypes impulse response requires fixed-point"
+    ):
+        designer.get_impulse_response(apytypes=True)
+
+
+@pytest.mark.parametrize(
+    ("tap", "weight", "upper", "message"),
+    [
+        (1.1, 1, 1.01, "violates a magnitude mask"),
+        (1.1, 1, 2, "violates the magnitude model"),
+        (1 + 1e-8, 1000, 2, "violates the minimax error bound"),
+    ],
+)
+def test_bad_recovered_factor_is_not_exported(
+    monkeypatch: pytest.MonkeyPatch, tap: float, weight: int, upper: float, message: str
+) -> None:
+    # A small recovery error can pass the power checks yet exceed the much
+    # tighter weighted amplitude tolerance.
+    designer = _designer(
+        0,
+        MagnitudeMinimaxObjective([0], 1, weight),
+        MagnitudeBoundsConstraint([0], upper=upper),
+    )
+    monkeypatch.setattr("fird._magnitude._spectral_factor", lambda *_: np.array([tap]))
+    with pytest.raises(RuntimeError, match=message):
+        designer.solve()
+    with pytest.raises(ValueError, match="before reading coefficients"):
+        designer.get_impulse_response()
+
+
+def test_positivity_refinement_reports_persistent_violations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    designer = _designer(0, PowerLeastSquaresObjective([0], 1))
+    # Simulate a numerical checker that keeps finding negative power at DC
+    # despite the solver reporting success for the corresponding cut.
+    monkeypatch.setattr(
+        "fird._magnitude._power_extrema", lambda _: (np.array([0]), np.array([-1e-3]))
+    )
+    with pytest.raises(
+        RuntimeError, match="power-positivity refinement did not converge"
+    ):
+        designer.solve()
+
+
+@pytest.mark.parametrize(
+    ("bits", "native", "message"),
+    [
+        (2, 1.49, "violates the coefficient grid"),
+        (None, 0, "could not verify strict minimum phase of optimized taps"),
+    ],
+)
+def test_magnitude_rejects_solver_returning_invalid_taps(
+    monkeypatch: pytest.MonkeyPatch, bits: int | None, native: float, message: str
+) -> None:
+    designer = _designer(
+        0,
+        PowerLeastSquaresObjective([0], 1),
+        fractional_bits=bits,
+        bounds=Bound(lower=-2, upper=2),
+        magnitude_formulation="taps",
+    )
+    backend = designer._magnitude
+    feasible = backend._feasible
+
+    def perturbed_result(*args: object, **kwargs: object) -> SolverResults:
+        result = feasible(*args, **kwargs)
+        pyo.assert_optimal_termination(result)
+        backend.model.Coefficients[0].set_value(native, skip_validation=True)
+        return result
+
+    monkeypatch.setattr(backend, "_feasible", perturbed_result)
+    with pytest.raises(RuntimeError, match=message):
+        designer.solve()
+
+
+def test_factor_with_correct_autocorrelation_but_wrong_phase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Time reversal preserves autocorrelation but places the zero outside
+    # the unit circle. A backend failure must not certify this factor.
+    monkeypatch.setattr(
+        "fird._magnitude.minimum_phase", lambda *args, **kwargs: np.array([0.25, 1.0])
+    )
+    with pytest.raises(RuntimeError, match="could not verify strict minimum phase"):
+        _spectral_factor(np.array([1.0625, 0.25]), strict=True)
+
+
+def test_spectral_factor_rejects_nonfinite_numerical_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The single-lag factor has no reconstruction loop. Even here, do not
+    # export a nonfinite numerical result as a valid filter.
+    numeric = Mock(wraps=np)
+    numeric.sqrt.return_value = np.array([np.nan])
+    monkeypatch.setattr("fird._magnitude.np", numeric)
+    with pytest.raises(
+        RuntimeError, match="spectral factorization returned nonfinite coefficients"
+    ):
+        _spectral_factor(np.array([1.0]), strict=False)

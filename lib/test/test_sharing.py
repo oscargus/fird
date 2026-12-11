@@ -257,3 +257,72 @@ def test_sharing_design_meets_response_specification() -> None:
     assert np.max(np.abs(passband - 1)) <= 0.1001
     assert np.max(stopband) <= 0.1001
     assert designer.objective_value == 6
+
+
+@pytest.mark.parametrize("approach", ["ordered", "csd", "hypergraph"])
+def test_sharing_requires_activity_indicators_on_custom_models(approach: str) -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(2), domain=pyo.Integers, bounds=(-4, 3))
+    objective = SharingObjective(config=SharingConfig(approach=approach))
+    with pytest.raises(ValueError, match="Linf_coefficients must be provided"):
+        objective.expression(model, model.taps, fractional_bits=2)
+
+
+def test_sharing_rejects_options_for_nonexistent_coefficient() -> None:
+    objective = SharingObjective(
+        config=SharingConfig(approach="csd", coefficient_values={3: [0, 1]})
+    )
+    with pytest.raises(ValueError, match="unknown coefficient index"):
+        FIRDesigner(4, objective, fractional_bits=3, bounds=Bound(lower=-1, upper=1))
+
+
+def test_sharing_config_must_limit_the_search_space() -> None:
+    with pytest.raises(ValueError, match="max_candidates must be a positive integer"):
+        SharingConfig(max_candidates=None)
+    with pytest.raises(ValueError, match="exceeds max_candidates"):
+        SharingConfig(max_candidates=2, coefficient_values=[-1, 0, 1])
+    with pytest.raises(TypeError, match="warn_missing_bounds must be a bool"):
+        SharingConfig(warn_missing_bounds="false")
+    with pytest.raises(TypeError, match="config must be a SharingConfig"):
+        SharingObjective(config={"max_candidates": 20})
+
+
+@pytest.mark.parametrize(
+    ("tap_limit", "budget", "family"),
+    [
+        (3, 2, "uses"),
+        (3, 9, "depth choices"),
+        (21, 20, "constructions"),
+    ],
+)
+def test_csd_candidate_limit_applies_to_each_model_family(
+    tap_limit: int, budget: int, family: str
+) -> None:
+    config = SharingConfig(approach="csd", max_depth=4, max_candidates=budget)
+    with pytest.raises(
+        ValueError, match=f"Sharing CSD {family} exceeds max_candidates"
+    ):
+        FIRDesigner(
+            4,
+            SharingObjective(config=config),
+            fractional_bits=0,
+            bounds=Bound(lower=-tap_limit, upper=tap_limit),
+        )
+
+
+def test_unbounded_sharing_requires_positive_fallback() -> None:
+    with pytest.raises(
+        ValueError, match="sharing without bounds requires finite positive bigM"
+    ):
+        FIRDesigner(2, SharingObjective(), fractional_bits=3, bigM=0)
+
+
+def test_separate_adder_models_have_no_single_breakdown() -> None:
+    designer = FIRDesigner(
+        2,
+        ComplexityObjective() + SharingObjective(),
+        fractional_bits=2,
+        bounds=Bound(lower=-1, upper=1),
+    )
+    with pytest.raises(ValueError, match="no unique breakdown"):
+        designer.hardware_cost_breakdown()

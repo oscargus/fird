@@ -214,3 +214,19 @@ def test_invalid_delay_settings(settings: dict) -> None:
         ValueError, match=r"min_magnitude|mutually exclusive|frequencies|weights"
     ):
         GroupDelayMinimaxObjective([0], 1, **settings)
+
+
+def test_group_delay_requires_nonempty_finite_targets() -> None:
+    with pytest.raises(ValueError, match="frequencies must be nonempty"):
+        GroupDelayBoundsConstraint([], 3, 4)
+    with pytest.raises(ValueError, match="upper must be finite"):
+        GroupDelayBoundsConstraint([0.1, 0.3], [2, 2], [3, np.nan])
+    with pytest.raises(TypeError, match="free_offset must be a bool"):
+        GroupDelayBoundsConstraint([0.1], 2, 3, free_offset=0.25)
+
+
+def test_delay_floor_must_remain_representable() -> None:
+    with pytest.raises(
+        ValueError, match="magnitude-floor scaling is not representable"
+    ):
+        FIRDesigner(2, GroupDelayMinimaxObjective([0.25], 1, min_magnitude=1e-200))
