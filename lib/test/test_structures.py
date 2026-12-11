@@ -112,3 +112,29 @@ def test_sharpening_restrictions() -> None:
     np.testing.assert_array_equal(
         _response(sharpened_fir([1, 1], passband_order=0)), [1, 2, 1]
     )
+
+
+def test_interpolated_fir_missing_spacing() -> None:
+    with pytest.raises(ValueError, match="one spacing per stage"):
+        interpolated_fir([[1, 2, 1], [1, 1]], spacings=[2])
+
+
+def test_structure_rejects_incomplete_fixed_stage() -> None:
+    with pytest.raises(
+        ValueError, match="fixed taps must be symmetric or antisymmetric"
+    ):
+        interpolated_fir([[0.25, 0.5]], spacings=[1])
+    with pytest.raises(ValueError, match="fixed taps must be finite"):
+        interpolated_fir([[0.25, np.nan, 0.25]], spacings=[1])
+
+
+def test_tapped_cascade_rejects_ambiguous_stages_or_delayed_weight() -> None:
+    with pytest.raises(ValueError, match="provide stage with repeats or"):
+        tapped_cascade(stage=[1, 2, 1], stages=[[1, 1]])
+    with pytest.raises(ValueError, match="weights must be order-zero stages"):
+        tapped_cascade(stage=[1, 2, 1], weights=[1, [1, 1]])
+
+
+def test_frm_masks_cannot_align_half_sample_delay() -> None:
+    with pytest.raises(ValueError, match="branch alignment requires a whole number"):
+        frm([1, 2, 1], [1, 1], [1], factor=2)

@@ -6,7 +6,14 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults, SolverStatus, TerminationCondition
 
-from fird.bound import Bound, BoundSolver, FarrowBound, FarrowBoundSolver
+from fird.bound import (
+    Bound,
+    BoundSolver,
+    ComplexBound,
+    FarrowBound,
+    FarrowBoundSolver,
+    FarrowComplexBound,
+)
 from fird.constraint import (
     L1CoefficientsConstraint,
     LinearConstraint,
@@ -727,3 +734,66 @@ def test_farrow_export_preserves_plot_offsets() -> None:
     bounds.plot(axes, x_offset=0)
     np.testing.assert_array_equal(axes.vlines.call_args_list[0].args[0], [0, 1, 2])
     np.testing.assert_array_equal(axes.vlines.call_args_list[1].args[0], [2])
+
+
+def test_bound_solver_rejects_invalid_design_options() -> None:
+    with pytest.raises(ValueError, match="filter_order must be a nonnegative integer"):
+        BoundSolver(-1)
+    with pytest.raises(
+        ValueError, match="fractional_bits must be a nonnegative integer"
+    ):
+        BoundSolver(4, fractional_bits=-1)
+    with pytest.raises(ValueError, match="do not support magnitude phase modes"):
+        BoundSolver(4, phase="minimum")
+
+
+def test_farrow_bound_missing_last_tap() -> None:
+    with pytest.raises(
+        ValueError, match="branch bounds must match the subfilter length"
+    ):
+        FarrowBoundSolver([3, 2], bounds=FarrowBound(lower=[[-1, -1], -1]))
+
+
+def test_bounds_reject_transposed_branch_limits() -> None:
+    with pytest.raises(ValueError, match="lower <= upper"):
+        FarrowBound(lower=0.5, upper=-0.5)
+    with pytest.raises(ValueError, match="lower <= upper"):
+        FarrowBoundSolver([2], bounds=FarrowBound(lower=[[0, 0.5]], upper=[[1, 0.25]]))
+    with pytest.raises(ValueError, match="must contain branch scalars or arrays"):
+        FarrowBound(lower=[])
+
+
+def test_fir_bound_excludes_all_fixed_point_values() -> None:
+    with pytest.raises(ValueError, match="no feasible grid value"):
+        BoundSolver(2, fractional_bits=2, bounds=Bound(lower=0.05, upper=0.2))
+
+
+def test_complex_bound_container_requires_matching_bound_family() -> None:
+    with pytest.raises(TypeError, match="real and imag must be Bound objects"):
+        ComplexBound(real=FarrowBound(lower=-1))
+    with pytest.raises(TypeError, match="real and imag must be FarrowBound objects"):
+        FarrowComplexBound(imag=Bound(upper=1))
+
+
+def test_farrow_bound_excludes_previously_fixed_tap() -> None:
+    designer = FarrowDesigner(
+        [3], FarrowCoefficientObjective(), FarrowFixedCoefficientConstraint(0, 1, 0)
+    )
+    with pytest.raises(ValueError, match="Bounds exclude fixed coefficient"):
+        FarrowBound(lower=[[-1, 0.25, -1]]).apply_to(
+            designer.problem.coefficients, designer.fractional_bits
+        )
+
+
+def test_nonfinite_solver_endpoint_invalidates_export() -> None:
+    bounds = BoundSolver(0, bounds=Bound(lower=-1, upper=1))
+    bounds.problem.FilterTap[0].set_value(np.nan, skip_validation=True)
+    result = SolverResults()
+    result.solver.status = SolverStatus.ok
+    result.solver.termination_condition = TerminationCondition.optimal
+    solver = Mock()
+    solver.solve.return_value = result
+    with pytest.raises(RuntimeError, match="nonfinite coefficient endpoint"):
+        bounds.solve(solver)
+    with pytest.raises(RuntimeError, match="solve"):
+        bounds.to_bound()

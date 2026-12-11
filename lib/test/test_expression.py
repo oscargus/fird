@@ -1,7 +1,7 @@
 """Filter interconnections, alignment and solver coefficient starts."""
 
 import io
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pyomo.environ as pyo
@@ -10,7 +10,7 @@ import pytest
 from fird._solver_start import _initialize_epigraphs, _ScipStart
 from fird.bound import Bound
 from fird.constraint import LinearConstraint
-from fird.expression import FIRDelay, _nodes
+from fird.expression import FIRDelay, FIRExpression, _GraphDisplay, _nodes
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import (
     CompoundObjective,
@@ -332,3 +332,32 @@ def test_quadratic_minimax_start_initializes_error_envelope() -> None:
     solver.options["limits/nodes"] = 0
     designer.solve(solver, initial_coefficients={bank: [1.5]})
     assert designer.objective_value == pytest.approx(0.25)
+
+
+def test_expression_gain_must_remain_representable() -> None:
+    with pytest.raises(ValueError, match="gain must be finite and positive"):
+        FIRDelay(1, gain=0)
+    stage = FIRDelay(1, gain=1e200)
+    with pytest.raises(ValueError, match="combined normalization gain"):
+        _ = stage * stage
+    with pytest.raises(ValueError, match="combined normalization gain"):
+        _ = stage * 1e200
+    with pytest.raises(ValueError, match="filter scale must be finite"):
+        _ = stage * np.nan
+
+
+def test_unimplemented_expression_extension_points() -> None:
+    with pytest.raises(NotImplementedError):
+        _GraphDisplay().to_graphviz()
+    with pytest.raises(NotImplementedError):
+        _ = FIRExpression().group_delay
+
+
+def test_graph_display_propagates_missing_transitive_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    missing = ModuleNotFoundError("missing graphviz dependency", name="dependency")
+    monkeypatch.setattr(FIRDelay, "to_graphviz", Mock(side_effect=missing))
+    with pytest.raises(ModuleNotFoundError) as caught:
+        FIRDelay(1)._repr_svg_()
+    assert caught.value is missing

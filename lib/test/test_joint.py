@@ -712,3 +712,108 @@ def test_composite_bound_on_shared_bank_and_view() -> None:
     )
     _solve(design)
     np.testing.assert_allclose(design.get_coefficients(bank), [0.75])
+
+
+def test_joint_rejects_conflicting_bank_symmetry_and_bounds() -> None:
+    with pytest.raises(ValueError, match="specify symmetry or even_symmetry, not both"):
+        FIRCoefficients(4, symmetry="even", even_symmetry=True)
+    with pytest.raises(ValueError, match="invalid joint bank symmetry"):
+        FIRCoefficients(4, symmetry="conjugate")
+    with pytest.raises(TypeError, match="bounds must be a ComplexBound"):
+        FIRCoefficients(4, coefficient_domain="complex", bounds=Bound(lower=-1))
+    bank = FIRCoefficients(4, coefficient_domain="complex")
+    with pytest.raises(TypeError, match="bounds must be a ComplexBound"):
+        FIRView(bank, bounds=Bound(lower=-1))
+
+
+def test_joint_view_rejects_missing_cascade_sample_and_bad_decimation_phase() -> None:
+    bank = FIRCoefficients(4)
+    with pytest.raises(ValueError, match="cascade_filter must be a finite nonempty"):
+        FIRView(bank, cascade_filter=[0.25, np.nan, 0.25])
+    with pytest.raises(ValueError, match="offset must be smaller than factor"):
+        bank.decimate(2, offset=2)
+
+
+def test_joint_model_requires_named_views_and_participating_bounds() -> None:
+    bank = FIRCoefficients(2)
+    views = {"fir": FIRView(bank)}
+    with pytest.raises(ValueError, match="filters must be a nonempty mapping"):
+        JointFIRDesigner({})
+    with pytest.raises(TypeError, match="filters must map nonempty strings"):
+        JointFIRDesigner({"fir": bank})
+    with pytest.raises(ValueError, match="bigM must be finite and positive"):
+        JointFIRDesigner(views, bigM=0)
+    with pytest.raises(ValueError, match="bounds must map participating banks"):
+        JointFIRDesigner(views, bounds={FIRCoefficients(2): Bound(lower=-1)})
+
+
+def test_joint_bound_solver_requires_variables() -> None:
+    with pytest.raises(ValueError, match="at least one coefficient bank"):
+        JointFIRBoundSolver({"stage": FIRView.from_taps([0, 0, 0])})
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({}, "require fixed-point coefficients"),
+        ({"fractional_bits": 4}, "require finite bank bounds"),
+        ({"coefficient_domain": "complex"}, "require a real coefficient bank"),
+    ],
+)
+def test_joint_candidate_statistics_require_finite_real_grid(
+    options: dict, message: str
+) -> None:
+    bank = FIRCoefficients(2, **options)
+    designer = JointFIRDesigner({"fir": FIRView(bank)})
+    with pytest.raises(ValueError, match=message):
+        designer.get_coefficient_statistics(bank)
+
+
+def test_composed_views_require_linear_phase() -> None:
+    complex_view = FIRView(FIRCoefficients(4, coefficient_domain="complex"))
+    with pytest.raises(
+        ValueError, match="linear-phase interconnections require real FIR views"
+    ):
+        complex_view.delay(1)
+    view = FIRView(FIRCoefficients(4), cascade_filter=[0.25, 0.5])
+    with pytest.raises(ValueError, match="require a linear-phase known cascade"):
+        view.delay(1)
+
+
+def test_joint_tap_weights_cannot_overflow_in_combinations() -> None:
+    tap = FIRCoefficients(2)[0] * 1e308
+    with pytest.raises(ValueError, match="tap weights must be finite"):
+        _ = 2 * tap
+    with pytest.raises(ValueError, match="tap weights must be finite"):
+        _ = tap + tap
+
+
+def test_joint_rejects_swapped_specification_roles() -> None:
+    view = FIRView(FIRCoefficients(2))
+    objective = LinearObjective([0], [1], [1])
+    limit = objective.to_constraint(0.1)
+    for target in (view, view.delay(1)):
+        with pytest.raises(TypeError, match="objective must be an Objective"):
+            target.objective(limit)
+        with pytest.raises(TypeError, match="constraint must be a Constraint"):
+            target.constraint(objective)
+    with pytest.raises(TypeError, match="objective must be an Objective"):
+        JointFIRDesigner({"fir": view}, limit)
+    total = view * view
+    with pytest.raises(TypeError, match="bind coefficient and hardware costs to banks"):
+        JointFIRDesigner({"total": total}, total.objective(ComplexityObjective()))
+
+
+def test_joint_bounds_cannot_export_magnitude_as_a_component() -> None:
+    bank = FIRCoefficients(2, bounds=Bound(lower=-1, upper=1))
+    solver = JointFIRBoundSolver({"fir": FIRView(bank)})
+    solver.solve()
+    with pytest.raises(ValueError, match="component must be 'real' or 'imag'"):
+        solver.get_bounds(component="magnitude")
+
+
+def test_joint_bank_rejects_precision_as_domain_and_symmetry_as_flag() -> None:
+    with pytest.raises(ValueError, match="coefficient_domain must be"):
+        FIRCoefficients(4, coefficient_domain="fixed")
+    with pytest.raises(TypeError, match="even_symmetry must be a bool"):
+        FIRCoefficients(4, even_symmetry="even")

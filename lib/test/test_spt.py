@@ -6,6 +6,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import TerminationCondition
 
+from fird._spt import _spt_limits
 from fird.bound import Bound, FarrowBound
 from fird.constraint import LinearConstraint, SPTTermConstraint
 from fird.designer import FIRDesigner
@@ -341,3 +342,18 @@ def test_farrow_spt_constraint_with_response_objective() -> None:
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.get_subfilters()[0][0] in (2, 4)
     assert designer.objective_value == pytest.approx(1)
+
+
+def test_custom_digit_model_requires_integer_taps_and_one_budget_per_tap() -> None:
+    model = pyo.ConcreteModel()
+    model.taps = pyo.Var(range(3), bounds=(-4, 3))
+    with pytest.raises(ValueError, match="SPT terms require fixed-point coefficients"):
+        SPTTermConstraint(max_terms=3).add_to_problem(
+            model, model.taps, fractional_bits=2
+        )
+    model.grid = pyo.Var(range(3), domain=pyo.Integers, bounds=(-4, 3))
+    entries = [(i, var, 2) for i, var in model.grid.items()]
+    with pytest.raises(
+        ValueError, match="per_coefficient_terms must match selected coefficients"
+    ):
+        _spt_limits(model, entries, total=None, limits=[1, 2])

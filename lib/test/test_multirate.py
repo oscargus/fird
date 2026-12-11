@@ -575,3 +575,62 @@ def test_materialized_taps_validate_before_attaching() -> None:
     numeric, affine = design.materialize_taps([3, a])
     assert numeric == 3
     assert affine is a
+
+
+def test_multirate_rejects_incomplete_path_and_invalid_phase() -> None:
+    path = MultirateSignal()
+    with pytest.raises(ValueError, match="at least one tap"):
+        path.fir([])
+    with pytest.raises(ValueError, match="phase must be smaller than the factor"):
+        path.downsample(2, phase=2)
+    with pytest.raises(ValueError, match="finite frequency vector"):
+        path.polyphase_response([0, np.nan])
+    with pytest.raises(ValueError, match="valid alias index"):
+        path.alias_components(0.25, alias=1)
+    with pytest.raises(ValueError, match="gain must be finite and nonzero"):
+        path.perfect_reconstruction(delay=0, gain=0)
+
+
+def test_multirate_coefficient_bounds_and_initial_value() -> None:
+    designer = MultirateComponentQuadraticDesigner()
+    with pytest.raises(ValueError, match="bounds must be finite and ordered"):
+        designer.coefficient(0.5, -0.5)
+    with pytest.raises(
+        ValueError, match="Initial coefficient must lie within its bounds"
+    ):
+        designer.coefficient(-0.25, 0.25, initial=0.5)
+
+
+def test_multirate_stage_spec_without_stages() -> None:
+    with pytest.raises(ValueError, match="Register stages"):
+        MultirateComponentQuadraticDesigner(stage_objective=L1CoefficientsObjective())
+
+
+def test_parallel_paths_and_reconstruction_cannot_mix_models() -> None:
+    first = MultirateComponentQuadraticDesigner(
+        stages={"fir": FIRView(FIRCoefficients(2))}
+    )
+    second = MultirateComponentQuadraticDesigner(
+        stages={"fir": FIRView(FIRCoefficients(2))}
+    )
+    with pytest.raises(ValueError, match="Parallel paths must use the same designer"):
+        _ = first.input_signal() + second.input_signal()
+    path = first.input_signal().fir([first.coefficient(-1, 1)])
+    with pytest.raises(ValueError, match="coefficient from another model"):
+        second.add_perfect_reconstruction(path, delay=0)
+
+
+def test_multirate_cannot_materialize_complex_bank() -> None:
+    stage = FIRView(FIRCoefficients(2, coefficient_domain="complex"))
+    designer = JointFIRDesigner({"stage": stage})
+    with pytest.raises(
+        ValueError, match="multirate and composite expressions require real FIR views"
+    ):
+        MultirateSignal(designer=designer).fir(stage)
+
+
+def test_filter_bank_missing_synthesis_channel() -> None:
+    analysis = [[0.5, 0.5], [0.5, -0.5]]
+    synthesis = [[1, 1]]
+    with pytest.raises(ValueError, match="shorter"):
+        MultirateSignal().filter_bank(analysis, synthesis, factor=2)

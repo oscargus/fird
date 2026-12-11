@@ -62,3 +62,33 @@ def test_quadratic_stopband_bound_is_an_integral() -> None:
     designer = FIRDesigner(0, objective, [limit])
     pyo.assert_optimal_termination(designer.solve())
     assert designer.get_impulse_response()[0] == pytest.approx(0.8, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({}, "specify a passband or stopband"),
+        ({"passband": (0,)}, "positive-width intervals"),
+        ({"passband": (0, 0.4), "stopband": (0.3, 1)}, "ordered and nonoverlapping"),
+        ({"stopband": (0.7, 1), "stopband_weight": -0.01}, "finite nonnegative weight"),
+        (
+            {"passband": (0, 0.3), "differential_delay": 0},
+            "differential_delay must be a positive integer",
+        ),
+        ({"passband": (0, 0.3), "points": 1}, "points must be at least two"),
+        ({"stopband_response": "combined"}, "stopband_response must be"),
+    ],
+)
+def test_invalid_cic_bands(options: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        CICDroopLinearObjective(8, 3, **options)
+
+
+@pytest.mark.parametrize(
+    "objective", [CICDroopLinearObjective, CICDroopQuadraticObjective]
+)
+def test_stopband_only_needs_nonzero_weight(objective: type) -> None:
+    with pytest.raises(
+        ValueError, match="active objective band needs a positive weight"
+    ):
+        objective(8, 3, stopband=(0.7, 1))

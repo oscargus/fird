@@ -14,10 +14,13 @@ from fird.farrow import (
     FarrowLeastSquaresObjective,
     FarrowMinimaxConstraint,
     FarrowMinimaxObjective,
+    FarrowSPTTermConstraint,
+    FarrowSPTTermObjective,
     FarrowStopbandEnergyObjective,
     FarrowUniformMinimaxConstraint,
     FarrowUniformMinimaxObjective,
 )
+from fird.objective import LinearObjective
 
 
 @pytest.fixture
@@ -773,3 +776,156 @@ def test_edit_uniform_farrow_grid() -> None:
     with pytest.raises(ValueError, match="weights varies"):
         constraint.delay_points = 7
     assert constraint.delay_points == 3
+
+
+def test_farrow_fixed_coefficient_must_respect_symmetry_and_prior_fix() -> None:
+    objective = FarrowLeastSquaresObjective([0, 0.4], [0])
+    with pytest.raises(
+        ValueError, match="antisymmetric center coefficient must be zero"
+    ):
+        FarrowDesigner(
+            [3],
+            objective,
+            FarrowFixedCoefficientConstraint(0, 1, 0.5),
+            symmetry=["odd"],
+        )
+    with pytest.raises(ValueError, match="conflicts with its bounds or fixed value"):
+        FarrowDesigner(
+            [3],
+            objective,
+            [
+                FarrowFixedCoefficientConstraint(0, 0, 0.25),
+                FarrowFixedCoefficientConstraint(0, 2, 0.5),
+            ],
+            symmetry=["even"],
+        )
+
+
+def test_farrow_rejects_nonfinite_branch_targets() -> None:
+    with pytest.raises(ValueError, match="DC gain must be finite"):
+        FarrowDCConstraint(np.nan)
+    with pytest.raises(ValueError, match="value must be finite"):
+        FarrowFixedCoefficientConstraint(0, 1, np.nan)
+
+
+def test_farrow_energy_requires_delay_pair_and_active_band() -> None:
+    with pytest.raises(
+        ValueError, match="delay_bounds must contain two increasing endpoints"
+    ):
+        FarrowStopbandEnergyObjective([0.7, 1], delay_bounds=[-0.5])
+    with pytest.raises(ValueError, match="with a positive weight"):
+        FarrowStopbandEnergyObjective([0.7, 1], weights=[0])
+
+
+def test_farrow_tap_norm_and_count_mode_are_compatible() -> None:
+    with pytest.raises(ValueError, match="norm must be"):
+        FarrowCoefficientObjective("linf")
+    with pytest.raises(ValueError, match="separate counting requires norm='nonzero'"):
+        FarrowCoefficientObjective("l2", count_mode="separate")
+    with pytest.raises(ValueError, match="separate counting requires norm='nonzero'"):
+        FarrowCoefficientConstraint(1, "l2", count_mode="separate")
+
+
+def test_farrow_requires_delay_origin_for_implicit_target() -> None:
+    objective = FarrowLeastSquaresObjective([0, 0.5], [-0.5, 0.5])
+    with pytest.raises(ValueError, match="default target requires a finite base_delay"):
+        objective.target_response([0.25], [0])
+
+
+def test_farrow_response_evaluation_rejects_invalid_coordinates() -> None:
+    designer = FarrowDesigner([3], FarrowLeastSquaresObjective([0, 0.5], [-0.5, 0.5]))
+    with pytest.raises(ValueError, match="delay must be finite"):
+        designer.get_impulse_response(np.nan)
+    with pytest.raises(ValueError, match="frequencies must be between -1 and 1"):
+        designer.frequency_response([0.5, 1.1], [0])
+
+
+def test_farrow_cost_and_budget_must_select_existing_branches() -> None:
+    with pytest.raises(ValueError, match="subfilter index is out of range"):
+        FarrowDesigner([3, 2], FarrowCoefficientObjective(subfilters=[1, 2]))
+    with pytest.raises(ValueError, match="supply max_terms or per_coefficient_terms"):
+        FarrowSPTTermConstraint()
+    with pytest.raises(
+        ValueError, match="imaginary SPT terms require complex coefficients"
+    ):
+        FarrowDesigner([3], FarrowSPTTermObjective(component="imag"), fractional_bits=4)
+
+
+def test_farrow_complex_hardware_cost_unavailable() -> None:
+    designer = FarrowDesigner(
+        [3], FarrowLeastSquaresObjective([0], [0]), coefficient_domain="complex"
+    )
+    with pytest.raises(
+        ValueError, match="Hardware costs are not defined for complex taps"
+    ):
+        designer.hardware_cost_breakdown()
+
+
+def test_farrow_target_cannot_return_nonfinite_delays() -> None:
+    objective = FarrowLeastSquaresObjective(
+        [0], [0], desired_values=lambda f, mu: np.where(mu > 0.5, np.nan, 1)
+    )
+    with pytest.raises(ValueError, match="desired_values must be finite"):
+        objective.target_response([0], [0.6])
+
+
+def test_farrow_complex_design_rejects_incompatible_branch_spec() -> None:
+    with pytest.raises(ValueError, match="complex design requires sampled response"):
+        FarrowDesigner(
+            [3],
+            FarrowLeastSquaresObjective([0], [0]),
+            FarrowDCConstraint(),
+            coefficient_domain="complex",
+        )
+
+
+def test_farrow_coefficient_only_design_has_no_default_delays() -> None:
+    designer = FarrowDesigner([1], FarrowCoefficientObjective())
+    with pytest.raises(
+        ValueError, match="Supply delays: there is no design delay grid"
+    ):
+        designer.response_error([0], target=1)
+    with pytest.raises(
+        ValueError, match="Supply delays: there is no unique design delay grid"
+    ):
+        designer.plot_frequency_response(Mock(), [0])
+
+
+def test_farrow_requires_coefficient_domain_not_precision() -> None:
+    with pytest.raises(ValueError, match="coefficient_domain must be"):
+        FarrowDesigner([2], FarrowCoefficientObjective(), coefficient_domain="fixed")
+
+
+def test_farrow_error_evaluation_cannot_leave_design_delay_interval() -> None:
+    spec = FarrowUniformMinimaxObjective(
+        frequency_bounds=0.8, delay_bounds=0.5, frequency_points=3, delay_points=2
+    )
+    designer = FarrowDesigner([3], spec)
+    with pytest.raises(
+        ValueError, match="Requested delays fall outside the specification range"
+    ):
+        designer.response_error([0.25], delays=[0.6])
+
+
+def test_farrow_does_not_interpret_signed_amplitude_as_complex_target() -> None:
+    designer = FarrowDesigner([3], FarrowLeastSquaresObjective([0], [0]))
+    spec = LinearObjective([0], [1], [1])
+    with pytest.raises(
+        ValueError, match="Signed amplitude requires a linear-phase FIR output"
+    ):
+        designer.response_error([0], target=1, spec=spec, delays=[0])
+
+
+@pytest.mark.parametrize("field", ["desired_values", "weights", "error_bounds"])
+def test_farrow_mask_missing_one_delay_column(field: str) -> None:
+    frequencies = np.array([0, 0.25, 0.5, 0.75])
+    delays = np.array([-0.5, 0, 0.5])
+    target = np.exp(-1j * np.pi * frequencies[:, None] * (2 + delays))
+    samples = {
+        "desired_values": target,
+        "error_bounds": np.full(target.shape, 0.01),
+        "weights": np.ones(target.shape),
+    }
+    samples[field] = samples[field][:, :-1]
+    with pytest.raises(ValueError, match=f"{field} must broadcast"):
+        FarrowMinimaxConstraint(frequencies, delays, **samples)

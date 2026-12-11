@@ -176,3 +176,11 @@ def test_complex_farrow_stems() -> None:
             np.testing.assert_allclose(line.get_ydata(), values)
     finally:
         plt.close(fig)
+
+
+def test_response_plot_rejects_unknown_component() -> None:
+    objective = ResponseLeastSquaresObjective([0, 0.5], [1, -1j])
+    with pytest.raises(
+        ValueError, match="component must be real, imag, magnitude, or phase"
+    ):
+        objective.plot(Figure().subplots(), component="complex")
