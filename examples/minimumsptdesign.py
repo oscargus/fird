@@ -109,6 +109,18 @@ axes[1].legend(ncol=4)
 plt.show()
 
 # %%
+# Rings identify digits shared by every interval candidate under the term limit.
+fig, ax = plt.subplots(layout="constrained")
+bounds.plot_digit_options(
+    ax,
+    whole=False,
+    fractional_bits=fractional_bits,
+    max_spt_terms=per_coefficient_terms,
+)
+ax.set_title("Digit options for independent lowpass coefficients")
+plt.show()
+
+# %%
 # Only after inspecting the statistics, minimize the total term count. Limits
 # can also be supplied per coefficient: per_coefficient_terms=[2, 1, 2, ...].
 designer = FIRDesigner(

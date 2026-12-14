@@ -71,6 +71,19 @@ coefficient intervals; arbitrary combinations may violate response constraints.
 For :class:`~fird.bound.ComplexBound`, call ``real.plot_values(...)`` and
 ``imag.plot_values(...)`` on the component bounds separately.
 
+:meth:`~fird.bound.Bound.plot_digit_options` summarizes the same candidates in
+a matrix of coefficients and physical digit weights. A ring marks a forced
+canonical signed digit (including zero); blank rows have no candidates.
+Use the component bounds separately for complex taps.
+Numbered arrows appear above linked markers. Within a row and group number,
+matching arrows switch together and opposite arrows switch oppositely.
+Group numbers start over for each coefficient;
+they never imply a relation between taps or between real and imaginary parts.
+The designers enforce these relations on the sign indicators by default,
+using the local integer bounds and applicable SPT term limit. Set
+``digit_correlations=False`` on the designer to disable the extra fixings and
+equalities, or on the plot to hide the labels without hiding forced rings.
+
 For adaptive-gain FIR designs, use ``unity_gain=False`` with the same ``gain``
 and ``fractional_bits`` in both :class:`~fird.bound.BoundSolver` and the final
 designer. Each endpoint solve then ranges over the shared gain multiplier

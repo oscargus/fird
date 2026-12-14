@@ -1,6 +1,8 @@
 """Shared nonadjacent signed-digit formulation for FIR and Farrow models."""
 
 from collections.abc import Hashable, Sequence
+from functools import lru_cache
+from math import ceil, floor
 from numbers import Integral
 from typing import Literal
 
@@ -63,6 +65,107 @@ def _csd_digits(value: int) -> dict[int, int]:
     return digits
 
 
+@lru_cache(maxsize=1024)
+def _digit_classes(
+    low: int, high: int, limit: int | None
+) -> dict[tuple[int, int], int] | None:
+    """
+    Classify sign indicators on an integer interval without enumerating values.
+
+    Parameters
+    ----------
+    low, high : :class:`int`
+        Inclusive endpoints in native integer units.
+    limit : :class:`int` or :obj:`None`
+        Maximum number of nonzero digits, or None for an unrestricted grid.
+
+    Returns
+    -------
+    :class:`dict` or :obj:`None`
+        Codes indexed by bit and sign, or None if no candidate exists.
+        Zero (also the default for a missing key) means always false; minus
+        one means always true. Other equal codes identify equal indicators,
+        and bitwise-complementary codes identify opposite indicators.
+    """
+    if low > high:
+        return None
+    if limit == 0 or low == high == 0:
+        return {} if low <= 0 <= high else None
+
+    # Every integer has exactly one of the forms 2k, 4k-1, and 4k+1.
+    # An odd low digit consumes one term and forces the next digit to zero.
+    branches = []
+    for sign, shift in ((0, 1), (-1, 2), (1, 2)):
+        divisor = 1 << shift
+        remaining = limit if limit is None else limit - abs(sign)
+        child = _digit_classes(
+            -((sign - low) // divisor), (high - sign) // divisor, remaining
+        )
+        if child is None:
+            continue
+        branch = {(bit + shift, digit): code for (bit, digit), code in child.items()}
+        if sign:
+            branch[0, sign] = -1
+        branches.append(branch)
+    if not branches:
+        return None
+
+    # Two truth tables agree iff their restrictions agree on *every* branch.
+    # Intern these short tuples instead of storing one bit per candidate.
+    # Missing/0 is always false, -1 is always true, and ~code is its complement.
+    codes = {(0,) * len(branches): 0}
+    result = {}
+    for key in sorted(set().union(*branches)):
+        signature = tuple(branch.get(key, 0) for branch in branches)
+        inverted = signature[0] < 0
+        if inverted:
+            signature = tuple(~value for value in signature)
+        code = codes.setdefault(signature, len(codes))
+        result[key] = ~code if inverted else code
+    return result
+
+
+def _linked_digits(
+    classes: dict[tuple[int, int], int],
+) -> list[list[tuple[int, int, bool]]]:
+    groups: dict[int, list[tuple[int, int, bool]]] = {}
+    for (bit, sign), code in sorted(classes.items(), reverse=True):
+        if code not in (0, -1):
+            groups.setdefault(max(code, ~code), []).append((bit, sign, code < 0))
+    return [members for members in groups.values() if len(members) > 1]
+
+
+def _apply_digit_classes(
+    problem: pyo.ConcreteModel, index: Hashable, var: VarData, width: int
+) -> None:
+    if not getattr(problem.model(), "_digit_correlations", True) or not width:
+        return
+    classes = _digit_classes(
+        ceil(var.lb),
+        floor(var.ub),
+        getattr(problem, "_spt_limits_by_index", {}).get(index),
+    )
+    if classes is None:
+        raise ValueError(f"No possible CSD value for {var.name}")
+    variables = {1: problem.SPTPositive, -1: problem.SPTNegative}
+    for bit in range(width):
+        for sign, indicators in variables.items():
+            digit = indicators[_digit_key(index, bit)]
+            code = classes.get((bit, sign), 0)
+            if code in (0, -1):
+                digit.fix(int(code == -1))
+    for members in _linked_digits(classes):
+        bit, sign, polarity = members[0]
+        other = variables[sign][_digit_key(index, bit)]
+        for bit, sign, inverted in members[1:]:
+            digit = variables[sign][_digit_key(index, bit)]
+            opposite = inverted != polarity
+            relation = (index, members[0][:2], (bit, sign), opposite)
+            if relation not in problem._spt_relations:
+                problem.constraints.add(digit == (1 - other if opposite else other))
+                problem._spt_relations.add(relation)
+
+
 def _digit_key(index: Hashable, bit: int) -> tuple:
     return (*index, bit) if isinstance(index, tuple) else (index, bit)
 
@@ -89,6 +192,7 @@ def _spt_terms(problem: pyo.ConcreteModel, entries: Sequence[SPTEntry]) -> list:
         problem.SPTTerms = pyo.Expression(pyo.Any)
         problem._spt_widths = {}
         problem._spt_variables = {}
+        problem._spt_relations = set()
     for index, var, _ in entries:
         if index in problem.SPTTerms:
             continue
@@ -115,6 +219,7 @@ def _spt_terms(problem: pyo.ConcreteModel, entries: Sequence[SPTEntry]) -> list:
             == pyo.quicksum(2**j * (positive[j] - negative[j]) for j in range(width))
         )
         problem.SPTTerms[index] = pyo.quicksum(occupied) + problem.SPTZero
+        _apply_digit_classes(problem, index, var, width)
     return [problem.SPTTerms[index] for index, _, _ in entries]
 
 
@@ -166,6 +271,10 @@ def _spt_limits(
         )
         if limit is None:
             continue
+        if not hasattr(problem, "_spt_limits_by_index"):
+            problem._spt_limits_by_index = {}
+        limit = min(limit, problem._spt_limits_by_index.get(index, limit))
+        problem._spt_limits_by_index[index] = limit
         scale = 2**bits
         low, high = (
             (_solution_value(var), _solution_value(var)) if var.fixed else var.bounds
@@ -187,6 +296,8 @@ def _spt_limits(
                     key = _digit_key(index, bit)
                     problem.SPTPositive[key].fix(int(digits.get(bit) == 1))
                     problem.SPTNegative[key].fix(int(digits.get(bit) == -1))
+        elif hasattr(problem, "SPTTerms") and index in problem.SPTTerms:
+            _apply_digit_classes(problem, index, var, problem._spt_widths[index])
     terms = _spt_terms(problem, entries)
     if total is not None:
         problem.constraints.add(pyo.quicksum(terms) <= total)

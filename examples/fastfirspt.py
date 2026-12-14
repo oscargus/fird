@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
-from fird.bound import BoundSolver
+from fird.bound import Bound, BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.fastfir import FastFIRBoundSolver, FastFIRObjective, ffa2
@@ -103,6 +103,23 @@ for (prototype_ax, branch_ax), (
 axes[-1, 0].set_xlabel("Causal tap index")
 axes[-1, 1].set_xlabel("Local tap index")
 plt.show()
+
+# %%
+# Inspect the implemented multipliers, one row per folded multiplier site. Each
+# label identifies its branch and local tap index.
+for (order, variant), (algorithm, branch_bounds, _) in designs.items():
+    groups = algorithm.multiplier_groups(order + 1, fold=True)
+    sites = sorted(site for group in groups for site in group)
+    lower, upper = zip(*(branch_bounds[site] for site in sites), strict=True)
+    fig, ax = plt.subplots(layout="constrained")
+    Bound(lower=lower, upper=upper).plot_digit_options(
+        ax, whole=False, fractional_bits=bits
+    )
+    ax.set_yticks(range(len(sites)), [f"{b}:{k}" for b, k in sites])
+    ax.set(
+        ylabel="Branch:tap", title=f"Branch digit options (order {order}, {variant})"
+    )
+    plt.show()
 
 # %%
 # Compare all four optimized responses against the same frequency specification.

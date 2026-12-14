@@ -15,7 +15,12 @@ from scipy.integrate import quad_vec as _quad_vec
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._cascade import _require_fir_cascade
-from fird._cic import _check_cic_points, _cic_bands, _cic_response
+from fird._cic import (
+    _check_cic_points,
+    _cic_bands,
+    _cic_response,
+    _configure_sampled_cic,
+)
 from fird._coefficient import _fir_coefficient_energy, _fir_coefficient_l1
 from fird._complexity import (
     _complexity_weights,
@@ -421,6 +426,19 @@ class GroupDelayRippleObjective(GroupDelayMinimaxObjective):
         )
 
 
+def _set_composite_capabilities(
+    objective: Objective, children: Sequence[Objective]
+) -> None:
+    objective._supports_complex_response = all(
+        obj._supports_complex_response for obj in children
+    )
+    objective._need_L1 = any(obj._need_L1 for obj in children)
+    objective._need_Linf = any(obj._need_Linf for obj in children)
+    objective._supports_adaptive_gain = all(
+        obj._supports_adaptive_gain for obj in children
+    )
+
+
 class CompoundObjective(Objective):
     """
     Minimize a weighted sum of objectives.
@@ -471,14 +489,7 @@ class CompoundObjective(Objective):
                 if combined_weight:
                     terms.append((child, combined_weight))
         self._terms = tuple(terms)
-        self._supports_complex_response = all(
-            obj._supports_complex_response for obj, _ in self._terms
-        )
-        self._need_L1 = any(obj._need_L1 for obj, _ in self._terms)
-        self._need_Linf = any(obj._need_Linf for obj, _ in self._terms)
-        self._supports_adaptive_gain = all(
-            obj._supports_adaptive_gain for obj, _ in self._terms
-        )
+        _set_composite_capabilities(self, [obj for obj, _ in self._terms])
 
     def expression(
         self,
@@ -535,14 +546,7 @@ class MinimaxObjective(Objective):
         if any(not isinstance(obj, Objective) for obj in objectives):
             raise TypeError("All terms must be objectives")
         self._objectives = tuple(objectives)
-        self._supports_complex_response = all(
-            obj._supports_complex_response for obj in self._objectives
-        )
-        self._need_L1 = any(obj._need_L1 for obj in self._objectives)
-        self._need_Linf = any(obj._need_Linf for obj in self._objectives)
-        self._supports_adaptive_gain = all(
-            obj._supports_adaptive_gain for obj in self._objectives
-        )
+        _set_composite_capabilities(self, self._objectives)
 
     def to_constraint(self, bound: float) -> "Constraint":
         """
@@ -3469,14 +3473,8 @@ class CICDroopLinearObjective(PiecewiseLinearObjective):
         bands = [band for band in bands if band[2] != 0]
         edges, targets, values = zip(*bands, strict=True)
         super().__init__(np.ravel(edges), np.repeat(targets, 2), values, points)
-        self._cic_response = _partial(
-            _cic_response, decimation, stages, differential_delay
-        )
-        self._cascade_stopband = stopband_response == "cascade"
-        self._response_multiplier = np.where(
-            (self._desired_value_points == 1) | self._cascade_stopband,
-            self._cic_response(self._frequencies),
-            1,
+        _configure_sampled_cic(
+            self, decimation, stages, differential_delay, stopband_response
         )
         self._fs = fs
 

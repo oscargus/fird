@@ -94,6 +94,7 @@ def _blocks(
     graph.attr("node", shape="box", fontname="sans-serif")
     graph.attr("edge", fontname="sans-serif")
     filters = {}
+    multipliers = {}
     count = 0
 
     def node(label: str, **attributes: str) -> str:
@@ -139,12 +140,13 @@ def _blocks(
             label = f"z<SUP>{_MINUS}{expr.samples * factor}</SUP>"
             if expr.gain != 1:
                 label += f"<BR/>{_TIMES} {expr.gain:g}"
+        elif expr._layout()[0] == 1:
+            index = multipliers.setdefault(expr, len(multipliers) + 1)
+            label = f"c<SUB>{index}</SUB>"
         else:
             index = filters.setdefault(expr, len(filters) + 1)
-            label = f"H<SUB>{index}</SUB>"
-            if expr._layout()[0] > 1:
-                argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
-                label += f"({argument})"
+            argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
+            label = f"H<SUB>{index}</SUB>({argument})"
         return block(source, f"<{label}>")
 
     def draw(expr: FIRExpression, source: str) -> str:

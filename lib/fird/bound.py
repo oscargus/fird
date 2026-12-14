@@ -1,6 +1,6 @@
 """Find reusable coefficient bounds by optimizing each endpoint separately."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from numbers import Integral
 from typing import TYPE_CHECKING, Literal
 
@@ -21,6 +21,7 @@ from fird._solver_log import (
 )
 from fird._solver_scaling import _positive_scale, _solver_scaling
 from fird._solver_select import _default_solver
+from fird._spt import _csd_digits, _digit_classes, _linked_digits
 from fird.constraint import Constraint
 from fird.designer import FIRDesigner
 from fird.farrow import (
@@ -29,7 +30,12 @@ from fird.farrow import (
     FarrowObjective,
 )
 from fird.objective import Objective
-from fird.util import coefficient_value_statistics, coefficient_values
+from fird.util import (
+    _coefficient_grid,
+    _coefficient_indices,
+    _coefficient_value_count,
+    coefficient_value_statistics,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -244,7 +250,7 @@ class Bound:
 
         Notes
         -----
-        Uses :func:`~fird.util.coefficient_values` with the same ordering and
+        Shows the values of :func:`~fird.util.coefficient_values` with the same ordering and
         symmetry as :meth:`~fird.bound.Bound.plot`. An odd-length antisymmetric
         center is fixed to zero. Both endpoints must be finite at every tap
         after applying symmetry. Empty candidate sets add no dots. No axes
@@ -255,6 +261,137 @@ class Bound:
         For complex bounds, plot the real and imaginary members separately.
         """
         ax = _plot_axes(ax)
+        rows = self._candidate_rows(
+            fractional_bits, max_spt_terms, whole, num_coefficients, max_points
+        )
+        scale = 2 ** int(fractional_bits)
+        values = np.fromiter(
+            (index / scale for _, row in rows for index in row), dtype=float
+        )
+        indices = np.repeat(np.arange(len(rows)), [count for count, _ in rows])
+        return ax.scatter(indices, values, **kwargs)
+
+    def plot_digit_options(
+        self,
+        ax: "Axes | None" = None,
+        *,
+        fractional_bits: int,
+        max_spt_terms: int | None = None,
+        whole: bool = True,
+        num_coefficients: int | None = None,
+        max_points: int = 100_000,
+        digit_correlations: bool = True,
+    ) -> None:
+        """
+        Plot possible canonical signed digits and circle forced digits.
+
+        Rows are coefficient indices; columns are physical powers of two,
+        largest first. An empty row has no candidate. A ring means every
+        candidate for that row has that digit at that position, including
+        forced zeros. Choices across columns or rows are not independent.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        fractional_bits : :class:`int`
+            Nonnegative fractional precision in physical coefficient units.
+        max_spt_terms : :class:`int`, optional
+            Maximum nonzero digits per candidate. None includes all grid values.
+        whole : :class:`bool`, default: True
+            Mirror bounds into impulse-response order. If False, use stored order.
+        num_coefficients : :class:`int`, optional
+            Independent coefficient count, required for scalar bounds.
+        max_points : :class:`int`, default: 100000
+            Maximum total number of candidate values before grouping by digit.
+            As in :meth:`~fird.bound.Bound.plot_values`, exceeding it raises
+            :class:`ValueError` before enumeration.
+        digit_correlations : :class:`bool`, default: True
+            Show numbered arrows above linked sign indicators within each row.
+            For one number, like arrows switch together and unlike arrows
+            switch oppositely. False
+            hides these labels but retains rings for forced digits.
+        """
+        rows = self._candidate_rows(
+            fractional_bits, max_spt_terms, whole, num_coefficients, max_points
+        )
+        digits = []
+        groups = []
+        for _, row in rows:
+            values = list(row)
+            digits.append([_csd_digits(value) for value in values])
+            if digit_correlations and values:
+                classes = _digit_classes(values[0], values[-1], max_spt_terms)
+                groups.append(_linked_digits(classes or {}))
+            else:
+                groups.append([])
+        highest = max(
+            (bit for row in digits for candidate in row for bit in candidate), default=0
+        )
+        bits = range(highest, -1, -1)
+        markers: dict[int, list[tuple[float, int]]] = {-1: [], 0: [], 1: []}
+        forced: list[tuple[float, int]] = []
+        for index, row in enumerate(digits):
+            for column, bit in enumerate(bits):
+                choices = {candidate.get(bit, 0) for candidate in row}
+                for digit in choices:
+                    position = (column + 0.22 * digit, index)
+                    markers[digit].append(position)
+                    if len(choices) == 1:
+                        forced.append(position)
+
+        ax = _plot_axes(ax)
+        for digit, marker, color in ((-1, "_", "C1"), (0, ".", "0.55"), (1, "+", "C0")):
+            if markers[digit]:
+                x, y = zip(*markers[digit], strict=True)
+                ax.scatter(x, y, marker=marker, color=color, s=55, label=str(digit))
+        if forced:
+            x, y = zip(*forced, strict=True)
+            ax.scatter(x, y, s=165, facecolors="none", edgecolors="0.3", label="Forced")
+        ax.set_xticks(
+            range(len(bits)), [rf"$2^{{{bit - fractional_bits}}}$" for bit in bits]
+        )
+        ax.set_yticks(range(len(digits)))
+        ax.set_xticks(np.arange(len(bits) + 1) - 0.5, minor=True)
+        ax.set_yticks(np.arange(len(digits) + 1) - 0.5, minor=True)
+        ax.grid(which="minor", color="0.88")
+        ax.tick_params(which="both", length=0)
+        ax.set(
+            xlim=(-0.5, len(bits) - 0.5),
+            ylim=(len(digits) - 0.5, -0.5),
+            xlabel="Digit weight",
+            ylabel="Coefficient index",
+        )
+        for index, row_groups in enumerate(groups):
+            for number, members in enumerate(row_groups, start=1):
+                polarity = members[0][2]
+                for bit, sign, inverted in members:
+                    label = f"↓{number}" if inverted != polarity else f"↑{number}"
+                    ax.annotate(
+                        label,
+                        (highest - bit + 0.22 * sign, index),
+                        xytext=(0, 5),
+                        textcoords="offset points",
+                        ha="center",
+                        va="bottom",
+                        fontsize=7,
+                    )
+        if any(markers.values()):
+            title = (
+                "Same number in a row:\n↑↑ or ↓↓ together\n↑↓ opposite"
+                if any(groups)
+                else None
+            )
+            ax.legend(title=title, loc="center left", bbox_to_anchor=(1, 0.5))
+
+    def _candidate_rows(
+        self,
+        fractional_bits: int,
+        max_spt_terms: int | None,
+        whole: bool,
+        num_coefficients: int | None,
+        max_points: int,
+    ) -> list[tuple[int, Iterator[int]]]:
         if (
             isinstance(max_points, bool)
             or not isinstance(max_points, Integral)
@@ -262,32 +399,24 @@ class Bound:
         ):
             raise ValueError("max_points must be a positive integer")
         lower, upper = self._plot_bounds(whole, num_coefficients)
-        counts = [
-            coefficient_value_statistics(
-                low, high, fractional_bits, max_spt_terms=max_spt_terms
-            )["value_count"]
-            for low, high in zip(lower, upper, strict=True)
-        ]
-        total = sum(counts)
+        rows = []
+        total = 0
+        for low, high in zip(lower, upper, strict=True):
+            first, last, _ = _coefficient_grid(
+                low, high, fractional_bits, max_spt_terms
+            )
+            count = _coefficient_value_count(first, last, max_spt_terms)
+            rows.append(
+                (count, _coefficient_indices(first, last, count, max_spt_terms))
+            )
+            total += count
         if total > max_points:
             raise ValueError(
                 f"{total} candidate points exceed max_points={max_points}; "
                 "narrow the bounds, reduce precision or max_spt_terms, "
                 "or explicitly increase max_points"
             )
-        values = np.concatenate(
-            [
-                coefficient_values(
-                    low,
-                    high,
-                    fractional_bits,
-                    max_spt_terms=max_spt_terms,
-                    max_values=max_points,
-                )
-                for low, high in zip(lower, upper, strict=True)
-            ]
-        )
-        return ax.scatter(np.repeat(np.arange(lower.size), counts), values, **kwargs)
+        return rows
 
     def _plot_bounds(
         self, whole: bool, num_coefficients: int | None
@@ -979,6 +1108,10 @@ class BoundSolver(_CoefficientBoundSolver):
         Requires fixed-point coefficients. Use the
         same setting in the final design and for bounds used in CSD/SPT
         statistics. Returned endpoints remain in actual coefficient units.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     bigM : :class:`float`, default: 100
         Bound on actual coefficient magnitudes used by sparsity constraints.
     """
@@ -1004,6 +1137,7 @@ class BoundSolver(_CoefficientBoundSolver):
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
+        digit_correlations: bool = True,
         bigM: float = 100,
     ) -> None:
         if phase is not None:
@@ -1031,6 +1165,7 @@ class BoundSolver(_CoefficientBoundSolver):
             bounds=bounds,
             fractional_bits=fractional_bits,
             even_symmetry=even_symmetry,
+            digit_correlations=digit_correlations,
             coefficient_domain=coefficient_domain,
             symmetry=symmetry,
             magnitude_formulation=magnitude_formulation,
@@ -1142,6 +1277,10 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : :class:`float`, optional
         Fixed target delay; defaults to half the largest occupied tap index.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     gain : :class:`float`, default: 1
         Positive coefficient gain used to normalize response specifications.
     """
@@ -1159,6 +1298,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         | Sequence[Literal["even", "odd", "conjugate"] | None]
         | None = None,
         base_delay: float | None = None,
+        digit_correlations: bool = True,
         gain: float = 1,
     ) -> None:
         designer = FarrowDesigner(
@@ -1168,6 +1308,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             bounds=bounds,
             tap_offsets=tap_offsets,
             fractional_bits=fractional_bits,
+            digit_correlations=digit_correlations,
             coefficient_domain=coefficient_domain,
             symmetry=symmetry,
             base_delay=base_delay,

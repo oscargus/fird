@@ -9,8 +9,9 @@ from types import MappingProxyType
 import numpy as np
 import numpy.typing as npt
 
-from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _samples
+from fird.expression import FIRDelay, FIRExpression, _FixedFIR
 from fird.joint import FIRCoefficients, FIRView
+from fird.util import _integer
 
 Stage = int | FIRCoefficients | FIRExpression | npt.ArrayLike
 
@@ -107,7 +108,7 @@ def interpolated_fir(
     for i, (stage, spacing) in enumerate(zip(stages, spacings, strict=True)):
         expr = parts.stage(f"stage_{i}", stage)
         expanded.append(
-            expr if _samples(spacing, "spacing", 1) == 1 else expr.upsample(spacing)
+            expr if _integer(spacing, "spacing", 1) == 1 else expr.upsample(spacing)
         )
     total = expanded[0]
     for expr in expanded[1:]:
@@ -182,7 +183,7 @@ def tapped_cascade(
         stage or individually numbered stages starting at stage_0.
     """
     parts = _Parts()
-    repeats = _samples(repeats, "repeats", 1)
+    repeats = _integer(repeats, "repeats", 1)
     if stage is not None and stages is None:
         chain = [parts.stage("stage", stage)] * repeats
     elif stages is not None and len(stages) and stage is None and repeats == 1:
@@ -244,8 +245,8 @@ def sharpened_fir(
     :math:`\tau`, and normalization gain :math:`g`, the total has delay
     :math:`d\tau` and normalization gain :math:`g^d`.
     """
-    m = _samples(passband_order, "passband_order")
-    n = _samples(stopband_order, "stopband_order")
+    m = _integer(passband_order, "passband_order")
+    n = _integer(stopband_order, "stopband_order")
     parts = _Parts()
     stage = parts.stage("prototype", prototype)
     if not stage._layout()[2]:

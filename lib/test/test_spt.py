@@ -6,7 +6,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import TerminationCondition
 
-from fird._spt import _spt_limits
+from fird._spt import _csd_digits, _digit_classes, _spt_limits
 from fird.bound import Bound, FarrowBound
 from fird.constraint import LinearConstraint, SPTTermConstraint
 from fird.designer import FIRDesigner
@@ -156,8 +156,8 @@ def test_fixed_point_warm_start_seeds_spt_digits(
             key = (*index, bit) if isinstance(index, tuple) else (index, bit)
             positive = model.SPTPositive[key]
             negative = model.SPTNegative[key]
-            assert id(positive) in submitted
-            assert id(negative) in submitted
+            assert positive.fixed or id(positive) in submitted
+            assert negative.fixed or id(negative) in submitted
             signed.append(pyo.value(positive) - pyo.value(negative))
         assert (
             sum(digit * 2**bit for bit, digit in enumerate(signed)) == coefficient.value
@@ -357,3 +357,52 @@ def test_custom_digit_model_requires_integer_taps_and_one_budget_per_tap() -> No
         ValueError, match="per_coefficient_terms must match selected coefficients"
     ):
         _spt_limits(model, entries, total=None, limits=[1, 2])
+
+
+@pytest.mark.parametrize("limit", [None, 0, 1, 2])
+def test_digit_classes_match_exact_truth_tables(limit: int | None) -> None:
+    for low in range(-10, 11):
+        for high in range(low, 11):
+            digits = [_csd_digits(n) for n in range(low, high + 1)]
+            candidates = [d for d in digits if limit is None or len(d) <= limit]
+            classes = _digit_classes(low, high, limit)
+            if not candidates:
+                assert classes is None
+                continue
+            assert classes is not None
+            # Include false, true and both polarities of every sign indicator.
+            truth_tables = {
+                0: (False,) * len(candidates),
+                -1: (True,) * len(candidates),
+            }
+            for bit, sign in product(range(5), [-1, 1]):
+                code = classes.get((bit, sign), 0)
+                table = tuple(d.get(bit) == sign for d in candidates)
+                assert truth_tables.setdefault(code, table) == table
+                opposite = tuple(not v for v in table)
+                assert truth_tables.setdefault(~code, opposite) == opposite
+            assert len(set(truth_tables.values())) == len(truth_tables)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_local_relations_after_term_budget(enabled: bool) -> None:
+    designer = FIRDesigner(
+        0,
+        SPTTermObjective(),
+        SPTTermConstraint(per_coefficient_terms=1),
+        fractional_bits=0,
+        bounds=Bound(lower=2, upper=4),
+        digit_correlations=enabled,
+    )
+    model = designer.problem
+    # The one-term budget excludes 3, leaving either bit 1 or bit 2 positive.
+    assert model.SPTNegative[0, 0].fixed == enabled
+    assert (
+        (0, (2, 1), (1, 1), True) in model._spt_relations
+        if enabled
+        else not model._spt_relations
+    )
+    for value in (2, 4):
+        model.FilterTap[0].fix(value)
+        pyo.assert_optimal_termination(designer.solve())
+        assert designer.spt_term_counts[0] == 1

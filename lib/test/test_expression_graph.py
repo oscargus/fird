@@ -60,11 +60,21 @@ def test_repeated_filter_in_cascade_has_separate_signal_paths() -> None:
     assert "n2 -> n3" in graph
 
 
-def test_one_tap_filter_omits_frequency_argument() -> None:
+def test_single_multipliers_have_independent_numbering() -> None:
     pytest.importorskip("graphviz")
     scalar = FIRView(FIRCoefficients(0))
-    graph = scalar.upsample(3).to_graphviz().source
-    assert "label=<H<SUB>1</SUB>>" in graph
+    other_scalar = FIRView(FIRCoefficients(0))
+    first = FIRView(FIRCoefficients(2))
+    second = FIRView(FIRCoefficients(4))
+    graph = (
+        (scalar.upsample(3) * first * other_scalar * second * scalar)
+        .to_graphviz()
+        .source
+    )
+    assert graph.count("label=<c<SUB>1</SUB>>") == 2
+    assert graph.count("label=<c<SUB>2</SUB>>") == 1
+    assert graph.count("label=<H<SUB>1</SUB>(z)>") == 1
+    assert graph.count("label=<H<SUB>2</SUB>(z)>") == 1
 
 
 @pytest.mark.parametrize("fanout", [True, False])

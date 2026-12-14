@@ -1,12 +1,13 @@
 """Shared CIC compensation band specifications."""
 
+from functools import partial
 from numbers import Integral
 from typing import Literal
 
 import numpy as np
 
 from fird._frequency import _nyquist
-from fird._specification import _real_array
+from fird._specification import _real_array, _SampledAmplitudeTarget
 
 
 def _positive_integer(value: int, name: str) -> None:
@@ -75,3 +76,19 @@ def _cic_response(
     return (
         np.sinc(differential_delay * f / 2) / np.sinc(f / (2 * decimation))
     ) ** stages
+
+
+def _configure_sampled_cic(
+    spec: _SampledAmplitudeTarget,
+    decimation: int,
+    stages: int,
+    differential_delay: int,
+    stopband_response: Literal["compensator", "cascade"],
+) -> None:
+    spec._cic_response = partial(_cic_response, decimation, stages, differential_delay)
+    spec._cascade_stopband = stopband_response == "cascade"
+    spec._response_multiplier = np.where(
+        (spec._desired_value_points == 1) | spec._cascade_stopband,
+        spec._cic_response(spec._frequencies),
+        1,
+    )

@@ -47,14 +47,23 @@ print(f"Total adders with sharing: {designer.objective_value:g}")
 # Evaluate independent CSD multipliers for these same coefficients.
 # This comparison changes the implementation while retaining the filter.
 independent_coefficients = h[3::-1]
+fixed_bounds = Bound(lower=independent_coefficients, upper=independent_coefficients)
 independent = FIRDesigner(
     7,
     ComplexityObjective(register_weight=0),
     fractional_bits=4,
-    bounds=Bound(lower=independent_coefficients, upper=independent_coefficients),
+    bounds=fixed_bounds,
 )
 pyo.assert_optimal_termination(independent.solve())
 print(f"Total adders without sharing: {independent.objective_value:g}")
+
+# %%
+# With the coefficients fixed, each CSD digit is forced. The nonzero markers
+# show the shifts used by the independent multipliers.
+fig, ax = plt.subplots(layout="constrained")
+fixed_bounds.plot_digit_options(ax, whole=False, fractional_bits=4)
+ax.set_title("CSD digits of the selected coefficients")
+plt.show()
 
 # %%
 # Compare all methods without changing the selected filter coefficients.
@@ -63,7 +72,7 @@ for approach in ("csd", "ordered", "hypergraph"):
         7,
         SharingObjective(config=SharingConfig(approach=approach, max_depth=3)),
         fractional_bits=4,
-        bounds=Bound(lower=independent_coefficients, upper=independent_coefficients),
+        bounds=fixed_bounds,
     )
     pyo.assert_optimal_termination(realization.solve())
     print(f"Total adders ({approach}): {realization.objective_value:g}")
