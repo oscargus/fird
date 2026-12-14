@@ -99,8 +99,6 @@ def _default_error_specs(objectives: Iterable, constraints: Iterable) -> tuple:
 
 
 def _bands(spec: object) -> np.ndarray:
-    if hasattr(spec, "_cic"):
-        return np.array([edges for edges, _, _, _ in _cic_rows(spec)])
     if hasattr(spec, "_bound_pairs"):
         return np.asarray(spec._bound_pairs)
     if getattr(spec, "_plot_counts", None) is not None:
@@ -110,14 +108,6 @@ def _bands(spec: object) -> np.ndarray:
         if hasattr(spec, name):
             return np.asarray(getattr(spec, name)).reshape(-1, 2)
     return np.empty((0, 2))
-
-
-def _cic_rows(spec: object) -> list:
-    return [
-        row
-        for row in spec._cic.bands
-        if not hasattr(spec, "_weight_points") or row[3] != 0
-    ]
 
 
 def _grid(
@@ -140,13 +130,6 @@ def _weights(  # noqa: PLR0911 -- band, sampled, and callable specifications sto
 ) -> np.ndarray:
     if hasattr(spec, "_weight_points") and np.array_equal(f, spec._frequencies):
         return spec._weight_points
-    if hasattr(spec, "_cic"):
-        if not hasattr(spec, "_weights") and not hasattr(spec, "_weight_points"):
-            return np.ones_like(f)
-        return np.select(
-            [(f >= lo) & (f <= hi) for (lo, hi), *_ in reversed(_cic_rows(spec))],
-            [row[3] for row in reversed(_cic_rows(spec))],
-        )
     if isinstance(spec, _FunctionTarget) and hasattr(spec, "_weight_points"):
         values = [spec._function(x * spec._function_nyquist) for x in f]
         return np.array([v[1] if isinstance(v, tuple) else 1 for v in values])
@@ -204,7 +187,7 @@ def _evaluate(
             raise ValueError("Supply delays: there is no design delay grid")
         mu = np.asarray(mu)
     pieces = np.zeros(len(f), dtype=int)
-    if len(bands) and (target is None or weighted or hasattr(spec, "_cic")):
+    if len(bands) and (target is None or weighted or hasattr(spec, "_cic_response")):
         pieces.fill(-1)
         for i, (lo, hi) in enumerate(bands):
             pieces[(lo <= f) & (f <= hi)] = i
@@ -213,9 +196,6 @@ def _evaluate(
                 "Requested frequencies fall outside the specification bands"
             )
     native_samples = np.array_equal(f, getattr(spec, "_frequencies", None))
-    if native_samples and hasattr(spec, "_cic"):
-        # CIC sample grids have the same number of rows per active band.
-        pieces = np.repeat(np.arange(len(bands)), len(f) // len(bands))
     counts = getattr(spec, "_points", getattr(spec, "_plot_counts", None))
     if counts is not None and np.array_equal(
         f, getattr(spec, "frequencies", getattr(spec, "_frequencies", None))
@@ -235,8 +215,6 @@ def _evaluate(
             target = spec._desired_value_points
         elif isinstance(spec, ChromaticDispersionObjective):
             target = spec.target_response(f, physical_order=physical_order)
-        elif hasattr(spec, "_cic"):
-            target = np.array([row[1] for row in _cic_rows(spec)])[pieces]
         else:
             target = spec.target_response(f)
     elif callable(target):
@@ -247,9 +225,10 @@ def _evaluate(
             raise ValueError("Signed amplitude requires a linear-phase FIR output")
         quantity = "signed"
         actual = signed(f)
-        if hasattr(spec, "_cic"):
-            cascade = np.array([row[2] for row in _cic_rows(spec)])[pieces]
-            actual = actual * np.where(cascade, spec._cic.response(f), 1)
+        if hasattr(spec, "_cic_response"):
+            passband = spec._desired_values_pairs[pieces, 0] == 1
+            cascade = passband | spec._cascade_stopband
+            actual = actual * np.where(cascade, spec._cic_response(f), 1)
         elif np.ndim(getattr(spec, "_response_multiplier", 1)):
             actual *= spec._response_multiplier[_sample_indices(f, spec._frequencies)]
     else:
