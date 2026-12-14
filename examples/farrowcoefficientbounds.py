@@ -32,7 +32,6 @@ solver = FarrowBoundSolver(
         ),
     ],
     bounds=FarrowBound(lower=-2, upper=2),
-    tap_offsets=[0, 1, 1],
     symmetry="alternating",
 )
 solver.solve()
@@ -56,4 +55,4 @@ for ax, spacing, title in zip(
     )
     ax.grid(axis="y", alpha=0.3)
     ax.legend(loc="lower left")
-fig.show()
+plt.show()

@@ -126,6 +126,12 @@ def test_farrow_least_squares_conversion_and_complex_error(target_kind: str) -> 
     roundtrip = constraint.to_objective()
     assert isinstance(roundtrip, FarrowLeastSquaresObjective)
     assert pyo.value(roundtrip.expression(designer)) == pytest.approx(expected)
+    other = FarrowDesigner(
+        [3, 2], roundtrip, tap_offsets=[1, 2], fractional_bits=[2, None], gain=3
+    )
+    for index, coefficient in designer.problem.coefficients.items():
+        other.problem.coefficients[index].set_value(coefficient.value)
+    assert other.objective_value == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("fractional_bits", [None, 2])
@@ -146,6 +152,11 @@ def test_farrow_analytic_energy_bound(fractional_bits: int | None) -> None:
     roundtrip = constraint.to_objective()
     assert isinstance(roundtrip, FarrowStopbandEnergyObjective)
     assert pyo.value(roundtrip.expression(designer)) == pytest.approx(1, abs=2e-6)
+    other = FarrowDesigner([1], roundtrip, fractional_bits=fractional_bits, gain=2)
+    other.problem.coefficients[0, 0].set_value(
+        designer.problem.coefficients[0, 0].value
+    )
+    assert other.objective_value == pytest.approx(1, abs=2e-6)
 
 
 @pytest.mark.parametrize("bound", [-1, np.inf, -np.inf, np.nan])
@@ -168,3 +179,20 @@ def test_zero_weight_fir_constraint_is_not_a_trivial_boolean() -> None:
     )
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.get_impulse_response()[0] == pytest.approx(1, abs=1e-6)
+
+
+def test_farrow_quadratic_bounds_own_specification_data() -> None:
+    for source in (
+        FarrowLeastSquaresObjective([100, 200], [0], weights=3, fs=1000),
+        FarrowStopbandEnergyObjective([100, 200], weights=3, fs=1000),
+    ):
+        constraint = source.to_constraint(1)
+        assert type(constraint._objective) is type(source)
+        assert constraint._objective is not source
+        source.weights[:] = 7
+        restored = constraint.to_objective()
+        assert type(restored) is type(source)
+        assert constraint.fs == restored.fs == 1000
+        np.testing.assert_array_equal(restored.weights, 3)
+        restored.weights[:] = 9
+        np.testing.assert_array_equal(constraint.to_objective().weights, 3)
