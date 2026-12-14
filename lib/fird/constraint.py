@@ -3,16 +3,16 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
 from functools import partial as _partial
 from numbers import Integral, Real
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
-from fird._cascade import _cascade_response, _require_fir_cascade
+from fird._cascade import _require_fir_cascade
 from fird._cic import _check_cic_points, _cic_bands, _cic_response
-from fird._coefficient import _fir_coefficient_energy
+from fird._coefficient import _fir_coefficient_energy, _fir_coefficient_l1
 from fird._complexity import (
     _complexity_bound,
     _complexity_weights,
@@ -36,10 +36,8 @@ from fird._response import (
     _DerivativeTarget,
     _diagonal_quadratic,
     _differentiator_samples,
-    _FIRResponseSpecification,
+    _FIRPeakErrorSpecification,
     _fractional_delay_samples,
-    _response_method,
-    _sampled_error_bounds,
     _sampled_fir_basis,
 )
 from fird._specification import (
@@ -55,7 +53,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
-from fird.util import _fir_basis, _plot_mag
+from fird.util import _plot_mag
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -68,6 +66,12 @@ if TYPE_CHECKING:
         RaisedCosineLeastSquaresObjective,
         ResponseLeastSquaresObjective,
         SharingObjective,
+    )
+
+    _SquaredErrorObjective = (
+        PiecewiseQuadraticObjective
+        | ResponseLeastSquaresObjective
+        | ChromaticDispersionObjective
     )
 
 
@@ -462,7 +466,7 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
         self._fs = fs
 
 
-class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
+class ResponseErrorConstraint(_FIRPeakErrorSpecification, Constraint):
     r"""
     Bound sampled weighted complex FIR response error in amplitude units.
 
@@ -497,10 +501,14 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         projection_count: int = 16,
         fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, desired_values, weights, fs=fs)
-        _response_method(method, projection_count)
-        self.method = method
-        self.projection_count = projection_count
+        super().__init__(
+            frequencies,
+            desired_values,
+            weights,
+            method=method,
+            projection_count=projection_count,
+            fs=fs,
+        )
         self.error_bounds = self._values(error_bounds, "error_bounds", float)
         if np.any(self.error_bounds < 0):
             raise ValueError("error_bounds must be nonnegative")
@@ -597,13 +605,7 @@ class ResponseErrorConstraint(_FIRResponseSpecification, Constraint):
         **kwargs : :class:`object`
             Additional designer context, following :meth:`Constraint.add_to_problem`.
         """
-        _sampled_error_bounds(
-            problem,
-            self._errors(problem),
-            self.error_bounds,
-            self.method,
-            self.projection_count,
-        )
+        self._add_peak_bounds(problem, self.error_bounds)
 
     def _minimax_weights(self) -> np.ndarray:
         largest = self.error_bounds.max()
@@ -815,7 +817,68 @@ class DifferentiatorConstraint(_DerivativeTarget, ResponseErrorConstraint):
         )
 
 
-class ResponseLeastSquaresConstraint(Constraint):
+_SquaredBound = TypeVar("_SquaredBound", bound="_SquaredErrorConstraint")
+
+
+class _SquaredErrorConstraint(Constraint):
+    _objective: "_SquaredErrorObjective"
+
+    @staticmethod
+    def _checked_bound(bound: float) -> float:
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        return float(bound)
+
+    @classmethod
+    def _from_objective(
+        cls: type[_SquaredBound],
+        objective: "_SquaredErrorObjective",
+        bound: float,
+        *,
+        memo: dict[int, object] | None = None,
+    ) -> _SquaredBound:
+        constraint = cls.__new__(cls)
+        constraint.bound = cls._checked_bound(bound)
+        constraint._objective = _deepcopy(objective, memo)
+        constraint._fs = objective.fs
+        return constraint
+
+    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
+        """
+        Return the desired response, not the aggregate error bound.
+
+        Parameters
+        ----------
+        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+            Frequencies normalized to Nyquist.
+
+        Returns
+        -------
+        :class:`numpy.ndarray`
+            Desired response in the supplied frequency order.
+        """
+        return self._objective.target_response(frequencies)
+
+    def plot(
+        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
+    ) -> None:
+        """
+        Plot the target, not the aggregate squared-error bound.
+
+        Parameters
+        ----------
+        ax : :class:`~matplotlib.axes.Axes`, optional
+            Destination axes. Defaults to the current axes.
+        fs : :class:`float`, optional
+            Omit to use the specification rate, or pass None for local Nyquist units.
+        **kwargs : :class:`dict`
+            Plot options forwarded to the corresponding least-squares objective.
+        """
+        ax = _plot_axes(ax)
+        self._objective.plot(ax, fs=fs, **kwargs)
+
+
+class ResponseLeastSquaresConstraint(_SquaredErrorConstraint):
     r"""
     Bound the sampled sum of weighted squared complex FIR response errors.
 
@@ -837,22 +900,6 @@ class ResponseLeastSquaresConstraint(Constraint):
     _supports_complex_response = True
     _objective: "ResponseLeastSquaresObjective | ChromaticDispersionObjective"
 
-    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
-        """
-        Return the desired response, not the aggregate error bound.
-
-        Parameters
-        ----------
-        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-            Frequencies normalized to Nyquist.
-
-        Returns
-        -------
-        :class:`numpy.ndarray`
-            Desired response in the supplied frequency order.
-        """
-        return self._objective.target_response(frequencies)
-
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -864,9 +911,7 @@ class ResponseLeastSquaresConstraint(Constraint):
     ) -> None:
         from fird.objective import ResponseLeastSquaresObjective  # noqa: PLC0415 -- avoids an import cycle
 
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = ResponseLeastSquaresObjective(
             frequencies,
             desired_values,
@@ -874,24 +919,6 @@ class ResponseLeastSquaresConstraint(Constraint):
             fs=fs,
         )
         self._fs = fs
-
-    def plot(
-        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
-    ) -> None:
-        """
-        Plot the target, not the aggregate squared-error bound.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`, optional
-            Destination axes. Defaults to the current axes.
-        fs : :class:`float`, optional
-            Omit to use the specification rate, or pass None for local Nyquist units.
-        **kwargs : :class:`dict`
-            Plot options forwarded to the corresponding least-squares objective.
-        """
-        ax = _plot_axes(ax)
-        self._objective.plot(ax, fs=fs, **kwargs)
 
     def add_to_problem(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -968,9 +995,7 @@ class RaisedCosineLeastSquaresConstraint(ResponseLeastSquaresConstraint):
     ) -> None:
         from fird.objective import RaisedCosineLeastSquaresObjective  # noqa: PLC0415
 
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = RaisedCosineLeastSquaresObjective(
             rolloff,
             frequencies,
@@ -1008,6 +1033,8 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
         to local Nyquist otherwise. See :doc:`/frequency-units`.
     """
 
+    _objective: "ChromaticDispersionObjective"
+
     def target_response(
         self, frequencies: npt.ArrayLike, *, physical_order: int | None = None
     ) -> np.ndarray:
@@ -1042,9 +1069,7 @@ class ChromaticDispersionConstraint(ResponseLeastSquaresConstraint):
     ) -> None:
         from fird.objective import ChromaticDispersionObjective  # noqa: PLC0415 -- avoids an import cycle
 
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = ChromaticDispersionObjective(
             dispersion,
             bounds,
@@ -1178,7 +1203,7 @@ class FlatnessConstraint(Constraint):
             )
 
 
-class PiecewiseQuadraticConstraint(Constraint):
+class PiecewiseQuadraticConstraint(_SquaredErrorConstraint):
     r"""
     Bound analytically integrated weighted squared FIR response error.
 
@@ -1213,21 +1238,7 @@ class PiecewiseQuadraticConstraint(Constraint):
     gain multiplier squared. This can produce a nonconvex quadratic constraint.
     """
 
-    def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
-        """
-        Return the desired response, not the aggregate error bound.
-
-        Parameters
-        ----------
-        frequencies : 1D :obj:`~numpy.typing.ArrayLike`
-            Frequencies normalized to Nyquist.
-
-        Returns
-        -------
-        :class:`numpy.ndarray`
-            Desired response in the supplied frequency order.
-        """
-        return self._objective.target_response(frequencies)
+    _objective: "PiecewiseQuadraticObjective"
 
     def __init__(
         self,
@@ -1240,31 +1251,11 @@ class PiecewiseQuadraticConstraint(Constraint):
     ) -> None:
         from fird.objective import PiecewiseQuadraticObjective  # noqa: PLC0415 -- shared formulation avoids an import cycle
 
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = PiecewiseQuadraticObjective(
             bounds, desired_values, weights, fs=fs
         )
         self._fs = fs
-
-    def plot(
-        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
-    ) -> None:
-        """
-        Plot the target, not the aggregate squared-error bound.
-
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`, optional
-            Destination axes. Defaults to the current axes.
-        fs : :class:`float`, optional
-            Omit to use the specification rate, or pass None for local Nyquist units.
-        **kwargs : :class:`dict`
-            Plot options forwarded to the corresponding least-squares objective.
-        """
-        ax = _plot_axes(ax)
-        self._objective.plot(ax, fs=fs, **kwargs)
 
     def add_to_problem(
         self,
@@ -1335,9 +1326,7 @@ class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
     ) -> None:
         from fird.objective import FunctionQuadraticObjective  # noqa: PLC0415 -- avoids an import cycle
 
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = FunctionQuadraticObjective(
             bounds, function, sample_number, fs=fs
         )
@@ -1387,7 +1376,6 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     """
 
     _points: Sequence[int] | None = None
-    _response_multiplier = 1.0
 
     __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
 
@@ -1433,38 +1421,19 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
         # doc-string inherited
-        indices = list(coefficients)
-        scale = gain * 2 ** (fractional_bits or 0)
         gain_scale = getattr(problem, "GainScale", 1)
-        mag_response = (
-            np.ones_like(self._frequencies)
-            if cascade_filter is None
-            else np.abs(_cascade_response(cascade_filter, self._frequencies))
+        rows = self._response_rows(
+            coefficients,
+            odd_order=odd_order,
+            even_symmetry=even_symmetry,
+            period=period,
+            gain=gain,
+            fractional_bits=fractional_bits,
+            cascade_filter=cascade_filter,
         )
-        for freq, desired, deviation, mag in zip(
-            self._frequencies,
-            self._desired_value_points,
-            self._deviation_points,
-            mag_response * self._response_multiplier,
-            strict=True,
+        for response, desired, deviation in zip(
+            rows, self._desired_value_points, self._deviation_points, strict=True
         ):
-            basis = _fir_basis(
-                indices,
-                freq,
-                odd_order=odd_order,
-                even_symmetry=even_symmetry,
-                period=period,
-            )
-            response = (
-                pyo.quicksum(
-                    coefficient * value
-                    for coefficient, value in zip(
-                        coefficients.values(), basis, strict=True
-                    )
-                )
-                * mag
-                / scale
-            )
             if isinstance(gain_scale, int):
                 problem.constraints.add(
                     pyo.inequality(desired - deviation, response, desired + deviation)
@@ -2003,19 +1972,14 @@ class L1CoefficientsConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
-        if L1_coefficients is None:
-            raise ValueError(
-                "L1_coefficients must be provided for L1CoefficientsConstraint"
-            )
-        paired = self.whole_filter and getattr(problem, "_fir_symmetry", None) != "none"
-        problem.constraints.add(
-            pyo.quicksum(
-                (2 if paired and (odd_order or i != 0) else 1) * value
-                for i, value in L1_coefficients.items()
-            )
-            / 2 ** (fractional_bits or 0)
-            <= self._l1bound
+        norm = _fir_coefficient_l1(
+            problem,
+            L1_coefficients,
+            whole_filter=self.whole_filter,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
         )
+        problem.constraints.add(norm <= self._l1bound)
 
     def to_objective(self) -> "Objective":
         from fird.objective import L1CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
@@ -2706,20 +2670,15 @@ class CICDroopQuadraticConstraint(Constraint):
             stop_value=stopband_bound,
             fs=fs,
         )
-        from fird.objective import CICDroopQuadraticObjective  # noqa: PLC0415
+        from fird.objective import _CICQuadraticMetric  # noqa: PLC0415
 
-        self._constraints = []
-        for edges, desired, bound in bands:
-            objective = CICDroopQuadraticObjective(
-                decimation,
-                stages,
-                differential_delay=differential_delay,
-                passband=edges if desired else None,
-                stopband=None if desired else edges,
-                stopband_response=stopband_response,
-                stopband_weight=1,
-            )
-            self._constraints.append(objective.to_constraint(bound))
+        response = _partial(_cic_response, decimation, stages, differential_delay)
+        self._constraints = [
+            _CICQuadraticMetric(
+                [(edges, target, 1.0)], response, stopband_response, fs
+            ).to_constraint(bound)
+            for edges, target, bound in bands
+        ]
         self._fs = fs
 
     def add_to_problem(

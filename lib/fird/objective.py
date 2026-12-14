@@ -1,7 +1,6 @@
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from copy import deepcopy as _deepcopy
 from functools import partial as _partial
 from itertools import pairwise
 from types import NotImplementedType
@@ -15,9 +14,9 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from scipy.integrate import quad_vec as _quad_vec
 
 from fird._adder_graph import _fir_sharing_adders
-from fird._cascade import _cascade_response, _require_fir_cascade
+from fird._cascade import _require_fir_cascade
 from fird._cic import _check_cic_points, _cic_bands, _cic_response
-from fird._coefficient import _fir_coefficient_energy
+from fird._coefficient import _fir_coefficient_energy, _fir_coefficient_l1
 from fird._complexity import (
     _complexity_weights,
     _CountMode,
@@ -40,10 +39,9 @@ from fird._response import (
     _DelayTarget,
     _DerivativeTarget,
     _differentiator_samples,
+    _FIRPeakErrorSpecification,
     _FIRResponseSpecification,
     _fractional_delay_samples,
-    _response_method,
-    _sampled_error_bounds,
 )
 from fird._specification import (
     ResponseFunction,
@@ -59,7 +57,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
-from fird.util import _fir_basis, _plot_mag
+from fird.util import _plot_mag
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -101,6 +99,9 @@ class Objective(_FrequencySpec, ABC):
     _need_L1: bool = False
     _need_Linf: bool = False
     _supports_adaptive_gain: bool = False
+
+    def _reported_value(self, value: float) -> float:
+        return value
 
     @abstractmethod
     def __init__(self) -> None: ...
@@ -907,16 +908,13 @@ class ResponseLeastSquaresObjective(  # numpydoc ignore=PR02
         """
         from fird.constraint import ResponseLeastSquaresConstraint  # noqa: PLC0415 -- avoids an import cycle
 
-        return ResponseLeastSquaresConstraint(
-            self.frequencies * _nyquist(self.fs),
-            self.desired_values,
-            bound,
-            self.weights,
-            fs=self.fs,
-        )
+        # Caller-owned target functions need not be copyable.
+        target = self.desired_values
+        memo = {id(target): target} if callable(target) else None
+        return ResponseLeastSquaresConstraint._from_objective(self, bound, memo=memo)
 
 
-class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
+class ResponseMinimaxObjective(_FIRPeakErrorSpecification, Objective):
     r"""
     Minimize the peak weighted complex FIR response error on a sampled grid.
 
@@ -956,10 +954,19 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
         projection_count: int = 16,
         fs: float | None = None,
     ) -> None:
-        super().__init__(frequencies, desired_values, weights, fs=fs)
-        _response_method(method, projection_count)
-        self.method = method
-        self.projection_count = projection_count
+        super().__init__(
+            frequencies,
+            desired_values,
+            weights,
+            method=method,
+            projection_count=projection_count,
+            fs=fs,
+        )
+
+    def _reported_value(self, value: float) -> float:
+        if self.method == "quadratic":
+            return float(np.sqrt(max(0, value)))
+        return value
 
     def expression(
         self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
@@ -983,13 +990,9 @@ class ResponseMinimaxObjective(_FIRResponseSpecification, Objective):
             Scalar cost, in the units described by :class:`ResponseMinimaxObjective`.
         """
         error = _error_epigraph(problem, "response_error", pyo.NonNegativeReals)
-        errors = self._errors(problem)
-        _sampled_error_bounds(
+        self._add_peak_bounds(
             problem,
-            errors,
-            [error] * len(errors),
-            self.method,
-            self.projection_count,
+            [error] * len(self.frequencies),
             squared_bound=self.method == "quadratic",
         )
         return error
@@ -1488,14 +1491,7 @@ class ChromaticDispersionObjective(Objective):
         """
         from fird.constraint import ChromaticDispersionConstraint  # noqa: PLC0415 -- avoids an import cycle
 
-        return ChromaticDispersionConstraint(
-            self.dispersion,
-            self.bounds * _nyquist(self.fs),
-            bound,
-            delay=self.delay,
-            regularization=self.regularization,
-            fs=self.fs,
-        )
+        return ChromaticDispersionConstraint._from_objective(self, bound)
 
 
 class LinearObjective(_SampledAmplitudeTarget, Objective):
@@ -1537,8 +1533,6 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
     fird.objective.PiecewiseLinearObjective
     fird.objective.FunctionLinearObjective
     """
-
-    _response_multiplier = 1.0
 
     __slots__ = ("_desired_value_points", "_frequencies", "_weight_points")
 
@@ -1584,42 +1578,22 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
     ) -> NumericValue:
         delta = _error_epigraph(problem, "delta", pyo.NonNegativeReals)
         active = self._weight_points != 0
-        frequencies = self._frequencies[active]
-        if not frequencies.size:
-            return delta
-        indices = list(coefficients)
-        scale = gain * 2 ** (fractional_bits or 0)
-        multiplier = np.broadcast_to(
-            self._response_multiplier, self._frequencies.shape
-        )[active]
-        if cascade_filter is not None:
-            multiplier = multiplier * np.abs(
-                _cascade_response(cascade_filter, frequencies)
-            )
-        for freq, desired, weight, mag in zip(
-            frequencies,
+        rows = self._response_rows(
+            coefficients,
+            odd_order=odd_order,
+            even_symmetry=even_symmetry,
+            period=period,
+            gain=gain,
+            fractional_bits=fractional_bits,
+            cascade_filter=cascade_filter,
+            selection=active,
+        )
+        for response, desired, weight in zip(
+            rows,
             self._desired_value_points[active],
             self._weight_points[active],
-            multiplier,
             strict=True,
         ):
-            basis = _fir_basis(
-                indices,
-                freq,
-                odd_order=odd_order,
-                even_symmetry=even_symmetry,
-                period=period,
-            )
-            response = (
-                pyo.quicksum(
-                    coefficient * value
-                    for coefficient, value in zip(
-                        coefficients.values(), basis, strict=True
-                    )
-                )
-                * mag
-                / scale
-            )
             problem.constraints.add(weight * (response - desired) <= delta)
             problem.constraints.add(weight * (desired - response) <= delta)
         return delta
@@ -2067,16 +2041,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         """
         from fird.constraint import PiecewiseQuadraticConstraint  # noqa: PLC0415 -- conversion avoids an import cycle
 
-        constraint = PiecewiseQuadraticConstraint(
-            self._bound_pairs.ravel() * _nyquist(self.fs),
-            self._desired_values_pairs.ravel(),
-            bound,
-            self._weights.ravel(),
-            fs=self.fs,
-        )
-        # Preserve specialized target integrals, including analytic cosines.
-        constraint._objective = _deepcopy(self)
-        return constraint
+        return PiecewiseQuadraticConstraint._from_objective(self, bound)
 
     def plot(
         self,
@@ -2262,11 +2227,6 @@ class RaisedCosineLeastSquaresObjective(ResponseLeastSquaresObjective):
         if not np.isfinite(delay) or not np.isfinite(amplitude):
             raise ValueError("delay and amplitude must be finite")
 
-        self._rolloff = rolloff
-        self._sps = sps
-        self._delay = delay
-        self._amplitude = amplitude
-
         def target(grid: np.ndarray) -> np.ndarray:
             grid = grid / _nyquist(fs)
             envelope = np.array([cosine(abs(f)) for f in grid])
@@ -2285,16 +2245,7 @@ class RaisedCosineLeastSquaresObjective(ResponseLeastSquaresObjective):
         """
         from fird.constraint import RaisedCosineLeastSquaresConstraint  # noqa: PLC0415
 
-        return RaisedCosineLeastSquaresConstraint(
-            self._rolloff,
-            self.frequencies * _nyquist(self.fs),
-            bound,
-            sps=self._sps,
-            delay=self._delay,
-            amplitude=self._amplitude,
-            weights=self.weights,
-            fs=self.fs,
-        )
+        return RaisedCosineLeastSquaresConstraint._from_objective(self, bound)
 
 
 class RaisedCosineQuadraticObjective(PiecewiseQuadraticObjective):
@@ -3015,15 +2966,13 @@ class L1CoefficientsObjective(Objective):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> NumericValue:
-        if L1_coefficients is None:
-            raise ValueError(
-                "L1_coefficients must be provided for L1CoefficientsObjective"
-            )
-        paired = self.whole_filter and getattr(problem, "_fir_symmetry", None) != "none"
-        return pyo.quicksum(
-            (2 if paired and (odd_order or i != 0) else 1) * value
-            for i, value in L1_coefficients.items()
-        ) / 2 ** (fractional_bits or 0)
+        return _fir_coefficient_l1(
+            problem,
+            L1_coefficients,
+            whole_filter=self.whole_filter,
+            odd_order=odd_order,
+            fractional_bits=fractional_bits,
+        )
 
     def to_constraint(self, bound: float) -> "Constraint":
         """
@@ -3532,7 +3481,46 @@ class CICDroopLinearObjective(PiecewiseLinearObjective):
         self._fs = fs
 
 
-class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
+class _CICQuadraticMetric(PiecewiseQuadraticObjective):
+    def __init__(
+        self,
+        bands: Sequence[tuple[tuple[float, float], int, float]],
+        response: Callable[[np.ndarray | float], np.ndarray | float],
+        stopband_response: Literal["compensator", "cascade"],
+        fs: float | None,
+    ) -> None:
+        edges, targets, weights = zip(*bands, strict=True)
+        self._cic_response = response
+        self._cascade_stopband = stopband_response == "cascade"
+        # Band validation already normalized the edges to output Nyquist.
+        super().__init__(np.ravel(edges), targets, weights)
+        self._fs = fs
+
+    def _band_moments(
+        self,
+        rates: np.ndarray,
+        lower: float,
+        upper: float,
+        desired: np.ndarray,
+        weights: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        if desired[0] == 0 and not self._cascade_stopband:
+            return super()._band_moments(rates, lower, upper, desired, weights)
+
+        def integrand(f: float) -> np.ndarray:
+            cic = self._cic_response(f)
+            kernel = np.exp(1j * rates * f) * cic
+            return np.stack((kernel * cic, kernel))
+
+        gram, cross = _quad_vec(integrand, lower, upper)[0] * weights[0]
+        return (
+            gram.real,
+            cross * desired[0],
+            (upper - lower) * weights[0] * desired[0] ** 2,
+        )
+
+
+class CICDroopQuadraticObjective(_CICQuadraticMetric):
     """
     Minimize integrated squared CIC compensation error.
 
@@ -3583,36 +3571,8 @@ class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
             fs=fs,
             objective=True,
         )
-        edges, targets, weights = zip(*bands, strict=True)
-        self._cic_response = _partial(
-            _cic_response, decimation, stages, differential_delay
-        )
-        self._cascade_stopband = stopband_response == "cascade"
-        super().__init__(np.ravel(edges), targets, weights)
-        self._fs = fs
-
-    def _band_moments(
-        self,
-        rates: np.ndarray,
-        lower: float,
-        upper: float,
-        desired: np.ndarray,
-        weights: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, float]:
-        if desired[0] == 0 and not self._cascade_stopband:
-            return super()._band_moments(rates, lower, upper, desired, weights)
-
-        def integrand(f: float) -> np.ndarray:
-            cic = self._cic_response(f)
-            kernel = np.exp(1j * rates * f) * cic
-            return np.stack((kernel * cic, kernel))
-
-        gram, cross = _quad_vec(integrand, lower, upper)[0] * weights[0]
-        return (
-            gram.real,
-            cross * desired[0],
-            (upper - lower) * weights[0] * desired[0] ** 2,
-        )
+        response = _partial(_cic_response, decimation, stages, differential_delay)
+        super().__init__(bands, response, stopband_response, fs)
 
 
 class StepResponseObjective(Objective):

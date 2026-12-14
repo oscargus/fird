@@ -1,4 +1,4 @@
-"""Physical coefficient energy shared by tap specifications."""
+"""Physical coefficient norms shared by tap specifications."""
 
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
@@ -28,3 +28,20 @@ def _fir_coefficient_energy(
         )
         for i, value in coefficients.items()
     )
+
+
+def _fir_coefficient_l1(
+    problem: pyo.ConcreteModel,
+    magnitudes: pyo.Var | None,
+    *,
+    whole_filter: bool,
+    odd_order: bool,
+    fractional_bits: int | None,
+) -> NumericValue:
+    if magnitudes is None:
+        raise ValueError("L1_coefficients must be provided")
+    paired = whole_filter and getattr(problem, "_fir_symmetry", None) != "none"
+    return pyo.quicksum(
+        (2 if paired and (odd_order or i != 0) else 1) * value
+        for i, value in magnitudes.items()
+    ) / 2 ** (fractional_bits or 0)

@@ -503,3 +503,22 @@ def test_complex_farrow_branch_symmetry_and_least_squares_bound() -> None:
     _solve(designer)
     for actual, expected in zip(designer.get_subfilters(), branches, strict=True):
         np.testing.assert_allclose(actual, expected, atol=2e-4)
+
+
+def test_least_squares_conversion_retains_specialization_and_owns_samples() -> None:
+    class OffsetTarget(ResponseLeastSquaresObjective):
+        def target_response(self, frequencies: np.ndarray) -> np.ndarray:
+            return super().target_response(frequencies) + 1j
+
+    source = OffsetTarget([100, 200], [2, 3], [4, 5], fs=1000)
+    constraint = source.to_constraint(7)
+    source.desired_values[:] = 0
+    source.weights[:] = 0
+    restored = constraint.to_objective()
+    assert isinstance(restored, OffsetTarget)
+    assert restored.fs == constraint.fs == 1000
+    np.testing.assert_array_equal(restored.weights, [4, 5])
+    restored.desired_values[:] = 9
+    np.testing.assert_array_equal(
+        constraint.target_response([0.2, 0.4]), [2 + 1j, 3 + 1j]
+    )
