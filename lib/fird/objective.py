@@ -30,7 +30,13 @@ from fird._complexity import (
     _fir_order,
     _validate_count_mode,
 )
-from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate
+from fird._frequency import (
+    _UNSET,
+    _FrequencySpec,
+    _nyquist,
+    _PlotRate,
+    _sampled_weights,
+)
 from fird._group_delay import _delay_limit, _GroupDelaySpec
 from fird._hamming import _hamming_distance
 from fird._magnitude import (
@@ -1540,6 +1546,11 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
 
     __slots__ = ("_desired_value_points", "_frequencies", "_weight_points")
 
+    def _error_weights(
+        self, grid: np.ndarray, delays: np.ndarray | None
+    ) -> npt.ArrayLike:
+        return _sampled_weights(grid, self._frequencies, self._weight_points)
+
     def __init__(
         self,
         frequencies: npt.ArrayLike,
@@ -1793,6 +1804,11 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
     """
 
     __slots__ = ("_bound_pairs", "_desired_values_pairs", "_weights")
+
+    def _error_weights(
+        self, grid: np.ndarray, delays: np.ndarray | None
+    ) -> npt.ArrayLike:
+        return self._band_weights(grid)
 
     def __init__(
         self,
@@ -2511,6 +2527,13 @@ class PiecewiseLinearObjective(_BandTarget, LinearObjective):
     ... )
     """
 
+    def _error_weights(
+        self, grid: np.ndarray, delays: np.ndarray | None
+    ) -> npt.ArrayLike:
+        if np.array_equal(grid, self._frequencies):
+            return self._weight_points
+        return self._band_weights(grid)
+
     def __init__(
         self,
         bounds: Sequence[float],
@@ -2632,6 +2655,14 @@ class FunctionLinearObjective(_FunctionTarget, LinearObjective):
     --------
     >>> error = FunctionLinearObjective([0, 0.3], lambda f: (1 - f**2, 2), points=301)
     """
+
+    def _error_weights(
+        self, grid: np.ndarray, delays: np.ndarray | None
+    ) -> npt.ArrayLike:
+        if np.array_equal(grid, self._frequencies):
+            return self._weight_points
+        values = (self._function(f * self._function_nyquist) for f in grid)
+        return np.array([v[1] if isinstance(v, tuple) else 1 for v in values])
 
     def __init__(
         self,

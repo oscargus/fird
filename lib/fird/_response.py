@@ -15,9 +15,14 @@ from scipy.special import erf, wofz
 
 from fird._cascade import _cascade_response
 from fird._convexity import _quadratic_matrix
-from fird._frequency import _UNSET, _nyquist, _PlotRate
+from fird._frequency import (
+    _UNSET,
+    _nyquist,
+    _PlotRate,
+    _sample_indices,
+)
 from fird._plot import _plot_axes, _plot_nyquist
-from fird._specification import _frequency_grid, _real_array, _sample_indices
+from fird._specification import _frequency_grid, _real_array
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes

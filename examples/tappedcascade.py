@@ -16,7 +16,7 @@ import numpy as np
 import pyomo.environ as pyo
 
 from fird.bound import Bound
-from fird.joint import FIRCoefficients, JointFIRDesigner
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
 from fird.structures import tapped_cascade
 
@@ -46,8 +46,12 @@ pyo.assert_optimal_termination(fixed.solve())
 # the zero-phase subfilter amplitude can be absorbed by the outer polynomial.
 # The outermost symmetric tap pair remains free to change the subfilter shape.
 center, adjacent = subfilter[delay : delay + 2]
-network = tapped_cascade(stage=2 * delay, repeats=2, weights=weights)
-bank = network.banks["stage"]
+bank = FIRCoefficients(2 * delay)
+network = tapped_cascade(
+    stage=FIRView(bank, name="P"),
+    repeats=2,
+    weights=[FIRView(weight, name=f"a_{i}") for i, weight in enumerate(weights)],
+)
 network.total  # noqa: B018 -- Show the first stage feeding both downstream paths.
 
 # %%

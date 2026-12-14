@@ -77,6 +77,19 @@ def test_single_multipliers_have_independent_numbering() -> None:
     assert graph.count("label=<H<SUB>2</SUB>(z)>") == 1
 
 
+def test_named_filter_graph_labels() -> None:
+    pytest.importorskip("graphviz")
+    bank = FIRCoefficients(2)
+    proto = FIRView(bank, name="proto")
+    named = FIRView(bank, name="G_1")
+    unnamed = FIRView(bank)
+    graph = (proto.upsample(2) * named * unnamed * proto).to_graphviz().source
+    assert "H<SUB>proto</SUB>(z<SUP>2</SUP>)" in graph
+    assert "H<SUB>proto</SUB>(z)" in graph
+    assert "G<SUB>1</SUB>(z)" in graph
+    assert "H<SUB>3</SUB>(z)" in graph
+
+
 @pytest.mark.parametrize("fanout", [True, False])
 def test_composed_fastfir_graph_rendering(fanout: bool) -> None:
     pytest.importorskip("graphviz")
@@ -86,15 +99,15 @@ def test_composed_fastfir_graph_rendering(fanout: bool) -> None:
     root = ET.fromstring(graph.pipe(format="svg"))
     ns = {"s": "http://www.w3.org/2000/svg"}
     labels = [
-        group.findtext("s:text", namespaces=ns)
+        "".join(text.text for text in group.findall("s:text", ns))
         for group in root.findall(".//s:g[@class='node']", ns)
     ]
     assert {f"x{i}" for i in range(4)} | {f"y{i}" for i in range(4)} <= set(labels)
-    assert labels.count("((E0 + E1) - (E2 + E3))") == 1
-    assert sum(label is not None and "E" in label for label in labels) == 9
+    assert labels.count("((E0(z) + E1(z)) - (E2(z) + E3(z)))") == 1
+    assert sum("E" in label for label in labels) == 9
     assert labels.count("+") == 20
-    assert labels.count("D") == 4
-    assert (None in labels) == fanout  # Junction points have no text.
+    assert labels.count("z\N{MINUS SIGN}1") == 4
+    assert ("" in labels) == fanout  # Junction points have no text.
     signs = root.findall(".//s:g[@class='edge']/s:text", ns)
     assert sum(sign.text == "\N{MINUS SIGN}" for sign in signs) == 10
 

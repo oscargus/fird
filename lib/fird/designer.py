@@ -39,17 +39,11 @@ from fird._plot import (
 )
 from fird._response import _factored_objective
 from fird._solution import _solution_value
-from fird._solver_log import (
-    LogDestination,
-    _model_progress,
-    _solver_logging,
-    _solver_name,
-)
-from fird._solver_scaling import _solver_scaling
-from fird._solver_select import _default_solver
-from fird._solver_start import _initial_taps, _seed_component, _start_solver
+from fird._solver import _solve_model
+from fird._solver_log import LogDestination
+from fird._solver_start import _initial_taps, _seed_component
 from fird._specification import _frequency_grid
-from fird._spt import _seed_spt, _spt_term_counts
+from fird._spt import _spt_term_counts
 from fird.constraint import (
     CICDroopQuadraticConstraint,
     Constraint,
@@ -315,6 +309,18 @@ class FIRDesigner:
             raise ValueError("magnitude_formulation requires a magnitude phase mode")
         if phase not in (None, "unrestricted", "minimum"):
             raise ValueError("phase must be None, 'unrestricted', or 'minimum'")
+        if fractional_bits is not None:
+            if (
+                isinstance(fractional_bits, bool)
+                or not isinstance(fractional_bits, Integral)
+                or fractional_bits < 0
+            ):
+                raise ValueError(
+                    "unity_gain=False requires nonnegative integer fractional_bits"
+                    if unity_gain is False
+                    else "fractional_bits must be a nonnegative integer or None"
+                )
+            fractional_bits = int(fractional_bits)
         if phase is not None:
             if (
                 isinstance(filter_order, bool)
@@ -336,16 +342,6 @@ class FIRDesigner:
                     'magnitude modes require real or complex coefficients, symmetry="none", '
                     "fixed gain, period=1, and no cascade"
                 )
-            if fractional_bits is not None:
-                if (
-                    isinstance(fractional_bits, bool)
-                    or not isinstance(fractional_bits, Integral)
-                    or fractional_bits < 0
-                ):
-                    raise ValueError(
-                        "fractional_bits must be a nonnegative integer or None"
-                    )
-                fractional_bits = int(fractional_bits)
             formulation = magnitude_formulation
             if formulation == "auto":
                 formulation = (
@@ -395,18 +391,6 @@ class FIRDesigner:
             return
         if coefficient_domain not in ("real", "complex"):
             raise ValueError("coefficient_domain must be 'real' or 'complex'")
-        if fractional_bits is not None:
-            if (
-                isinstance(fractional_bits, bool)
-                or not isinstance(fractional_bits, Integral)
-                or fractional_bits < 0
-            ):
-                raise ValueError(
-                    "unity_gain=False requires nonnegative integer fractional_bits"
-                    if unity_gain is False
-                    else "fractional_bits must be a nonnegative integer or None"
-                )
-            fractional_bits = int(fractional_bits)
         if isinstance(period, bool) or not isinstance(period, Integral) or period < 1:
             raise ValueError("period must be a positive integer")
         if symmetry not in (None, "none", "even", "odd", "conjugate"):
@@ -446,11 +430,7 @@ class FIRDesigner:
         if not isinstance(unity_gain, bool):
             raise TypeError("unity_gain must be a bool")
         if not unity_gain:
-            if (
-                isinstance(fractional_bits, bool)
-                or not isinstance(fractional_bits, Integral)
-                or fractional_bits < 0
-            ):
+            if fractional_bits is None:
                 raise ValueError(
                     "unity_gain=False requires nonnegative integer fractional_bits"
                 )
@@ -819,46 +799,43 @@ class FIRDesigner:
         with _factored_objective(
             self._problem, self._objective._supports_complex_response
         ):
-            if solver is None:
-                solver = _default_solver(self._problem)
-            if isinstance(solver, str):
-                solver = pyo.SolverFactory(solver)
-            solve_options = {}
-            if initial_coefficients is not None:
-                taps = _initial_taps(
-                    initial_coefficients,
-                    len(self._problem._fir_response[0]),
-                    complex_taps=self._imag_coefficients is not None,
-                )
-                if self._symmetry != "none":
-                    mirror = taps[::-1]
-                    if self._symmetry == "conjugate":
-                        mirror = mirror.conj()
-                    elif self._symmetry == "odd":
-                        mirror = -mirror
-                    taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
-                _seed_component(self._coefficients, taps.real, self._fractional_bits)
-                start_ids = {id(v) for v in self._coefficients.values()}
-                if self._imag_coefficients is not None:
-                    _seed_component(
-                        self._imag_coefficients, taps.imag, self._fractional_bits
-                    )
-                    start_ids.update(id(v) for v in self._imag_coefficients.values())
-                _seed_spt(self._problem, start_ids)
-                solver, solve_options = _start_solver(solver, start_ids)
-            with _solver_logging(
-                solver, log, verbose, solver_options, max_time
-            ) as progress:
-                _model_progress(self._problem, progress)
-                progress.info("Solving FIR model with %s", _solver_name(solver))
-                with _solver_scaling(self._problem, objective_scale, constraint_scale):
-                    result = solver.solve(
-                        self._problem, tee=progress.tee, **solve_options
-                    )
-                progress.info(
-                    "FIR solve finished: %s", result.solver.termination_condition
-                )
-                return result
+            start_ids = (
+                None
+                if initial_coefficients is None
+                else self._seed_taps(initial_coefficients)
+            )
+            return _solve_model(
+                self._problem,
+                solver,
+                label="FIR",
+                start_ids=start_ids,
+                solver_options=solver_options,
+                max_time=max_time,
+                log=log,
+                verbose=verbose,
+                objective_scale=objective_scale,
+                constraint_scale=constraint_scale,
+            )
+
+    def _seed_taps(self, initial_coefficients: npt.ArrayLike) -> set[int]:
+        taps = _initial_taps(
+            initial_coefficients,
+            len(self._problem._fir_response[0]),
+            complex_taps=self._imag_coefficients is not None,
+        )
+        if self._symmetry != "none":
+            mirror = taps[::-1]
+            if self._symmetry == "conjugate":
+                mirror = mirror.conj()
+            elif self._symmetry == "odd":
+                mirror = -mirror
+            taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
+        _seed_component(self._coefficients, taps.real, self._fractional_bits)
+        start_ids = {id(v) for v in self._coefficients.values()}
+        if self._imag_coefficients is not None:
+            _seed_component(self._imag_coefficients, taps.imag, self._fractional_bits)
+            start_ids.update(id(v) for v in self._imag_coefficients.values())
+        return start_ids
 
     def get_impulse_response(
         self, apytypes: bool = False

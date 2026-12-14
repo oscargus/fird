@@ -2,13 +2,16 @@
 
 [Documentation](https://oscargus.github.io/fird/)
 
-FIRd is a Python toolbox for designing FIR and Farrow filters through mathematical
-optimization. It separates the [**objective**](docs/api/objective.rst)—what to
-minimize—from [**constraints**](docs/api/constraint.rst)—requirements the design
+FIRd /fɜːrd/ is a Python toolbox for designing FIR and Farrow filters through mathematical
+optimization. It separates the [**objective**](docs/api/objective.rst), what to
+minimize, from [**constraints**](docs/api/constraint.rst), requirements the design
 must satisfy.
 
 Use it to minimize approximation error for a given coefficient budget, or to
 minimize implementation complexity while meeting a response specification.
+It is also possible to combine approximation error with implementation complexity,
+although that should only be used in rare circumstances and is subject to weighting
+the error sources explicitly.
 Coefficients can be continuous or optimized directly on a fixed-point grid.
 
 ## Features

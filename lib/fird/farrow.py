@@ -40,7 +40,7 @@ from fird._error import (
     _ErrorData,
     _plot_error,
 )
-from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate
+from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate, _sample_indices
 from fird._plot import (
     ResponseMode,
     _plot_axes,
@@ -57,19 +57,12 @@ from fird._response import (
     _sampled_error_bounds,
 )
 from fird._solution import _solution_value
-from fird._solver_log import (
-    LogDestination,
-    _model_progress,
-    _solver_logging,
-    _solver_name,
-)
-from fird._solver_scaling import _solver_scaling
-from fird._solver_select import _default_solver
-from fird._solver_start import _initial_taps, _start_solver
-from fird._specification import _frequency_grid, _real_array, _sample_indices
+from fird._solver import _solve_model
+from fird._solver_log import LogDestination
+from fird._solver_start import _initial_taps
+from fird._specification import _frequency_grid, _real_array
 from fird._spt import (
     SPTEntry,
-    _seed_spt,
     _spt_component,
     _spt_limits,
     _spt_term_counts,
@@ -1983,28 +1976,23 @@ class FarrowDesigner:
             Requires an enabled log destination; logger filters still apply.
         """
         with _factored_objective(self.problem, self.coefficient_domain == "complex"):
-            if solver is None:
-                solver = _default_solver(self.problem)
-            if isinstance(solver, str):
-                solver = pyo.SolverFactory(solver)
-            solve_options = {}
-            if initial_coefficients is not None:
-                start_ids = self._seed_subfilters(initial_coefficients)
-                _seed_spt(self.problem, start_ids)
-                solver, solve_options = _start_solver(solver, start_ids)
-            with _solver_logging(
-                solver, log, verbose, solver_options, max_time
-            ) as progress:
-                _model_progress(self.problem, progress)
-                progress.info("Solving Farrow model with %s", _solver_name(solver))
-                with _solver_scaling(self.problem, objective_scale, constraint_scale):
-                    result = solver.solve(
-                        self.problem, tee=progress.tee, **solve_options
-                    )
-                progress.info(
-                    "Farrow solve finished: %s", result.solver.termination_condition
-                )
-                return result
+            start_ids = (
+                None
+                if initial_coefficients is None
+                else self._seed_subfilters(initial_coefficients)
+            )
+            return _solve_model(
+                self.problem,
+                solver,
+                label="Farrow",
+                start_ids=start_ids,
+                solver_options=solver_options,
+                max_time=max_time,
+                log=log,
+                verbose=verbose,
+                objective_scale=objective_scale,
+                constraint_scale=constraint_scale,
+            )
 
     @property
     def objective_value(self) -> float:

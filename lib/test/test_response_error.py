@@ -10,6 +10,7 @@ from fird.designer import FIRDesigner
 from fird.farrow import FarrowDesigner, FarrowLeastSquaresObjective
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import (
+    FunctionLinearObjective,
     L2CoefficientsObjective,
     LinearObjective,
     MinimaxObjective,
@@ -100,15 +101,30 @@ def test_piecewise_plot_breaks_and_joint_target_selection() -> None:
         designer.plot_response_error("out", [0.1, 0.3], ax=Figure().subplots())
 
 
+def test_callable_weights_use_specification_frequency_units() -> None:
+    def target(frequency: float) -> tuple[float, float]:
+        return 0.0, 1 + frequency
+
+    spec = FunctionLinearObjective([0, 100], target, points=2, fs=200)
+    designer = FIRDesigner(0, spec, bounds=Bound(lower=1, upper=1))
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.response_error([0.25], weighted=True), [26])
+
+
 def test_farrow_errors_and_peak_plot() -> None:
     f, mu = np.array([0, 0.4, 0.8]), np.array([-0.25, 0.25])
-    spec = FarrowLeastSquaresObjective(f, mu)
+    weights = np.array([[1, 2], [3, 4], [5, 6]])
+    spec = FarrowLeastSquaresObjective(f, mu, weights=weights)
     designer = FarrowDesigner([2], spec)
     pyo.assert_optimal_termination(designer.solve())
     expected = designer.frequency_response(f, mu) - np.exp(
         -1j * np.pi * f[:, None] * (designer.base_delay + mu)
     )
     np.testing.assert_allclose(designer.response_error(), expected)
+    np.testing.assert_allclose(
+        designer.response_error(f[::-1], delays=mu[::-1], weighted=True),
+        (expected * weights)[::-1, ::-1],
+    )
     (line,) = designer.plot_response_error(Figure().subplots(), over_delays="peak")
     np.testing.assert_allclose(line.get_ydata(), abs(expected).max(axis=1))
 

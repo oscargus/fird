@@ -23,7 +23,9 @@ from fird.objective import MinimaxObjective, PiecewiseLinearObjective
 # The prototype order is divisible by all factors, preserving symmetry.
 prototype = FIRCoefficients(12, fractional_bits=5, bounds=Bound(lower=-1, upper=1))
 views = {
-    f"D{factor}": FIRView(prototype.decimate(factor), gain=1 / factor)
+    f"D{factor}": FIRView(
+        prototype.decimate(factor), gain=1 / factor, name=f"D_{factor}"
+    )
     for factor in (1, 2, 3)
 }
 
@@ -38,7 +40,7 @@ views["D2"]
 
 # %%
 # The :math:`D=3` view similarly keeps every third tap. Each diagram labels its
-# single filter locally; the joint designer below shares the underlying bank.
+# single filter by decimation factor; the joint designer below shares the underlying bank.
 views["D3"]
 
 # %%

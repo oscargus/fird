@@ -13,13 +13,13 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults, TerminationCondition
 from scipy.signal import minimum_phase
 
-from fird._frequency import _nyquist
+from fird._frequency import _nyquist, _sample_indices, _sampled_weights
 from fird._response import _diagonal_quadratic
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
-from fird._specification import _frequency_grid, _sample_bands, _sample_indices
+from fird._specification import _frequency_grid, _sample_bands
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -135,6 +135,30 @@ class _MagnitudeSpecification:
 
 
 class _MagnitudeTarget(_MagnitudeSpecification):
+    def _error_weights(
+        self, grid: np.ndarray, delays: np.ndarray | None
+    ) -> npt.ArrayLike:
+        if self._weight_function is not None:
+            return self._values(
+                self._weight_function(grid * _nyquist(self.fs)), "weights", grid.shape
+            )
+        if self._plot_counts is not None:
+            if np.array_equal(grid, self.frequencies):
+                return self.weights
+            return self._interpolate_bands(grid, self.weights)
+        return _sampled_weights(grid, self.frequencies, self.weights)
+
+    def _interpolate_bands(self, grid: np.ndarray, values: np.ndarray) -> np.ndarray:
+        result = np.full(grid.shape, np.nan)
+        start = 0
+        for count in self._plot_counts:
+            band = slice(start, start + count)
+            f = self.frequencies[band]
+            inside = (grid >= f[0]) & (grid <= f[-1])
+            result[inside] = np.interp(grid[inside], f, values[band])
+            start += count
+        return result
+
     def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
         """
         Return target magnitudes or powers in the native units of this objective.
@@ -153,15 +177,7 @@ class _MagnitudeTarget(_MagnitudeSpecification):
         if np.array_equal(grid, self.frequencies):
             return self.desired_values.copy()
         if self._plot_counts is not None:
-            result = np.full(grid.shape, np.nan)
-            start = 0
-            for count in self._plot_counts:
-                band = slice(start, start + count)
-                f = self.frequencies[band]
-                inside = (grid >= f[0]) & (grid <= f[-1])
-                result[inside] = np.interp(grid[inside], f, self.desired_values[band])
-                start += count
-            return result
+            return self._interpolate_bands(grid, self.desired_values)
         if self._target_function is not None:
             return self._values(
                 self._target_function(grid * _nyquist(self.fs)),

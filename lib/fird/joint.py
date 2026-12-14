@@ -435,6 +435,10 @@ class FIRView(_Frozen, FIRExpression):
     ----------
     coefficients : :class:`~fird.joint.FIRTapMap` or :class:`~collections.abc.Sequence`
         Full tap map. Real-only views must be structurally symmetric or antisymmetric.
+    name : :class:`str`, optional
+        Diagram label. A plain name replaces the numeric subscript; a name
+        such as ``G_1`` supplies both the symbol and its subscript. A single
+        uppercase letter, such as ``P``, is a symbol without a subscript.
     gain : :class:`float`, default: 1
         Fixed positive gain used to normalize specifications. Returned taps
         retain their actual gain. Does not rescale shared coefficient storage.
@@ -450,11 +454,13 @@ class FIRView(_Frozen, FIRExpression):
         self,
         coefficients: FIRTapMap | Sequence,
         *,
+        name: str | None = None,
         gain: float = 1,
         bounds: Bound | ComplexBound | None = None,
         period: int = 1,
         cascade_filter: npt.ArrayLike | None = None,
     ) -> None:
+        self.name = name
         self.coefficients = (
             coefficients
             if isinstance(coefficients, FIRTapMap)

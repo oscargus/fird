@@ -213,8 +213,11 @@ For example, evaluate the last line in a notebook cell::
 
 The diagram shows signal flow from left to right, including signed summing
 inputs, physical multipliers, and delays. Each distinct view receives a filter
-label. Reusing a view with the same input signal and interpolation factor
-shares its output; using it on a different signal draws a separate block.
+label. By default this is a numeric index. Pass ``name="proto"`` to
+:class:`~fird.joint.FIRView` for :math:`H_{\mathrm{proto}}(z)`, or
+``name="G_1"`` for :math:`G_1(z)`. Reusing a view with the same input signal
+and interpolation factor shares its output; using it on a different signal
+draws a separate block.
 Each filter block includes the complete view, including its tap period and
 known cascade. Interpolating coefficients changes the filter argument to
 :math:`z^M` and scales delays, rather than introducing a signal-rate converter.
