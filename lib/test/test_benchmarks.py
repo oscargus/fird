@@ -9,7 +9,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults, SolverStatus, TerminationCondition
 
-from fird.designer import FarrowDesigner, FIRDesigner
+from fird.designer import FIRDesigner
 
 
 @pytest.fixture(scope="module")
@@ -34,12 +34,7 @@ def test_benchmark_models_match_problem_classes(runner: ModuleType) -> None:
         "MIQCP",
     }
     for case in runner.CASES:
-        designer = case.build()
-        model = (
-            designer.problem
-            if isinstance(designer, FarrowDesigner)
-            else designer._problem
-        )
+        model = case.build().problem
         integers = any(v.is_integer() for v in model.component_data_objects(pyo.Var))
         quadratic_constraints = any(
             c.body.polynomial_degree() == 2
@@ -71,7 +66,7 @@ def test_fresh_instances_and_median(
     runner: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     designers = [
-        Mock(spec=FIRDesigner, objective_value=0.1, _problem=Mock()) for _ in range(3)
+        Mock(spec=FIRDesigner, objective_value=0.1, problem=Mock()) for _ in range(3)
     ]
     build = Mock(side_effect=designers)
     factory = Mock(
@@ -91,13 +86,13 @@ def test_fresh_instances_and_median(
     assert result["objectives"] == [0.1] * 3
     assert build.call_count == factory.call_count == 3
     for designer in designers:
-        designer._problem.solutions.load_from.assert_called_once()
+        designer.problem.solutions.load_from.assert_called_once()
 
 
 def test_unfinished_solve_is_not_successful_timing(
     runner: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    designer = Mock(spec=FIRDesigner, _problem=Mock())
+    designer = Mock(spec=FIRDesigner, problem=Mock())
     solver = Mock()
     solver.solve.side_effect = [
         _result(TerminationCondition.optimal),
@@ -112,7 +107,7 @@ def test_unfinished_solve_is_not_successful_timing(
     assert len(result["seconds"]) == 1
     assert result["unfinished_seconds"] >= 0
     assert solver.solve.call_count == 2
-    designer._problem.solutions.load_from.assert_called_once()
+    designer.problem.solutions.load_from.assert_called_once()
     assert solver.solve.call_args.kwargs == {"load_solutions": False}
 
 
@@ -122,13 +117,13 @@ def test_solver_failure_is_recorded(
     solver = Mock()
     solver.solve.side_effect = RuntimeError("solver failed")
     monkeypatch.setattr(runner, "configured_solver", Mock(return_value=solver))
-    designer = Mock(spec=FIRDesigner, _problem=Mock())
+    designer = Mock(spec=FIRDesigner, problem=Mock())
     case = runner.BenchmarkCase("qp", "QP", "QP", Mock(return_value=designer))
     result = runner.benchmark(case, "highs", 1, 5)
     assert result["status"] == "error"
     assert result["median_seconds"] is None
     assert "solver failed" in result["message"]
-    designer._problem.solutions.load_from.assert_not_called()
+    designer.problem.solutions.load_from.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -138,6 +133,7 @@ def test_solver_time_limits(
     runner: ModuleType, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     solver = Mock(options={})
+    solver.name = name
     factory = Mock(return_value=solver)
     monkeypatch.setattr(runner.pyo, "SolverFactory", factory)
     assert runner.configured_solver(name, 2.5) is solver

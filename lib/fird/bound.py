@@ -1049,7 +1049,6 @@ class BoundSolver(_CoefficientBoundSolver):
         if coefficient_domain == "complex":
             coefficients += list(designer._imag_coefficients.values())
         self._odd_length = filter_order % 2 == 0
-        self._even_symmetry = designer._even_symmetry
         super().__init__(
             designer._problem,
             coefficients,
@@ -1085,35 +1084,29 @@ class BoundSolver(_CoefficientBoundSolver):
         padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
-        if self.coefficient_domain == "complex":
-            padding = self._padding(padding)
-            components = []
-            for component in ("real", "imag"):
-                lower, upper = self.get_bounds(component=component)
-                components.append(
-                    Bound(
-                        lower=lower - padding,
-                        upper=upper + padding,
-                        odd_length=self._odd_length,
-                        even_symmetry=self._symmetry != "odd"
-                        if component == "real"
-                        else self._symmetry not in ("odd", "conjugate"),
-                    )
-                )
-            return ComplexBound(real=components[0], imag=components[1])
-        if self._symmetry == "none":
+        if self.coefficient_domain == "real" and self._symmetry == "none":
             raise ValueError(
                 "to_bound() requires real symmetric coefficients; use get_bounds() "
-                "and custom component constraints for complex or unsymmetric designs"
+                "and custom component constraints for unsymmetric real designs"
             )
-        lower, upper = self._bounds()
         padding = self._padding(padding)
-        return Bound(
-            lower=lower - padding,
-            upper=upper + padding,
-            odd_length=self._odd_length,
-            even_symmetry=self._even_symmetry,
-        )
+
+        def component_bound(component: Literal["real", "imag"]) -> Bound:
+            lower, upper = self.get_bounds(component=component)
+            odd = self._symmetry == "odd" or (
+                component == "imag" and self._symmetry == "conjugate"
+            )
+            return Bound(
+                lower=lower - padding,
+                upper=upper + padding,
+                odd_length=self._odd_length,
+                even_symmetry=not odd,
+            )
+
+        real = component_bound("real")
+        if self.coefficient_domain == "complex":
+            return ComplexBound(real=real, imag=component_bound("imag"))
+        return real
 
 
 class FarrowBoundSolver(_CoefficientBoundSolver):
@@ -1253,23 +1246,17 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
-        if self.coefficient_domain == "complex":
-            padding = self._padding(padding)
-            components = []
-            for component in ("real", "imag"):
-                lower, upper = self.get_bounds(component=component)
-                components.append(
-                    FarrowBound(
-                        lower=tuple(branch - padding for branch in lower),
-                        upper=tuple(branch + padding for branch in upper),
-                        tap_offsets=self.tap_offsets,
-                    )
-                )
-            return FarrowComplexBound(real=components[0], imag=components[1])
-        lower, upper = self.get_bounds()
         padding = self._padding(padding)
-        return FarrowBound(
-            lower=tuple(branch - padding for branch in lower),
-            upper=tuple(branch + padding for branch in upper),
-            tap_offsets=self.tap_offsets,
-        )
+
+        def component_bound(component: Literal["real", "imag"]) -> FarrowBound:
+            lower, upper = self.get_bounds(component=component)
+            return FarrowBound(
+                lower=tuple(branch - padding for branch in lower),
+                upper=tuple(branch + padding for branch in upper),
+                tap_offsets=self.tap_offsets,
+            )
+
+        real = component_bound("real")
+        if self.coefficient_domain == "complex":
+            return FarrowComplexBound(real=real, imag=component_bound("imag"))
+        return real

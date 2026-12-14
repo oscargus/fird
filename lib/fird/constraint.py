@@ -12,18 +12,14 @@ import pyomo.environ as pyo
 from fird._adder_graph import _fir_sharing_adders
 from fird._cascade import _require_fir_cascade
 from fird._cic import _check_cic_points, _cic_bands, _cic_response
-from fird._coefficient import _fir_coefficient_energy, _fir_coefficient_l1
 from fird._complexity import (
     _complexity_bound,
     _complexity_weights,
     _CountMode,
     _fir_complexity,
-    _fir_nonzero_count,
-    _validate_count_mode,
 )
 from fird._frequency import _UNSET, _FrequencySpec, _nyquist, _PlotRate
 from fird._group_delay import _delay_limit, _GroupDelaySpec
-from fird._hamming import _hamming_distance
 from fird._magnitude import (
     _MagnitudeSpecification,
     _piecewise_magnitude_samples,
@@ -60,6 +56,9 @@ if TYPE_CHECKING:
 
     from fird.objective import (
         ChromaticDispersionObjective,
+        HammingDistanceObjective,
+        L1CoefficientsObjective,
+        L2CoefficientsObjective,
         LinearObjective,
         Objective,
         PiecewiseQuadraticObjective,
@@ -1800,7 +1799,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
 
     __slots__ = {
         "_max_nonzero": "",
-        "count_mode": "How complex tap activity is counted.",
+        "_objective": None,
     }
     _need_Linf = True
     _supports_complex_response = True
@@ -1811,9 +1810,19 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         *,
         count_mode: _CountMode = "combined",
     ) -> None:
-        _validate_count_mode(count_mode)
-        self.count_mode = count_mode
+        from fird.objective import MaxNonzeroCoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        self._objective = MaxNonzeroCoefficientsObjective(count_mode=count_mode)
         self._max_nonzero = max_nonzero_coefficients
+
+    @property
+    def count_mode(self) -> _CountMode:
+        """How complex tap activity is counted."""
+        return self._objective.count_mode
+
+    @count_mode.setter
+    def count_mode(self, value: _CountMode) -> None:
+        self._objective.count_mode = value
 
     def add_to_problem(
         self,
@@ -1829,24 +1838,38 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
-        problem.constraints.add(
-            _fir_nonzero_count(
-                problem,
-                coefficients,
-                Linf_coefficients,
-                self.count_mode,
-                fractional_bits,
-            )
-            <= self._max_nonzero
+        count = self._objective.expression(
+            problem,
+            coefficients,
+            Linf_coefficients=Linf_coefficients,
+            fractional_bits=fractional_bits,
         )
+        problem.constraints.add(count <= self._max_nonzero)
 
     def to_objective(self) -> "Objective":
-        from fird.objective import MaxNonzeroCoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
-
-        return MaxNonzeroCoefficientsObjective(count_mode=self.count_mode)
+        return _deepcopy(self._objective)
 
 
-class L2CoefficientsConstraint(Constraint):
+class _WholeFilterMetricConstraint(Constraint):
+    _objective: (
+        "L1CoefficientsObjective | L2CoefficientsObjective | HammingDistanceObjective"
+    )
+
+    @property
+    def whole_filter(self) -> bool:
+        """Whether to use all physical taps rather than only independent taps."""
+        return self._objective.whole_filter
+
+    @whole_filter.setter
+    def whole_filter(self, value: bool) -> None:
+        self._objective.whole_filter = value
+
+    def to_objective(self) -> "Objective":
+        """Return an independent copy of the coefficient metric."""
+        return _deepcopy(self._objective)
+
+
+class L2CoefficientsConstraint(_WholeFilterMetricConstraint):
     r"""
     Bound the L2 norm of physical filter coefficients.
 
@@ -1872,20 +1895,19 @@ class L2CoefficientsConstraint(Constraint):
 
     __slots__ = {
         "_l2bound": None,
-        "whole_filter": "Whether to count every tap in the full impulse response.",
     }
 
     _supports_complex_response = True
 
     def __init__(self, l2bound: float, *, whole_filter: bool = True) -> None:
-        if not isinstance(whole_filter, bool):
-            raise TypeError("whole_filter must be a bool")
+        from fird.objective import L2CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        self._objective = L2CoefficientsObjective(whole_filter=whole_filter)
         if not np.isfinite(l2bound) or l2bound < 0:
             raise ValueError("l2bound must be finite and nonnegative")
         if l2bound > np.sqrt(np.finfo(float).max):
             raise ValueError("squared l2bound must be finite")
         self._l2bound = float(l2bound)
-        self.whole_filter = whole_filter
 
     def add_to_problem(
         self,
@@ -1905,26 +1927,11 @@ class L2CoefficientsConstraint(Constraint):
         **kwargs : :class:`object`
             Designer context described by :meth:`Constraint.add_to_problem`.
         """
-        energy = _fir_coefficient_energy(
-            problem, coefficients, whole_filter=self.whole_filter, **kwargs
-        )
+        energy = self._objective.expression(problem, coefficients, **kwargs)
         problem.constraints.add(energy <= self._l2bound**2)
 
-    def to_objective(self) -> "Objective":
-        """
-        Return the matching tap-energy objective.
 
-        Returns
-        -------
-        :class:`~fird.objective.L2CoefficientsObjective`
-            Objective preserving the tap-counting convention.
-        """
-        from fird.objective import L2CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
-
-        return L2CoefficientsObjective(whole_filter=self.whole_filter)
-
-
-class L1CoefficientsConstraint(Constraint):
+class L1CoefficientsConstraint(_WholeFilterMetricConstraint):
     r"""
     Bound a sum of absolute coefficients in physical units.
 
@@ -1946,17 +1953,16 @@ class L1CoefficientsConstraint(Constraint):
 
     __slots__ = {
         "_l1bound": None,
-        "whole_filter": "Whether to count every tap in the full impulse response.",
     }
 
     _supports_complex_response = True
     _need_L1 = True
 
     def __init__(self, l1bound: float, *, whole_filter: bool = True) -> None:
-        if not isinstance(whole_filter, bool):
-            raise TypeError("whole_filter must be a bool")
+        from fird.objective import L1CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+
+        self._objective = L1CoefficientsObjective(whole_filter=whole_filter)
         self._l1bound = l1bound
-        self.whole_filter = whole_filter
 
     def add_to_problem(
         self,
@@ -1972,19 +1978,14 @@ class L1CoefficientsConstraint(Constraint):
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
-        norm = _fir_coefficient_l1(
+        norm = self._objective.expression(
             problem,
-            L1_coefficients,
-            whole_filter=self.whole_filter,
+            coefficients,
+            L1_coefficients=L1_coefficients,
             odd_order=odd_order,
             fractional_bits=fractional_bits,
         )
         problem.constraints.add(norm <= self._l1bound)
-
-    def to_objective(self) -> "Objective":
-        from fird.objective import L1CoefficientsObjective  # noqa: PLC0415 -- conversion avoids an import cycle
-
-        return L1CoefficientsObjective(whole_filter=self.whole_filter)
 
 
 class _ObjectiveUpperBound(Constraint):
@@ -2390,7 +2391,7 @@ class SharingConstraint(Constraint):
         return SharingObjective(config=self.config)
 
 
-class HammingDistanceConstraint(Constraint):
+class HammingDistanceConstraint(_WholeFilterMetricConstraint):
     r"""
     Limit the number of bit changes between successive real FIR coefficients.
 
@@ -2412,9 +2413,9 @@ class HammingDistanceConstraint(Constraint):
     _supports_complex_response = True
 
     def __init__(self, max_distance: int, *, whole_filter: bool = True) -> None:
-        if not isinstance(whole_filter, bool):
-            raise TypeError("whole_filter must be a bool")
-        self.whole_filter = whole_filter
+        from fird.objective import HammingDistanceObjective  # noqa: PLC0415 -- avoid import cycle
+
+        self._objective = HammingDistanceObjective(whole_filter=whole_filter)
         if (
             isinstance(max_distance, bool)
             or not isinstance(max_distance, Integral)
@@ -2445,15 +2446,10 @@ class HammingDistanceConstraint(Constraint):
         **kwargs : :class:`object`
             Additional designer context.
         """
-        distance = _hamming_distance(
-            problem, coefficients, fractional_bits, self.whole_filter
+        distance = self._objective.expression(
+            problem, coefficients, fractional_bits=fractional_bits, **kwargs
         )
         problem.constraints.add((None, distance, self.max_distance))
-
-    def to_objective(self) -> "Objective":
-        from fird.objective import HammingDistanceObjective  # noqa: PLC0415 -- avoid import cycle
-
-        return HammingDistanceObjective(whole_filter=self.whole_filter)
 
 
 class SPTTermConstraint(Constraint):

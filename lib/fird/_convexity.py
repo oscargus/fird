@@ -2,7 +2,21 @@
 
 import numpy as np
 import pyomo.environ as pyo
-from pyomo.repn import generate_standard_repn
+from pyomo.core.base.var import VarData
+from pyomo.repn import StandardRepn, generate_standard_repn
+
+
+def _quadratic_matrix(repn: StandardRepn) -> tuple[list[VarData], np.ndarray]:
+    variables = list({id(v): v for pair in repn.quadratic_vars for v in pair}.values())
+    indices = {id(v): i for i, v in enumerate(variables)}
+    gram = np.zeros((len(variables), len(variables)))
+    for (a, b), coefficient in zip(
+        repn.quadratic_vars, repn.quadratic_coefs, strict=True
+    ):
+        i, j = indices[id(a)], indices[id(b)]
+        gram[i, j] += float(coefficient) / 2
+        gram[j, i] += float(coefficient) / 2
+    return variables, gram
 
 
 def _curvature(expression: object) -> tuple[bool, bool, bool]:
@@ -19,15 +33,7 @@ def _curvature(expression: object) -> tuple[bool, bool, bool]:
         return False, False, False
     if not repn.quadratic_vars:
         return True, True, True
-    variables = list({id(v): v for pair in repn.quadratic_vars for v in pair}.values())
-    indices = {id(v): i for i, v in enumerate(variables)}
-    gram = np.zeros((len(variables), len(variables)))
-    for (a, b), coefficient in zip(
-        repn.quadratic_vars, repn.quadratic_coefs, strict=True
-    ):
-        i, j = indices[id(a)], indices[id(b)]
-        gram[i, j] += float(coefficient) / 2
-        gram[j, i] += float(coefficient) / 2
+    variables, gram = _quadratic_matrix(repn)
     if not np.all(np.isfinite(gram)):
         return False, False, False
     eigenvalues = np.linalg.eigvalsh(gram)

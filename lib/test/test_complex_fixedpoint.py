@@ -1,4 +1,5 @@
 from itertools import product
+from unittest.mock import Mock
 
 import apytypes as apy
 import numpy as np
@@ -82,7 +83,24 @@ def test_joint_integer_optimization_beats_rounding_continuous_taps() -> None:
     for tap in range(2):
         for component in designer.coefficient_components(tap):
             designer.problem.constraints.add(pyo.inequality(-1, component, 1))
+    model = designer.problem
+    original = model.objective.expr
+    components = set(model.component_map())
+
+    def fail_with_factored_model(problem: pyo.ConcreteModel, *, tee: bool) -> None:
+        assert problem.objective.expr is not original
+        assert len(problem.objective_factorization.constraints) > 0
+        raise RuntimeError("solver failed")
+
+    failing = Mock(options={})
+    failing.solve.side_effect = fail_with_factored_model
+    with pytest.raises(RuntimeError, match="solver failed"):
+        designer.solve(failing)
+    assert model.objective.expr is original
+    assert set(model.component_map()) == components
     pyo.assert_optimal_termination(designer.solve(initial_coefficients=continuous_taps))
+    assert model.objective.expr is original
+    assert set(model.component_map()) == components
     assert designer.objective_value == pytest.approx(costs.min(), abs=2e-6)
     result = designer.get_impulse_response()
     np.testing.assert_allclose(result.real * 2, np.rint(result.real * 2), atol=1e-6)

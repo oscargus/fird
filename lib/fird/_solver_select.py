@@ -5,21 +5,13 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.repn import generate_standard_repn
 
+from fird._convexity import _quadratic_matrix
+
 
 def _convex_quadratic(expr: NumericValue, sign: int) -> bool:
     repn = generate_standard_repn(expr)
-    indices: dict[int, int] = {}
-    for pair in repn.quadratic_vars:
-        for variable in pair:
-            indices.setdefault(id(variable), len(indices))
-    matrix = np.zeros((len(indices), len(indices)))
-    for (left, right), coef in zip(
-        repn.quadratic_vars, repn.quadratic_coefs, strict=True
-    ):
-        i, j = indices[id(left)], indices[id(right)]
-        matrix[i, j] += sign * coef
-        matrix[j, i] += sign * coef
-    eig = np.linalg.eigvalsh(matrix)
+    _, gram = _quadratic_matrix(repn)
+    eig = np.linalg.eigvalsh(sign * gram)
     return not eig.size or eig[0] >= -np.finfo(float).eps * eig.size * max(abs(eig))
 
 

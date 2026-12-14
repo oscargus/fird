@@ -14,6 +14,7 @@ from pyomo.repn import generate_standard_repn
 from scipy.special import erf, wofz
 
 from fird._cascade import _cascade_response
+from fird._convexity import _quadratic_matrix
 from fird._frequency import _UNSET, _nyquist, _PlotRate
 from fird._plot import _plot_axes, _plot_nyquist
 from fird._specification import _frequency_grid, _real_array, _sample_indices
@@ -274,15 +275,7 @@ def _diagonal_quadratic(problem: pyo.Block, expression: NumericValue) -> Numeric
     repn = generate_standard_repn(expression)
     if not repn.is_quadratic() or all(a is b for a, b in repn.quadratic_vars):
         return expression
-    variables = list({id(v): v for pair in repn.quadratic_vars for v in pair}.values())
-    indices = {id(v): i for i, v in enumerate(variables)}
-    gram = np.zeros((len(variables), len(variables)))
-    for (a, b), coefficient in zip(
-        repn.quadratic_vars, repn.quadratic_coefs, strict=True
-    ):
-        i, j = indices[id(a)], indices[id(b)]
-        gram[i, j] += float(coefficient) / 2
-        gram[j, i] += float(coefficient) / 2
+    variables, gram = _quadratic_matrix(repn)
     eigenvalues, eigenvectors = np.linalg.eigh(gram)
     tolerance = (
         100 * np.finfo(float).eps * len(variables) * max(1, np.max(np.abs(eigenvalues)))
