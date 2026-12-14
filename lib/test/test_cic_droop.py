@@ -92,3 +92,26 @@ def test_stopband_only_needs_nonzero_weight(objective: type) -> None:
         ValueError, match="active objective band needs a positive weight"
     ):
         objective(8, 3, stopband=(0.7, 1))
+
+
+def test_touching_bands_keep_their_own_cic_response() -> None:
+    objective = CICDroopLinearObjective(
+        8,
+        3,
+        differential_delay=2,
+        passband=(0, 0.5),
+        stopband=(0.5, 1),
+        stopband_weight=2,
+        points=2,
+    )
+    designer = FIRDesigner(0, objective)
+    pyo.assert_optimal_termination(designer.solve())
+    tap = designer.get_impulse_response()[0]
+    np.testing.assert_allclose(
+        designer.response_error(weighted=True),
+        [tap - 1, tap * cic(0.5) - 1, 2 * tap, 2 * tap],
+    )
+    np.testing.assert_allclose(
+        designer.response_error([0.25, 0.5], weighted=True),
+        [tap * cic(0.25) - 1, 2 * tap],
+    )

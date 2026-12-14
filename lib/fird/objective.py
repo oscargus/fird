@@ -16,7 +16,7 @@ from scipy.integrate import quad_vec as _quad_vec
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._cascade import _cascade_response, _require_fir_cascade
-from fird._cic import _CICBands
+from fird._cic import _check_cic_points, _cic_bands, _cic_response
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import (
     _complexity_weights,
@@ -3462,7 +3462,7 @@ class SPTTermObjective(Objective):
         return SPTTermConstraint(bound, component=self.component)
 
 
-class CICDroopLinearObjective(LinearObjective):
+class CICDroopLinearObjective(PiecewiseLinearObjective):
     """
     Minimize sampled peak CIC compensation error.
 
@@ -3504,7 +3504,7 @@ class CICDroopLinearObjective(LinearObjective):
         points: int = 1000,
         fs: float | None = None,
     ) -> None:
-        bands = _CICBands(
+        bands = _cic_bands(
             decimation,
             stages,
             differential_delay,
@@ -3514,11 +3514,21 @@ class CICDroopLinearObjective(LinearObjective):
             pass_value=passband_weight,
             stop_value=stopband_weight,
             fs=fs,
+            objective=True,
         )
-        frequencies, targets, values, multiplier = bands.samples(points, objective=True)
-        super().__init__(frequencies, targets, values)
-        self._cic = bands
-        self._response_multiplier = multiplier
+        _check_cic_points(points)
+        bands = [band for band in bands if band[2] != 0]
+        edges, targets, values = zip(*bands, strict=True)
+        super().__init__(np.ravel(edges), np.repeat(targets, 2), values, points)
+        self._cic_response = _partial(
+            _cic_response, decimation, stages, differential_delay
+        )
+        self._cascade_stopband = stopband_response == "cascade"
+        self._response_multiplier = np.where(
+            (self._desired_value_points == 1) | self._cascade_stopband,
+            self._cic_response(self._frequencies),
+            1,
+        )
         self._fs = fs
 
 
@@ -3561,7 +3571,7 @@ class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
         stopband_weight: float = 0,
         fs: float | None = None,
     ) -> None:
-        bands = _CICBands(
+        bands = _cic_bands(
             decimation,
             stages,
             differential_delay,
@@ -3571,14 +3581,13 @@ class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
             pass_value=passband_weight,
             stop_value=stopband_weight,
             fs=fs,
+            objective=True,
         )
-        self._cic = bands
-        self._cascade_bands = {edges for edges, _, cascade, _ in bands.bands if cascade}
-        edges, targets, _, weights = zip(*bands.bands, strict=True)
-        if not any(weights):
-            raise ValueError(
-                "at least one active objective band needs a positive weight"
-            )
+        edges, targets, weights = zip(*bands, strict=True)
+        self._cic_response = _partial(
+            _cic_response, decimation, stages, differential_delay
+        )
+        self._cascade_stopband = stopband_response == "cascade"
         super().__init__(np.ravel(edges), targets, weights)
         self._fs = fs
 
@@ -3590,11 +3599,11 @@ class CICDroopQuadraticObjective(PiecewiseQuadraticObjective):
         desired: np.ndarray,
         weights: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, float]:
-        if (lower, upper) not in self._cascade_bands:
+        if desired[0] == 0 and not self._cascade_stopband:
             return super()._band_moments(rates, lower, upper, desired, weights)
 
         def integrand(f: float) -> np.ndarray:
-            cic = self._cic.response(f)
+            cic = self._cic_response(f)
             kernel = np.exp(1j * rates * f) * cic
             return np.stack((kernel * cic, kernel))
 

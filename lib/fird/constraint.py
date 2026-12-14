@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from copy import deepcopy as _deepcopy
+from functools import partial as _partial
 from numbers import Integral, Real
 from typing import TYPE_CHECKING, Literal
 
@@ -10,7 +11,7 @@ import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._cascade import _cascade_response, _require_fir_cascade
-from fird._cic import _CICBands
+from fird._cic import _check_cic_points, _cic_bands, _cic_response
 from fird._coefficient import _fir_coefficient_energy
 from fird._complexity import (
     _complexity_bound,
@@ -2587,7 +2588,7 @@ class SPTTermConstraint(Constraint):
         return SPTTermObjective(component=self.component)
 
 
-class CICDroopLinearConstraint(LinearConstraint):
+class CICDroopLinearConstraint(PiecewiseLinearConstraint):
     """
     Bound sampled peak CIC compensation error.
 
@@ -2629,7 +2630,7 @@ class CICDroopLinearConstraint(LinearConstraint):
         points: int = 1000,
         fs: float | None = None,
     ) -> None:
-        bands = _CICBands(
+        bands = _cic_bands(
             decimation,
             stages,
             differential_delay,
@@ -2640,12 +2641,18 @@ class CICDroopLinearConstraint(LinearConstraint):
             stop_value=stopband_bound,
             fs=fs,
         )
-        frequencies, targets, values, multiplier = bands.samples(
-            points, objective=False
+        _check_cic_points(points)
+        edges, targets, values = zip(*bands, strict=True)
+        super().__init__(np.ravel(edges), np.repeat(targets, 2), values, points)
+        self._cic_response = _partial(
+            _cic_response, decimation, stages, differential_delay
         )
-        super().__init__(frequencies, targets, values)
-        self._cic = bands
-        self._response_multiplier = multiplier
+        self._cascade_stopband = stopband_response == "cascade"
+        self._response_multiplier = np.where(
+            (self._desired_value_points == 1) | self._cascade_stopband,
+            self._cic_response(self._frequencies),
+            1,
+        )
         self._fs = fs
 
 
@@ -2688,7 +2695,7 @@ class CICDroopQuadraticConstraint(Constraint):
         stopband_bound: float = 1,
         fs: float | None = None,
     ) -> None:
-        bands = _CICBands(
+        bands = _cic_bands(
             decimation,
             stages,
             differential_delay,
@@ -2702,7 +2709,7 @@ class CICDroopQuadraticConstraint(Constraint):
         from fird.objective import CICDroopQuadraticObjective  # noqa: PLC0415
 
         self._constraints = []
-        for edges, desired, _, bound in bands.bands:
+        for edges, desired, bound in bands:
             objective = CICDroopQuadraticObjective(
                 decimation,
                 stages,
