@@ -584,11 +584,11 @@ class _MagnitudeDesign:
             for variable, value in zip(variables.values(), component, strict=True):
                 variable.set_value(float(value))
 
-    def _set_error(self, bound: float) -> None:
+    def _set_error(self, rows: Sequence[NumericValue], bound: float) -> None:
         self.model.error_bounds.clear()
         spec = self.specification
         for power, target, weight in zip(
-            _power_rows(self.model, spec.frequencies),
+            rows,
             spec.desired_values,
             spec.weights,
             strict=True,
@@ -597,6 +597,36 @@ class _MagnitudeDesign:
                 power >= float(max(0, target - bound / weight) ** 2)
             )
             self.model.error_bounds.add(power <= float((target + bound / weight) ** 2))
+
+    def _recover_linked_taps(self) -> tuple[np.ndarray, np.ndarray]:
+        native = np.array([pyo.value(v) for v in self.model.Coefficients.values()])
+        if self.complex_taps:
+            native = native + 1j * np.array(
+                [pyo.value(v) for v in self.model.CoefficientsImag.values()]
+            )
+        if self.fractional_bits is not None:
+            if np.max(np.abs(native - np.rint(native))) > 1e-5:
+                raise RuntimeError("magnitude solution violates the coefficient grid")
+            native = np.rint(native)
+        for variable, value in zip(
+            self.model.Coefficients.values(), native, strict=True
+        ):
+            variable.set_value(float(value.real))
+        if self.complex_taps:
+            for variable, value in zip(
+                self.model.CoefficientsImag.values(), native.imag, strict=True
+            ):
+                variable.set_value(float(value))
+        scale = 1 if self.fractional_bits is None else 2**self.fractional_bits
+        physical = native / scale
+        taps = physical / self.gain
+        if self.phase == "minimum" and (
+            taps[0] == 0 or np.any(np.abs(np.roots(taps)) >= 1)
+        ):
+            raise RuntimeError(
+                "could not verify strict minimum phase of optimized taps"
+            )
+        return taps, physical
 
     def solve(
         self,
@@ -661,9 +691,10 @@ class _MagnitudeDesign:
                 )
 
             if self.minimax:
+                rows = _power_rows(self.model, self.specification.frequencies)
                 lower, upper = 0.0, 1.0
                 for _ in range(60):
-                    self._set_error(upper)
+                    self._set_error(rows, upper)
                     result = feasible()
                     if pyo.check_optimal_termination(result):
                         break
@@ -678,7 +709,7 @@ class _MagnitudeDesign:
                 # First test zero, so exact targets do not acquire a ripple.
                 trial = 0.0
                 for _ in range(80):
-                    self._set_error(trial)
+                    self._set_error(rows, trial)
                     result = feasible()
                     if pyo.check_optimal_termination(result):
                         upper = trial
@@ -692,7 +723,7 @@ class _MagnitudeDesign:
                     if upper - lower <= 1e-7 * max(1, upper):
                         break
                     trial = (lower + upper) / 2
-                self._set_error(upper)
+                self._set_error(rows, upper)
                 result = feasible()
             else:
                 result = feasible()
@@ -701,37 +732,9 @@ class _MagnitudeDesign:
             correlation = self._correlation()
             if self.formulation == "autocorrelation":
                 taps = _spectral_factor(correlation, self.phase == "minimum")
+                physical = self.gain * taps
             else:
-                native = np.array(
-                    [pyo.value(v) for v in self.model.Coefficients.values()]
-                )
-                if self.complex_taps:
-                    native = native + 1j * np.array(
-                        [pyo.value(v) for v in self.model.CoefficientsImag.values()]
-                    )
-                if self.fractional_bits is not None:
-                    if np.max(np.abs(native - np.rint(native))) > 1e-5:
-                        raise RuntimeError(
-                            "magnitude solution violates the coefficient grid"
-                        )
-                    native = np.rint(native)
-                for variable, value in zip(
-                    self.model.Coefficients.values(), native, strict=True
-                ):
-                    variable.set_value(float(value.real))
-                if self.complex_taps:
-                    for variable, value in zip(
-                        self.model.CoefficientsImag.values(), native.imag, strict=True
-                    ):
-                        variable.set_value(float(value))
-                scale = 1 if self.fractional_bits is None else 2**self.fractional_bits
-                taps = native / (scale * self.gain)
-                if self.phase == "minimum" and (
-                    taps[0] == 0 or np.any(np.abs(np.roots(taps)) >= 1)
-                ):
-                    raise RuntimeError(
-                        "could not verify strict minimum phase of optimized taps"
-                    )
+                taps, physical = self._recover_linked_taps()
             for specification in self.constraints:
                 magnitude = np.abs(
                     np.polynomial.polynomial.polyval(
@@ -790,13 +793,7 @@ class _MagnitudeDesign:
                 )
             else:
                 reported_value = float(self.gain**2 * np.vdot(taps, taps).real)
-            # Preserve the physical binary grid exactly, even for gains whose
-            # floating-point division and multiplication do not cancel.
-            self.taps = (
-                self.gain * taps
-                if self.formulation == "autocorrelation"
-                else native / scale
-            )
+            self.taps = physical
             self.value = reported_value
             progress.info(
                 "Magnitude design finished using %s formulation", self.formulation

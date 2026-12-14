@@ -2,20 +2,15 @@
 
 from dataclasses import dataclass, field
 from math import isclose, isfinite
-from numbers import Integral, Real
+from numbers import Real
 from typing import TYPE_CHECKING, Literal
 
 from fird.constraint import Constraint
 from fird.objective import Objective
+from fird.util import _integer
 
 if TYPE_CHECKING:
     from graphviz import Digraph
-
-
-def _samples(value: int, name: str, minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
-    return int(value)
 
 
 class _GraphDisplay:
@@ -178,7 +173,7 @@ class FIRExpression(_GraphDisplay):
         :class:`~fird.expression.FIRExpression`
             Interpolated filter at the common signal sample rate.
         """
-        return _Operation("upsample", (self,), _samples(factor, "factor", 1))
+        return _Operation("upsample", (self,), _integer(factor, "factor", 1))
 
     def delay(self, samples: int) -> "FIRExpression":
         """
@@ -194,7 +189,7 @@ class FIRExpression(_GraphDisplay):
         :class:`~fird.expression.FIRExpression`
             Delayed filter with unchanged normalization gain.
         """
-        return _Operation("delay", (self,), _samples(samples, "samples"))
+        return _Operation("delay", (self,), _integer(samples, "samples"))
 
     def objective(self, objective: Objective) -> Objective:
         """
@@ -299,7 +294,7 @@ class FIRDelay(FIRExpression):
     gain: float
 
     def __init__(self, samples: int, *, gain: float = 1) -> None:
-        samples = _samples(samples, "samples")
+        samples = _integer(samples, "samples")
         if not isinstance(gain, Real) or not isfinite(gain) or gain <= 0:
             raise ValueError("gain must be finite and positive")
         object.__setattr__(self, "samples", samples)

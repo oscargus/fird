@@ -38,15 +38,26 @@ stop_edge = 1 - pass_edge
 specification = PiecewiseLinearConstraint(
     [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], [0.04, 0.04], points=65
 )
+residual_bounds = Bound(lower=-0.5, upper=0.5)
 designer = FIRDesigner(
     residual_order,
     SPTTermObjective(),
     total_constraints=[specification, NyquistConstraint(2)],
     cascade_filter=factor,
     fractional_bits=8,
-    bounds=Bound(lower=-0.5, upper=0.5),
+    bounds=residual_bounds,
     unity_gain=True,
 )
+
+# %%
+# These are the digit choices allowed by the residual tap box alone, before
+# enforcing the half-band and response constraints.
+fig, ax = plt.subplots(layout="constrained")
+residual_bounds.plot_digit_options(
+    ax, whole=False, fractional_bits=8, num_coefficients=residual_order // 2 + 1
+)
+ax.set_title("Residual tap digit options")
+plt.show()
 
 # %%
 # Reconstruct the physical product from the optimized residual taps.

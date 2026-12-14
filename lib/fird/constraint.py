@@ -11,7 +11,12 @@ import pyomo.environ as pyo
 
 from fird._adder_graph import _fir_sharing_adders
 from fird._cascade import _require_fir_cascade
-from fird._cic import _check_cic_points, _cic_bands, _cic_response
+from fird._cic import (
+    _check_cic_points,
+    _cic_bands,
+    _cic_response,
+    _configure_sampled_cic,
+)
 from fird._complexity import (
     _complexity_bound,
     _complexity_weights,
@@ -2604,14 +2609,8 @@ class CICDroopLinearConstraint(PiecewiseLinearConstraint):
         _check_cic_points(points)
         edges, targets, values = zip(*bands, strict=True)
         super().__init__(np.ravel(edges), np.repeat(targets, 2), values, points)
-        self._cic_response = _partial(
-            _cic_response, decimation, stages, differential_delay
-        )
-        self._cascade_stopband = stopband_response == "cascade"
-        self._response_multiplier = np.where(
-            (self._desired_value_points == 1) | self._cascade_stopband,
-            self._cic_response(self._frequencies),
-            1,
+        _configure_sampled_cic(
+            self, decimation, stages, differential_delay, stopband_response
         )
         self._fs = fs
 

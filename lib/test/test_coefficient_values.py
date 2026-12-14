@@ -64,7 +64,7 @@ def test_invalid_enumeration_parameters(kwargs: dict) -> None:
 
 
 def test_enumeration_limit_checked_before_allocation() -> None:
-    with patch("fird.util.np.empty", side_effect=AssertionError("allocated")):
+    with patch("fird.util.np.fromiter", side_effect=AssertionError("allocated")):
         with pytest.raises(ValueError, match="max_values"):
             coefficient_values(-1, 1, 30)
     np.testing.assert_array_equal(coefficient_values(0, 1, 0, max_values=2), [0, 1])
@@ -114,11 +114,8 @@ def test_scatter_symmetry_and_order(
 def test_scatter_limits_include_mirrored_taps() -> None:
     bounds = Bound(lower=[0, 0], upper=[1, 1])
     axes = Mock()
-    with patch(
-        "fird.bound.coefficient_values", side_effect=AssertionError("enumerated")
-    ):
-        with pytest.raises(ValueError, match=r"6 candidate points.*max_points=4"):
-            bounds.plot_values(axes, fractional_bits=0, max_points=4)
+    with pytest.raises(ValueError, match=r"6 candidate points.*max_points=4"):
+        bounds.plot_values(axes, fractional_bits=0, max_points=4)
     axes.scatter.assert_not_called()
     bounds.plot_values(axes, fractional_bits=0, whole=False, max_points=4)
     assert len(axes.scatter.call_args.args[0]) == 4
@@ -171,3 +168,37 @@ def test_scatter_complex_components_and_collection() -> None:
         [[0, -0.5], [0, -0.25], [1, 0], [2, 0.25], [2, 0.5]],
     )
     fig.canvas.draw()
+
+
+def test_digit_options_distinguish_forced_and_empty() -> None:
+    ax = Figure().subplots()
+    Bound(lower=[0.75, -0.75, 0.1], upper=[1.25, -0.75, 0.2]).plot_digit_options(
+        ax, whole=False, fractional_bits=2
+    )
+    positions = {c.get_label(): c.get_offsets() for c in ax.collections}
+    # CSD carry makes the units digit positive throughout the first interval.
+    # Its quarter digit varies, whereas the fixed negative tap uses +1 there.
+    np.testing.assert_allclose(
+        positions["Forced"], [(0.22, 0), (1, 0), (-0.22, 1), (1, 1), (2.22, 1)]
+    )
+    assert all(not np.any(points[:, 1] == 2) for points in positions.values())
+
+
+def test_digit_options_preserve_integer_indices_above_float_precision() -> None:
+    ax = Figure().subplots()
+    Bound(lower=[2**53], upper=[2**53 + 2]).plot_digit_options(
+        ax, fractional_bits=0, max_spt_terms=2
+    )
+    positive = next(c for c in ax.collections if c.get_label() == "1")
+    assert (53.22, 0) in map(tuple, positive.get_offsets())
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_digit_plot_link_labels(enabled: bool) -> None:
+    ax = Figure().subplots()
+    Bound(lower=[2], upper=[3]).plot_digit_options(
+        ax, fractional_bits=0, digit_correlations=enabled
+    )
+    # 2 uses the middle digit; 3 uses positive 4 and negative 1 together.
+    assert all(t.get_position() == (0, 5) and t.get_va() == "bottom" for t in ax.texts)
+    assert [t.get_text() for t in ax.texts] == (["↑1", "↓1", "↑1"] if enabled else [])

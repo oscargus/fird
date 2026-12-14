@@ -76,18 +76,13 @@ from fird._spt import (
     _spt_terms,
     _term_limit,
 )
+from fird.util import _integer
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.lines import Line2D
 
     from fird.bound import FarrowBound, FarrowComplexBound
-
-
-def _integer(value: int, name: str, minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
-    return int(value)
 
 
 def _vector(values: npt.ArrayLike, name: str) -> npt.NDArray[np.float64]:
@@ -297,29 +292,6 @@ class _ResponseSpecification:
         return snapshot
 
 
-def _method(method: Literal["quadratic", "linear"], projection_count: int) -> None:
-    _response_method(method, projection_count)
-
-
-def _error_bounds(
-    designer: "FarrowDesigner",
-    errors: list[tuple],
-    bounds: Sequence,
-    method: Literal["quadratic", "linear"],
-    projection_count: int,
-    *,
-    squared_bound: bool = False,
-) -> None:
-    _sampled_error_bounds(
-        designer.problem,
-        errors,
-        bounds,
-        method,
-        projection_count,
-        squared_bound=squared_bound,
-    )
-
-
 class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
     r"""
     Minimize the peak weighted complex error on a frequency-delay grid.
@@ -368,7 +340,7 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         fs: float | None = None,
     ) -> None:
         super().__init__(frequencies, delays, desired_values, weights, fs=fs)
-        _method(method, projection_count)
+        _response_method(method, projection_count)
         self.method = method
         self.projection_count = projection_count
 
@@ -384,8 +356,8 @@ class FarrowMinimaxObjective(_ResponseSpecification, FarrowObjective):
         model = designer.problem
         model.error = pyo.Var(domain=pyo.NonNegativeReals)
         errors = self._errors(designer)
-        _error_bounds(
-            designer,
+        _sampled_error_bounds(
+            model,
             errors,
             [model.error] * len(errors),
             self.method,
@@ -470,7 +442,7 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
         fs: float | None = None,
     ) -> None:
         super().__init__(frequencies, delays, desired_values, weights, fs=fs)
-        _method(method, projection_count)
+        _response_method(method, projection_count)
         self.method = method
         self.projection_count = projection_count
         self.error_bounds = self._values(error_bounds, "error_bounds", dtype=float)
@@ -486,12 +458,13 @@ class FarrowMinimaxConstraint(_ResponseSpecification, FarrowConstraint):
         designer : :class:`~fird.farrow.FarrowDesigner`
             Designer whose Pyomo model supplies the coefficients and constraints.
         """
-        _error_bounds(
-            designer,
+        _sampled_error_bounds(
+            designer.problem,
             self._errors(designer),
             self.error_bounds.ravel(),
             self.method,
             self.projection_count,
+            squared_bound=False,
         )
 
 
@@ -1308,6 +1281,16 @@ def _farrow_nonzero_terms(
     return terms
 
 
+def _validate_coefficient_norm(
+    norm: Literal["l1", "l2", "nonzero"], count_mode: _CountMode
+) -> None:
+    if norm not in ("l1", "l2", "nonzero"):
+        raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
+    _validate_count_mode(count_mode)
+    if norm != "nonzero" and count_mode != "combined":
+        raise ValueError("separate counting requires norm='nonzero'")
+
+
 class FarrowCoefficientObjective(FarrowObjective):
     r"""
     Minimize coefficient L1 norm, squared L2 norm, or nonzero tap count.
@@ -1343,12 +1326,8 @@ class FarrowCoefficientObjective(FarrowObjective):
         subfilters: Sequence[int] | None = None,
         count_mode: _CountMode = "combined",
     ) -> None:
-        if norm not in ("l1", "l2", "nonzero"):
-            raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
+        _validate_coefficient_norm(norm, count_mode)
         self.norm, self.subfilters = norm, subfilters
-        _validate_count_mode(count_mode)
-        if norm != "nonzero" and count_mode != "combined":
-            raise ValueError("separate counting requires norm='nonzero'")
         self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -1555,14 +1534,10 @@ class FarrowCoefficientConstraint(FarrowConstraint):
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
-        if norm not in ("l1", "l2", "nonzero"):
-            raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
+        _validate_coefficient_norm(norm, count_mode)
         if norm == "l2" and bound > np.sqrt(np.finfo(float).max):
             raise ValueError("squared bound must be finite")
         self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
-        _validate_count_mode(count_mode)
-        if norm != "nonzero" and count_mode != "combined":
-            raise ValueError("separate counting requires norm='nonzero'")
         self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -1640,6 +1615,10 @@ class FarrowDesigner:
     base_delay : :class:`float`, optional
         Fixed part of the default target delay. Defaults to half the maximum
         occupied tap index. Actual target delay is :math:`\tau_0+\mu`, where :math:`\tau_0` is ``base_delay``.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     gain : :class:`float`, default: 1
         Positive coefficient gain. Responses/objectives use :math:`\frac{H}{g}`, where :math:`g` is ``gain``; coefficient
         bounds and complexity use actual coefficients on their original grids.
@@ -1670,6 +1649,7 @@ class FarrowDesigner:
         | Sequence[Literal["even", "odd", "conjugate"] | None]
         | None = None,
         base_delay: float | None = None,
+        digit_correlations: bool = True,
         gain: float = 1,
     ) -> None:
         self.lengths = tuple(_integer(n, "subfilter length", 1) for n in lengths)
@@ -1729,6 +1709,7 @@ class FarrowDesigner:
             raise TypeError("objective must be a FarrowObjective")
         self._objective = objective
         model = self.problem = pyo.ConcreteModel(name="Farrow")
+        model._digit_correlations = digit_correlations
         indices = [
             (p, n) for p, length in enumerate(self.lengths) for n in range(length)
         ]

@@ -52,6 +52,13 @@ ax.set(
 plt.show()
 
 # %%
+# Inspect the signed digits allowed by these intervals on the six-bit fractional grid.
+fig, ax = plt.subplots(layout="constrained")
+coefficient_bounds.plot_digit_options(ax, whole=False, fractional_bits=6)
+ax.set_title("Digit options before SPT minimization")
+plt.show()
+
+# %%
 # Minimize the number of nonzero independent coefficients on a fixed-point
 # grid, using the continuous impulse response as a warm start. Coefficients
 # are projected onto the bounds and rounded to the grid.

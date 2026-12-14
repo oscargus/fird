@@ -48,7 +48,7 @@ from fird._solver_log import (
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
-from fird._specification import _frequency_grid, _real_array
+from fird._specification import _frequency_grid
 from fird._spt import _seed_spt, _spt_term_counts
 from fird.constraint import (
     CICDroopQuadraticConstraint,
@@ -72,6 +72,15 @@ if TYPE_CHECKING:
     from matplotlib.lines import Line2D
 
     from fird.bound import Bound, ComplexBound
+
+
+def _real_fixed_array(native: np.ndarray, fractional_bits: int) -> apy.APyFixedArray:
+    integers = [round(float(value)) for value in native]
+    signed_bits = max((v if v >= 0 else ~v).bit_length() + 1 for v in integers)
+    return (
+        apy.fx(integers, bits=max(signed_bits, fractional_bits + 1), frac_bits=0)
+        >> fractional_bits
+    )
 
 
 def _complex_fixed_array(
@@ -199,6 +208,10 @@ class FIRDesigner:
         the adapted gain. Coefficient bounds, L1 limits, and hardware counts
         still use actual coefficients. Read :attr:`gain` after solving to
         obtain the adapted gain; returned coefficients retain it.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     bigM : :class:`float`, default: 100
         Fallback magnitude limit for sparsity links on unbounded coefficient
         sides. Finite coefficient endpoints replace this value on their side.
@@ -254,6 +267,7 @@ class FIRDesigner:
         period: int = 1,
         gain: float = 1,
         unity_gain: bool = True,
+        digit_correlations: bool = True,
         bigM: float = 100,
     ) -> None:
         self._magnitude = None
@@ -451,6 +465,7 @@ class FIRDesigner:
         need_Linf = objective._need_Linf or any(c._need_Linf for c in constraints)
 
         self._problem = pyo.ConcreteModel(name="fird")
+        self._problem._digit_correlations = digit_correlations
         self._problem.constraints = pyo.ConstraintList()
         self._problem._sharing_big_m = bigM
         if not unity_gain:
@@ -881,11 +896,8 @@ class FIRDesigner:
                 return _complex_fixed_array(
                     taps * 2**self._fractional_bits, self._fractional_bits
                 )
-            integers = [round(float(v) * 2**self._fractional_bits) for v in taps]
-            bits = max((v if v >= 0 else ~v).bit_length() + 1 for v in integers)
-            return (
-                apy.fx(integers, bits=max(bits, self._fractional_bits + 1), frac_bits=0)
-                >> self._fractional_bits
+            return _real_fixed_array(
+                taps * 2**self._fractional_bits, self._fractional_bits
             )
         if apytypes and self._fractional_bits is None:
             raise ValueError(
@@ -908,20 +920,7 @@ class FIRDesigner:
         if apytypes:
             if self._coefficient_domain == "complex":
                 return _complex_fixed_array(impulse_response, self._fractional_bits)
-            int_coeffs = np.rint(impulse_response).astype(np.int64)
-            # Include enough signed bits for the actual coefficients, which may
-            # reach or exceed one when a coefficient gain is used.
-            required_bits = max(
-                (int(value) if value >= 0 else ~int(value)).bit_length() + 1
-                for value in int_coeffs
-            )
-            apy_coeffs = apy.fx(
-                int_coeffs,
-                bits=max(self._fractional_bits + 1, required_bits),
-                frac_bits=0,
-            )
-            apy_coeffs >>= self._fractional_bits
-            return apy_coeffs
+            return _real_fixed_array(impulse_response, self._fractional_bits)
         frac_scale = (
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
@@ -1253,16 +1252,9 @@ class FIRDesigner:
         fs : :class:`float`, optional
             Local sample rate for frequencies in Hz. Omit for local Nyquist units.
         """
-        frequencies = _real_array(frequencies, "frequencies") / _nyquist(fs)
-        if (
-            frequencies.ndim != 1
-            or not frequencies.size
-            or not np.all(np.isfinite(frequencies))
-            or np.any(np.abs(frequencies) > 1)
-        ):
-            raise ValueError(
-                "frequencies must be a nonempty finite 1D array in [-1, 1]"
-            )
+        frequencies = _frequency_grid(frequencies, fs)
+        if not frequencies.size:
+            raise ValueError("frequencies must be nonempty")
         if scope not in ("designed", "total"):
             raise ValueError("scope must be 'designed' or 'total'")
         response = np.polynomial.polynomial.polyval(

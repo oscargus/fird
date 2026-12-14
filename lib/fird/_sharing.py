@@ -60,7 +60,7 @@ def _patterns(
 
     if config.subexpression_values is not None:
         for value in config.subexpression_values:
-            if value != 1 and (limit is None or len(_csd_digits(value)) <= limit):
+            if value != 1:
                 add(value)
         return patterns
 

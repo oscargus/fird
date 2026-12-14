@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from functools import lru_cache
 from math import ceil, floor
 from numbers import Integral
@@ -5,6 +6,12 @@ from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
+
+
+def _integer(value: int, name: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
 
 
 def _fir_basis(
@@ -181,6 +188,27 @@ def _coefficient_value_count(first: int, last: int, terms: int | None) -> int:
     )
 
 
+def _coefficient_grid(
+    lower: float, upper: float, fractional_bits: int, max_spt_terms: int | None
+) -> tuple[int, int, int]:
+    if (
+        isinstance(fractional_bits, bool)
+        or not isinstance(fractional_bits, Integral)
+        or fractional_bits < 0
+    ):
+        raise ValueError("fractional_bits must be a nonnegative integer")
+    if max_spt_terms is not None and (
+        isinstance(max_spt_terms, bool)
+        or not isinstance(max_spt_terms, Integral)
+        or max_spt_terms < 0
+    ):
+        raise ValueError("max_spt_terms must be a nonnegative integer or None")
+    if not np.isfinite(lower) or not np.isfinite(upper):
+        raise ValueError("coefficient statistics require finite bounds")
+    scale = 2 ** int(fractional_bits)
+    return ceil(lower * scale), floor(upper * scale), scale
+
+
 def coefficient_value_statistics(
     lower: float,
     upper: float,
@@ -227,30 +255,17 @@ def coefficient_value_statistics(
         Counts by sign, zero membership, extrema, and the sole candidate
         when exactly one value is possible.
     """
-    if (
-        isinstance(fractional_bits, bool)
-        or not isinstance(fractional_bits, Integral)
-        or fractional_bits < 0
-    ):
-        raise ValueError("fractional_bits must be a nonnegative integer")
-    if max_spt_terms is not None and (
-        isinstance(max_spt_terms, bool)
-        or not isinstance(max_spt_terms, Integral)
-        or max_spt_terms < 0
-    ):
-        raise ValueError("max_spt_terms must be a nonnegative integer or None")
-    if not np.isfinite(lower) or not np.isfinite(upper):
-        raise ValueError("coefficient statistics require finite bounds")
-    scale = 2 ** int(fractional_bits)
-    low, high = ceil(lower * scale), floor(upper * scale)
+    low, high, scale = _coefficient_grid(lower, upper, fractional_bits, max_spt_terms)
 
     def count(first: int, last: int) -> int:
         return _coefficient_value_count(first, last, max_spt_terms)
 
     total = count(low, high)
     minimum = maximum = None
-    if total:
-        # Locate attainable extrema by rank, including sparse intervals.
+    if total and max_spt_terms is None:
+        minimum, maximum = low / scale, high / scale
+    elif total:
+        # Locate attainable extrema by rank on the digit-limited grid.
         left, right = low, high
         while left < right:
             mid = (left + right) // 2
@@ -332,31 +347,30 @@ def coefficient_values(
         or max_values < 1
     ):
         raise ValueError("max_values must be a positive integer")
-    statistics = coefficient_value_statistics(
-        lower, upper, fractional_bits, max_spt_terms=max_spt_terms
-    )
-    count = statistics["value_count"]
+    low, high, scale = _coefficient_grid(lower, upper, fractional_bits, max_spt_terms)
+    count = _coefficient_value_count(low, high, max_spt_terms)
     if count > max_values:
         raise ValueError(
             f"{count} coefficient values exceed max_values={max_values}; "
             "narrow the interval, reduce precision or max_spt_terms, "
             "or explicitly increase max_values"
         )
-    values = np.empty(count, dtype=np.float64)
+    indices = _coefficient_indices(low, high, count, max_spt_terms)
+    return np.fromiter(
+        (index / scale for index in indices), dtype=np.float64, count=count
+    )
+
+
+def _coefficient_indices(
+    low: int, high: int, count: int, max_spt_terms: int | None
+) -> Iterator[int]:
     if not count:
-        return values
-    scale = 2 ** int(fractional_bits)
-    pending = [(ceil(lower * scale), floor(upper * scale), count)]
-    offset = 0
+        return
+    pending = [(low, high, count)]
     while pending:
         first, last, size = pending.pop()
         if size == last - first + 1:
-            values[offset : offset + size] = np.fromiter(
-                (q / scale for q in range(first, last + 1)),
-                dtype=np.float64,
-                count=size,
-            )
-            offset += size
+            yield from range(first, last + 1)
             continue
         mid = (first + last) // 2
         left_size = _coefficient_value_count(first, mid, max_spt_terms)
@@ -364,4 +378,3 @@ def coefficient_values(
             pending.append((mid + 1, last, size - left_size))
         if left_size:
             pending.append((first, mid, left_size))
-    return values

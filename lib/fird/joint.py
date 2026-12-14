@@ -1,9 +1,9 @@
 """Joint FIR design with shared coefficient banks and tap maps."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
-from numbers import Integral, Real
+from numbers import Real
 from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING, Literal
 from warnings import warn
@@ -60,7 +60,7 @@ from fird.constraint import (
     SPTTermConstraint,
     _ObjectiveUpperBound,
 )
-from fird.designer import FIRDesigner
+from fird.designer import FIRDesigner, _constraint_list
 from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _nodes, _Operation
 from fird.objective import (
     CompoundObjective,
@@ -74,7 +74,7 @@ from fird.objective import (
     SharingObjective,
     SPTTermObjective,
 )
-from fird.util import CoefficientValueStatistics, coefficient_value_statistics
+from fird.util import CoefficientValueStatistics, _integer, coefficient_value_statistics
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -83,12 +83,6 @@ if TYPE_CHECKING:
 
 class UnusedCoefficientWarning(UserWarning):
     """Bank coefficients absent from every joint filter view were fixed to zero."""
-
-
-def _integer(value: int, name: str, minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
-    return int(value)
 
 
 @dataclass(frozen=True)
@@ -595,28 +589,26 @@ class FIRView(_Frozen, FIRExpression):
         return _BoundConstraint(self, constraint)
 
 
-def _children(objective: Objective) -> tuple:
+def _objective_leaves(objective: Objective) -> Iterator[Objective]:
     if isinstance(objective, CompoundObjective):
-        return tuple(obj for obj, _ in objective._terms)
-    if isinstance(objective, MinimaxObjective):
-        return objective._objectives
-    return ()
+        for child, _ in objective._terms:
+            yield from _objective_leaves(child)
+    elif isinstance(objective, MinimaxObjective):
+        for child in objective._objectives:
+            yield from _objective_leaves(child)
+    else:
+        yield objective
 
 
 def _check_bank_objective(objective: Objective) -> None:
-    if isinstance(objective, (CompoundObjective, MinimaxObjective)):
-        for child in _children(objective):
-            _check_bank_objective(child)
-    elif not isinstance(
-        objective,
-        (
-            L1CoefficientsObjective,
-            L2CoefficientsObjective,
-            MaxNonzeroCoefficientsObjective,
-            SPTTermObjective,
-            SharingObjective,
-        ),
-    ):
+    allowed = (
+        L1CoefficientsObjective,
+        L2CoefficientsObjective,
+        MaxNonzeroCoefficientsObjective,
+        SPTTermObjective,
+        SharingObjective,
+    )
+    if any(not isinstance(leaf, allowed) for leaf in _objective_leaves(objective)):
         raise TypeError(
             "bank objectives must be L1, L2, nonzero, SPT, or sharing costs"
         )
@@ -815,23 +807,19 @@ def _stage_taps(stage: FIRExpression, designer: "JointFIRDesigner | None") -> li
 
 def _check_expression_spec(spec: Objective | Constraint) -> None:
     if isinstance(spec, _ObjectiveUpperBound):
-        _check_expression_spec(spec.objective)
-    elif isinstance(spec, (CompoundObjective, MinimaxObjective)):
-        for child in _children(spec):
-            _check_expression_spec(child)
-    elif not isinstance(
-        spec,
-        (
-            LinearObjective,
-            L2CoefficientsObjective,
-            PiecewiseQuadraticObjective,
-            LinearConstraint,
-            NyquistConstraint,
-            NyquistRippleConstraint,
-            L2CoefficientsConstraint,
-            PiecewiseQuadraticConstraint,
-        ),
-    ):
+        spec = spec.objective
+    leaves = _objective_leaves(spec) if isinstance(spec, Objective) else (spec,)
+    allowed = (
+        LinearObjective,
+        L2CoefficientsObjective,
+        PiecewiseQuadraticObjective,
+        LinearConstraint,
+        NyquistConstraint,
+        NyquistRippleConstraint,
+        L2CoefficientsConstraint,
+        PiecewiseQuadraticConstraint,
+    )
+    if any(not isinstance(leaf, allowed) for leaf in leaves):
         raise TypeError(
             "interconnections accept response specifications; "
             "bind coefficient and hardware costs to banks or FIRView leaves"
@@ -856,6 +844,10 @@ class JointFIRDesigner:
         Additional :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`
         instances keyed by bank, for example from :meth:`JointFIRBoundSolver.to_bound`.
         Intersect the bank's own bounds without modifying the bank object.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     bigM : :class:`float`, default: 100
         Fallback physical magnitude for sparsity and sharing, as in :class:`~fird.designer.FIRDesigner`.
 
@@ -875,6 +867,7 @@ class JointFIRDesigner:
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
         bounds: Mapping[FIRCoefficients, Bound | ComplexBound] | None = None,
+        digit_correlations: bool = True,
         bigM: float = 100,
     ) -> None:
         if not isinstance(filters, Mapping) or not filters:
@@ -893,23 +886,14 @@ class JointFIRDesigner:
         if not isfinite(bigM) or bigM <= 0:
             raise ValueError("bigM must be finite and positive")
         self.filters = MappingProxyType(dict(filters))
-        constraints = (
-            []
-            if constraints is None
-            else [constraints]
-            if isinstance(constraints, Constraint)
-            else list(constraints)
-        )
+        constraints = _constraint_list(constraints)
         bindings = []
 
         def collect(spec: Objective) -> None:
-            if isinstance(spec, _BoundObjective):
-                bindings.append(spec)
-            elif isinstance(spec, (CompoundObjective, MinimaxObjective)):
-                for child in _children(spec):
-                    collect(child)
-            else:
-                raise TypeError("joint objectives must be bound to a view or bank")
+            for leaf in _objective_leaves(spec):
+                if not isinstance(leaf, _BoundObjective):
+                    raise TypeError("joint objectives must be bound to a view or bank")
+                bindings.append(leaf)
 
         if objective is not None:
             collect(objective)
@@ -974,6 +958,7 @@ class JointFIRDesigner:
         ):
             raise ValueError("bounds must map participating banks to Bound objects")
         model = self._problem = self.problem = pyo.ConcreteModel(name="JointFIR")
+        model._digit_correlations = digit_correlations
         model.constraints = pyo.ConstraintList()
         model.tap_map = pyo.Block()
         model.tap_map.links = pyo.ConstraintList()
@@ -984,6 +969,7 @@ class JointFIRDesigner:
                 bank.filter_order,
                 _SetupObjective(specs),
                 bounds=bank.bounds,
+                digit_correlations=digit_correlations,
                 fractional_bits=bank.fractional_bits,
                 coefficient_domain=bank.coefficient_domain,
                 symmetry=bank.symmetry,
@@ -1872,6 +1858,10 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
         Bound view/bank constraints defining the joint feasible set.
     bounds : :class:`~collections.abc.Mapping` of :class:`~fird.joint.FIRCoefficients` to :class:`~fird.bound.Bound`, optional
         Additional physical bank bounds, as in :class:`~fird.joint.JointFIRDesigner`.
+    digit_correlations : :class:`bool`, default: True
+        Fix constant CSD sign indicators and link equal or complementary
+        indicators within each coefficient component. False skips these
+        inferences without changing the feasible designs.
     bigM : :class:`float`, default: 100
         Fallback physical magnitude for sparsity and sharing links.
     """
@@ -1882,10 +1872,16 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
         constraints: Constraint | Sequence[Constraint] | None = None,
         *,
         bounds: Mapping[FIRCoefficients, Bound | ComplexBound] | None = None,
+        digit_correlations: bool = True,
         bigM: float = 100,
     ) -> None:
         self.designer = JointFIRDesigner(
-            filters, CompoundObjective([]), constraints, bounds=bounds, bigM=bigM
+            filters,
+            CompoundObjective([]),
+            constraints,
+            bounds=bounds,
+            bigM=bigM,
+            digit_correlations=digit_correlations,
         )
         self.banks = self.designer.banks
         if not self.banks:

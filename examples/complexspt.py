@@ -64,6 +64,21 @@ axes[1].set_xlabel("Tap index")
 plt.show()
 
 # %%
+# Each real or imaginary component has its own two-digit budget.
+fig, axes = plt.subplots(2, 1, figsize=(7, 6), layout="constrained")
+for ax, bounds, label in zip(
+    axes,
+    (component_bounds.real, component_bounds.imag),
+    ("Real", "Imaginary"),
+    strict=True,
+):
+    bounds.plot_digit_options(
+        ax, whole=False, fractional_bits=settings["fractional_bits"], max_spt_terms=2
+    )
+    ax.set_title(f"{label} tap digit options")
+plt.show()
+
+# %%
 # The exported intervals restrict the digit search; they do not replace the
 # response constraints. Allow up to two digits per real or imaginary component.
 designer = FIRDesigner(
