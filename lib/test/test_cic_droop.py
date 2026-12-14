@@ -115,3 +115,36 @@ def test_touching_bands_keep_their_own_cic_response() -> None:
         designer.response_error([0.25, 0.5], weighted=True),
         [tap * cic(0.25) - 1, 2 * tap],
     )
+
+
+@pytest.mark.parametrize("response", ["cascade", "compensator"])
+def test_quadratic_band_bounds_and_weighted_sum_in_hz(response: str) -> None:
+    options = {
+        "differential_delay": 2,
+        "passband": (0, 300),
+        "stopband": (700, 1000),
+        "fs": 2000,
+        "stopband_response": response,
+    }
+    objective = CICDroopQuadraticObjective(
+        8, 3, passband_weight=2, stopband_weight=3, **options
+    )
+    bounds = CICDroopQuadraticConstraint(
+        8, 3, passband_bound=0, stopband_bound=0.25, **options
+    )
+    designer = FIRDesigner(0, objective, [bounds, objective.to_constraint(1)])
+    tap = 0.6
+    designer.problem.FilterTap[0].set_value(tap)
+    pass_error = quad(lambda f: (tap * cic(f) - 1) ** 2, 0, 0.3)[0]
+    stop_error = (
+        quad(lambda f: (tap * cic(f)) ** 2, 0.7, 1)[0]
+        if response == "cascade"
+        else 0.3 * tap**2
+    )
+    weighted_error = 2 * pass_error + 3 * stop_error
+    rows = list(designer.problem.constraints.values())
+    np.testing.assert_allclose(
+        [pyo.value(row.body) for row in rows], [pass_error, stop_error, weighted_error]
+    )
+    np.testing.assert_allclose([pyo.value(row.upper) for row in rows], [0, 0.25, 1])
+    assert pyo.value(designer.problem.objective) == pytest.approx(weighted_error)

@@ -65,7 +65,7 @@ from fird.constraint import (
     StepResponseConstraint,
 )
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
-from fird.objective import Objective, ResponseMinimaxObjective
+from fird.objective import Objective
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -1349,10 +1349,4 @@ class FIRDesigner:
                     "solve the magnitude design successfully before reading its objective"
                 )
             return self._magnitude.value
-        value = _solution_value(self._problem.objective)
-        if (
-            isinstance(self._objective, ResponseMinimaxObjective)
-            and self._objective.method == "quadratic"
-        ):
-            return float(np.sqrt(max(0, value)))
-        return value
+        return self._objective._reported_value(_solution_value(self._problem.objective))

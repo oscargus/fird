@@ -1,12 +1,16 @@
 """Sampling utilities for bandwise callable specifications."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from numbers import Integral
 
 import numpy as np
 import numpy.typing as npt
+import pyomo.environ as pyo
+from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird._cascade import _cascade_response
 from fird._frequency import _nyquist
+from fird.util import _fir_basis
 
 ResponseFunction = Callable[[float], float | tuple[float, float]]
 
@@ -81,6 +85,51 @@ def _sample_indices(
 
 
 class _SampledAmplitudeTarget:
+    _response_multiplier = 1.0
+
+    def _response_rows(
+        self,
+        coefficients: pyo.Var,
+        *,
+        odd_order: bool,
+        even_symmetry: bool,
+        period: int,
+        fractional_bits: int | None,
+        gain: float,
+        cascade_filter: npt.ArrayLike | None,
+        selection: slice | np.ndarray = slice(None),
+    ) -> Iterator[NumericValue]:
+        frequencies = self._frequencies[selection]
+        if not frequencies.size:
+            return
+        multiplier = np.broadcast_to(
+            self._response_multiplier, self._frequencies.shape
+        )[selection]
+        if cascade_filter is not None:
+            multiplier = multiplier * np.abs(
+                _cascade_response(cascade_filter, frequencies)
+            )
+        indices = list(coefficients)
+        scale = gain * 2 ** (fractional_bits or 0)
+        for freq, mag in zip(frequencies, multiplier, strict=True):
+            basis = _fir_basis(
+                indices,
+                freq,
+                odd_order=odd_order,
+                even_symmetry=even_symmetry,
+                period=period,
+            )
+            yield (
+                pyo.quicksum(
+                    coefficient * value
+                    for coefficient, value in zip(
+                        coefficients.values(), basis, strict=True
+                    )
+                )
+                * mag
+                / scale
+            )
+
     def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
         """
         Return signed amplitudes at design samples without interpolating.

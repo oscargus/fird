@@ -492,6 +492,39 @@ class _FIRResponseSpecification:
         return _complex_errors(basis, components, self._target_values(), self.weights)
 
 
+class _FIRPeakErrorSpecification(_FIRResponseSpecification):
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        weights: npt.ArrayLike = 1,
+        *,
+        method: Literal["quadratic", "linear"] = "quadratic",
+        projection_count: int = 16,
+        fs: float | None = None,
+    ) -> None:
+        super().__init__(frequencies, desired_values, weights, fs=fs)
+        _response_method(method, projection_count)
+        self.method = method
+        self.projection_count = projection_count
+
+    def _add_peak_bounds(
+        self,
+        problem: pyo.ConcreteModel,
+        bounds: Sequence,
+        *,
+        squared_bound: bool = False,
+    ) -> None:
+        _sampled_error_bounds(
+            problem,
+            self._errors(problem),
+            bounds,
+            self.method,
+            self.projection_count,
+            squared_bound=squared_bound,
+        )
+
+
 def _sampled_error_bounds(
     problem: pyo.ConcreteModel,
     errors: list[tuple],

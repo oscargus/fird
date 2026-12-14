@@ -379,16 +379,11 @@ class _MagnitudeDesign:
         for row in _power_rows(model, grid):
             model.positivity.add(100 * row >= 100 * floor)
         for constraint in constraints:
-            if isinstance(constraint, L2CoefficientsConstraint):
-                constraint.add_to_problem(model, model.Autocorrelation, gain=gain)
-            else:
-                constraint.add_to_problem(model, model.Autocorrelation)
+            constraint.add_to_problem(model, model.Autocorrelation, gain=gain)
         model.objective = pyo.Objective(
             expr=0
             if self.minimax
             else objective.expression(model, model.Autocorrelation, gain=gain)
-            if self.energy_objective
-            else objective.expression(model, model.Autocorrelation)
         )
 
     def _add_taps(
