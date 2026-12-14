@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 from copy import copy, deepcopy
 from numbers import Integral
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -789,14 +789,10 @@ class FarrowLeastSquaresObjective(
         bound : :class:`float`
             Finite nonnegative upper bound on the weighted squared-error sum.
         """
-        return FarrowLeastSquaresConstraint(
-            self.frequencies * _nyquist(self.fs),
-            self.delays,
-            bound,
-            self.desired_values,
-            self.weights,
-            fs=self.fs,
-        )
+        target = self.desired_values
+        # A caller-owned callable need not support copying.
+        memo = {id(target): target} if callable(target) else None
+        return FarrowLeastSquaresConstraint._from_objective(self, bound, memo=memo)
 
 
 class FarrowStopbandEnergyObjective(FarrowObjective):
@@ -921,16 +917,39 @@ class FarrowStopbandEnergyObjective(FarrowObjective):
         bound : :class:`float`
             Finite nonnegative upper bound on the weighted energy integral.
         """
-        return FarrowStopbandEnergyConstraint(
-            self.bounds.ravel() * _nyquist(self.fs),
-            bound,
-            tuple(self.delay_bounds),
-            self.weights,
-            fs=self.fs,
-        )
+        return FarrowStopbandEnergyConstraint._from_objective(self, bound)
 
 
-class FarrowLeastSquaresConstraint(FarrowConstraint):
+_FarrowSquaredBound = TypeVar(
+    "_FarrowSquaredBound", bound="_FarrowSquaredErrorConstraint"
+)
+
+
+class _FarrowSquaredErrorConstraint(FarrowConstraint):
+    _objective: FarrowLeastSquaresObjective | FarrowStopbandEnergyObjective
+
+    @staticmethod
+    def _checked_bound(bound: float) -> float:
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        return float(bound)
+
+    @classmethod
+    def _from_objective(
+        cls: type[_FarrowSquaredBound],
+        objective: FarrowLeastSquaresObjective | FarrowStopbandEnergyObjective,
+        bound: float,
+        *,
+        memo: dict[int, object] | None = None,
+    ) -> _FarrowSquaredBound:
+        constraint = cls.__new__(cls)
+        constraint.bound = cls._checked_bound(bound)
+        constraint._objective = deepcopy(objective, memo)
+        constraint._fs = objective.fs
+        return constraint
+
+
+class FarrowLeastSquaresConstraint(_FarrowSquaredErrorConstraint):
     r"""
     Bound the sampled sum of weighted squared complex response errors.
 
@@ -961,6 +980,8 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
     """
 
     _supports_complex_coefficients = True
+
+    _objective: FarrowLeastSquaresObjective
 
     def target_response(
         self,
@@ -1000,9 +1021,7 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
         *,
         fs: float | None = None,
     ) -> None:
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = FarrowLeastSquaresObjective(
             frequencies,
             delays,
@@ -1023,7 +1042,7 @@ class FarrowLeastSquaresConstraint(FarrowConstraint):
         return deepcopy(self._objective)
 
 
-class FarrowStopbandEnergyConstraint(FarrowConstraint):
+class FarrowStopbandEnergyConstraint(_FarrowSquaredErrorConstraint):
     r"""
     Bound analytically integrated weighted Farrow stopband energy.
 
@@ -1053,6 +1072,8 @@ class FarrowStopbandEnergyConstraint(FarrowConstraint):
     constraints select SCIP automatically, including for continuous designs.
     """
 
+    _objective: FarrowStopbandEnergyObjective
+
     def __init__(
         self,
         bounds: npt.ArrayLike,
@@ -1062,9 +1083,7 @@ class FarrowStopbandEnergyConstraint(FarrowConstraint):
         *,
         fs: float | None = None,
     ) -> None:
-        if not np.isfinite(bound) or bound < 0:
-            raise ValueError("bound must be finite and nonnegative")
-        self.bound = float(bound)
+        self.bound = self._checked_bound(bound)
         self._objective = FarrowStopbandEnergyObjective(
             bounds, delay_bounds, weights, fs=fs
         )

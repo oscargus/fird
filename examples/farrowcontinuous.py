@@ -31,7 +31,6 @@ designer = FarrowDesigner(
     [1, 9, 7, 7],
     objective,
     FarrowDCConstraint(),
-    tap_offsets=[4, 0, 1, 1],
     fractional_bits=None,
     symmetry="alternating",
     base_delay=base_delay,
