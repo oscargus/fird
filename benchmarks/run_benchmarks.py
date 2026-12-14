@@ -15,6 +15,7 @@ import numpy as np
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, check_available_solvers
 
+from fird._solver_log import _time_limit_options
 from fird.bound import Bound, FarrowBound
 from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FarrowDesigner, FIRDesigner
@@ -118,21 +119,12 @@ CASES = (
 def configured_solver(name: str, time_limit: float) -> OptSolver:
     """Create a fresh solver with a per-solve time limit and quiet output."""
     solver = pyo.SolverFactory(name)
-    limit_names = {
-        "highs": "time_limit",
-        "cbc": "seconds",
-        "glpk": "tmlim",
-        "gurobi": "TimeLimit",
-        "cplex": "timelimit",
-    }
+    if name == "glpk":
+        time_limit = math.ceil(time_limit)
+    solver.options.update(_time_limit_options(solver, time_limit))
     if name.startswith("scip"):
-        solver.options["limits/time"] = time_limit
-        # Also avoids Pyomo's native output-capture deadlock on Windows.
+        # Avoid Pyomo's native output-capture deadlock on Windows.
         solver.options["display/verblevel"] = 0
-    else:
-        solver.options[limit_names[name]] = (
-            math.ceil(time_limit) if name == "glpk" else time_limit
-        )
     return solver
 
 
@@ -151,11 +143,7 @@ def benchmark(
             # Construction is outside the timer. Fresh instances prevent
             # reusing incumbents or state from a previous repetition.
             designer = case.build()
-            model = (
-                designer.problem
-                if isinstance(designer, FarrowDesigner)
-                else designer._problem
-            )
+            model = designer.problem
             solver = configured_solver(solver_name, time_limit)
             start = time.perf_counter()
             result = solver.solve(model, load_solutions=False)

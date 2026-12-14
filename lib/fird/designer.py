@@ -37,7 +37,7 @@ from fird._plot import (
     _plot_response,
     _plot_taps,
 )
-from fird._response import _diagonal_quadratic
+from fird._response import _factored_objective
 from fird._solution import _solution_value
 from fird._solver_log import (
     LogDestination,
@@ -801,58 +801,49 @@ class FIRDesigner:
                 initial_coefficients=initial_coefficients,
             )
         _refresh_sparsity_bounds(self._problem)
-        is_miqp = self._problem.objective.expr.polynomial_degree() == 2 and any(
-            variable.is_integer() and not variable.fixed
-            for variable in self._problem.component_data_objects(pyo.Var, active=True)
-        )
-        nonlinear_constraints = any(
-            constraint.body.polynomial_degree() not in (0, 1)
-            for constraint in self._problem.component_data_objects(
-                pyo.Constraint, active=True
-            )
-        )
-        if self._objective._supports_complex_response and (
-            is_miqp or nonlinear_constraints
+        with _factored_objective(
+            self._problem, self._objective._supports_complex_response
         ):
-            self._problem.objective.set_value(
-                _diagonal_quadratic(self._problem, self._problem.objective.expr)
-            )
-        if solver is None:
-            solver = _default_solver(self._problem)
-        if isinstance(solver, str):
-            solver = pyo.SolverFactory(solver)
-        solve_options = {}
-        if initial_coefficients is not None:
-            taps = _initial_taps(
-                initial_coefficients,
-                len(self._problem._fir_response[0]),
-                complex_taps=self._imag_coefficients is not None,
-            )
-            if self._symmetry != "none":
-                mirror = taps[::-1]
-                if self._symmetry == "conjugate":
-                    mirror = mirror.conj()
-                elif self._symmetry == "odd":
-                    mirror = -mirror
-                taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
-            _seed_component(self._coefficients, taps.real, self._fractional_bits)
-            start_ids = {id(v) for v in self._coefficients.values()}
-            if self._imag_coefficients is not None:
-                _seed_component(
-                    self._imag_coefficients, taps.imag, self._fractional_bits
+            if solver is None:
+                solver = _default_solver(self._problem)
+            if isinstance(solver, str):
+                solver = pyo.SolverFactory(solver)
+            solve_options = {}
+            if initial_coefficients is not None:
+                taps = _initial_taps(
+                    initial_coefficients,
+                    len(self._problem._fir_response[0]),
+                    complex_taps=self._imag_coefficients is not None,
                 )
-                start_ids.update(id(v) for v in self._imag_coefficients.values())
-            _seed_spt(self._problem, start_ids)
-            solver, solve_options = _start_solver(solver, start_ids)
-        with _solver_logging(
-            solver, log, verbose, solver_options, max_time
-        ) as progress:
-            _model_progress(self._problem, progress)
-            progress.info("Solving FIR model with %s", _solver_name(solver))
-            with _solver_scaling(self._problem, objective_scale, constraint_scale):
-                result = solver.solve(self._problem, tee=progress.tee, **solve_options)
-            progress.info("FIR solve finished: %s", result.solver.termination_condition)
-            return result
+                if self._symmetry != "none":
+                    mirror = taps[::-1]
+                    if self._symmetry == "conjugate":
+                        mirror = mirror.conj()
+                    elif self._symmetry == "odd":
+                        mirror = -mirror
+                    taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
+                _seed_component(self._coefficients, taps.real, self._fractional_bits)
+                start_ids = {id(v) for v in self._coefficients.values()}
+                if self._imag_coefficients is not None:
+                    _seed_component(
+                        self._imag_coefficients, taps.imag, self._fractional_bits
+                    )
+                    start_ids.update(id(v) for v in self._imag_coefficients.values())
+                _seed_spt(self._problem, start_ids)
+                solver, solve_options = _start_solver(solver, start_ids)
+            with _solver_logging(
+                solver, log, verbose, solver_options, max_time
+            ) as progress:
+                _model_progress(self._problem, progress)
+                progress.info("Solving FIR model with %s", _solver_name(solver))
+                with _solver_scaling(self._problem, objective_scale, constraint_scale):
+                    result = solver.solve(
+                        self._problem, tee=progress.tee, **solve_options
+                    )
+                progress.info(
+                    "FIR solve finished: %s", result.solver.termination_condition
+                )
+                return result
 
     def get_impulse_response(
         self, apytypes: bool = False
