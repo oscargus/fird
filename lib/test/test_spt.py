@@ -129,7 +129,6 @@ def test_fixed_point_warm_start_seeds_spt_digits(
         )
         model = designer.problem
         initial = [[3.5, -1.5]]
-        module = "fird.farrow"
     else:
         designer = FIRDesigner(
             1,
@@ -140,14 +139,13 @@ def test_fixed_point_warm_start_seeds_spt_digits(
         )
         model = designer._problem
         initial = [3.5, -1.5]
-        module = "fird.designer"
     submitted = set()
 
     def capture(solver: object, ids: set[int]) -> tuple[object, dict]:
         submitted.update(ids)
         return solver, {}
 
-    monkeypatch.setattr(f"{module}._start_solver", capture)
+    monkeypatch.setattr("fird._solver._start_solver", capture)
     designer.solve(MagicMock(), initial_coefficients=initial)
     for index, coefficient in model._spt_variables.items():
         assert id(coefficient) in submitted

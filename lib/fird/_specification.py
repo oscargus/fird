@@ -9,7 +9,7 @@ import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._cascade import _cascade_response
-from fird._frequency import _nyquist
+from fird._frequency import _nyquist, _sample_indices
 from fird.util import _fir_basis
 
 ResponseFunction = Callable[[float], float | tuple[float, float]]
@@ -68,20 +68,6 @@ def _linear_band_pairs(bounds: Sequence[float], fs: float | None = None) -> np.n
     if np.any(pairs[:, 0] > pairs[:, 1]) or np.any(pairs[1:, 0] < pairs[:-1, 1]):
         raise ValueError("band endpoints must be ordered and bands must not overlap")
     return pairs.copy()
-
-
-def _sample_indices(
-    grid: np.ndarray, samples: np.ndarray, *, allow_missing: bool = False
-) -> np.ndarray:
-    if np.array_equal(grid, samples):
-        return np.arange(grid.size)
-    indices = {}
-    for i, frequency in enumerate(samples):
-        indices[frequency] = -1 if frequency in indices else i
-    result = np.array([indices.get(f, -1) for f in grid], dtype=int)
-    if not allow_missing and np.any(result < 0):
-        raise ValueError("sampled targets require unambiguous design samples")
-    return result
 
 
 class _SampledAmplitudeTarget:
@@ -149,6 +135,15 @@ class _SampledAmplitudeTarget:
 
 
 class _BandTarget:
+    def _band_weights(self, grid: np.ndarray) -> np.ndarray:
+        values = np.ones_like(grid)
+        for (lo, hi), weight in zip(self._bound_pairs, self._weights, strict=True):
+            inside = (grid >= lo) & (grid <= hi)
+            values[inside] = np.interp(
+                grid[inside], [lo, hi], np.broadcast_to(weight, (2,))
+            )
+        return values
+
     def target_response(self, frequencies: npt.ArrayLike) -> np.ndarray:
         """
         Evaluate the band target, returning NaN in gaps; later bands own shared edges.

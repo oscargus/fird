@@ -57,12 +57,12 @@ initial_response = np.convolve(expanded, hm)
 # trade gain while leaving the cascade unchanged.
 prototype = FIRCoefficients(prototype_order, bounds=Bound(lower=-1, upper=1))
 mask = FIRCoefficients(mask_order, bounds=Bound(lower=-1, upper=1))
-p, m = FIRView(prototype), FIRView(mask)
+p, m = FIRView(prototype, name="proto"), FIRView(mask, name="mask")
 total = p.upsample(factor) * m
 
 # %%
-# The signal-flow diagram shows the interpolated prototype :math:`H_1(z^3)`
-# followed by the masking filter :math:`H_2(z)`, at the final sample rate.
+# The signal-flow diagram shows the interpolated prototype :math:`H_{\mathrm{proto}}\left(z^3\right)`
+# followed by the masking filter :math:`H_{\mathrm{mask}}(z)`, at the final sample rate.
 total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 
 # %%

@@ -44,14 +44,16 @@ hc = mask_c_design.get_impulse_response()
 prototype = FIRCoefficients(24, bounds=Bound(lower=-1, upper=1))
 mask_a = FIRCoefficients(12, bounds=Bound(lower=-1, upper=1))
 mask_c = FIRCoefficients(12, bounds=Bound(lower=-1, upper=1))
-p, ma, mc = FIRView(prototype), FIRView(mask_a), FIRView(mask_c)
+p = FIRView(prototype, name="proto")
+ma = FIRView(mask_a, name="M_a")
+mc = FIRView(mask_c, name="M_c")
 interpolated = p.upsample(3)
 complement = FIRDelay(36) - interpolated
 total = interpolated * ma + complement * mc
 
 # %%
-# The output of :math:`H_1\left(z^3\right)` feeds both paths. One mask filters
-# it directly; the other filters the difference between the delayed input and
+# The output of :math:`H_{\mathrm{proto}}\left(z^3\right)` feeds both paths. :math:`M_a(z)` filters
+# it directly; :math:`M_c(z)` filters the difference between the delayed input and
 # the prototype output. The two masked signals meet at the output summer.
 total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 

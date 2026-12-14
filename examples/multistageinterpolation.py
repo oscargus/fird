@@ -189,8 +189,8 @@ plt.show()
 # reciprocal rescaling of the cascade factors.
 first_bank = FIRCoefficients(31, bounds=Bound(lower=-1, upper=1))
 second_bank = FIRCoefficients(17, bounds=Bound(lower=-1, upper=1))
-first = FIRView(first_bank)
-second = FIRView(second_bank)
+first = FIRView(first_bank, name="first")
+second = FIRView(second_bank, name="second")
 overall = first.upsample(2) * second
 
 # %%

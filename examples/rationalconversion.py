@@ -34,7 +34,9 @@ rate = up / down
 # grid. The exact DC gain and sampled alias ceiling still apply; coarse
 # grids may be infeasible.
 fractional_bits = None
-prototype = FIRView(FIRCoefficients(36, fractional_bits=fractional_bits), gain=up)
+prototype = FIRView(
+    FIRCoefficients(36, fractional_bits=fractional_bits), name="proto", gain=up
+)
 design = MultirateComponentQuadraticDesigner(
     stages={"prototype": prototype},
     stage_constraints=prototype.constraint(LinearConstraint([0], [1], [0])),

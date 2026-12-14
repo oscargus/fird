@@ -22,7 +22,8 @@ from fird.designer import FIRDesigner
 from fird.fastfir import FastFIRBoundSolver, FastFIRObjective, ffa2
 
 # %%
-# Sum form. A box denotes a subfilter; :math:`D` is one block of delay.
+# Sum form. The subfilters combine the polyphase responses :math:`E_0(z)`
+# and :math:`E_1(z)`; :math:`z^{-1}` delays a signal by one block.
 ffa2("+")
 
 # %%

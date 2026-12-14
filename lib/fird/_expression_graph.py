@@ -2,11 +2,13 @@
 
 from collections.abc import Callable, Generator
 from functools import cache
+from html import escape
 from typing import TYPE_CHECKING, TypeVar
 
 from graphviz import Digraph
 
 from fird.expression import FIRDelay, FIRExpression, _Operation
+from fird.joint import FIRView
 
 if TYPE_CHECKING:
     from fird.fastfir import FastFIR, _Node
@@ -88,6 +90,18 @@ def expression_graph(expression: FIRExpression, fanout_nodes: bool) -> Digraph:
     return graph
 
 
+def _symbol_label(symbol: str, index: int, name: str | None) -> str:
+    if name is None:
+        subscript = str(index)
+    elif "_" in name:
+        symbol, subscript = name.split("_", 1)
+    elif len(name) == 1 and name.isupper():
+        return escape(name)
+    else:
+        subscript = name
+    return f"{escape(symbol)}<SUB>{escape(subscript)}</SUB>"
+
+
 def _blocks(
     graph: Digraph, edge: Callable[..., None]
 ) -> tuple[Callable[..., str], Callable[..., str]]:
@@ -140,13 +154,16 @@ def _blocks(
             label = f"z<SUP>{_MINUS}{expr.samples * factor}</SUP>"
             if expr.gain != 1:
                 label += f"<BR/>{_TIMES} {expr.gain:g}"
-        elif expr._layout()[0] == 1:
-            index = multipliers.setdefault(expr, len(multipliers) + 1)
-            label = f"c<SUB>{index}</SUB>"
         else:
-            index = filters.setdefault(expr, len(filters) + 1)
-            argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
-            label = f"H<SUB>{index}</SUB>({argument})"
+            scalar = expr._layout()[0] == 1
+            indices = multipliers if scalar else filters
+            index = indices.setdefault(expr, len(indices) + 1)
+            symbol = "c" if scalar else "H"
+            name = expr.name if isinstance(expr, FIRView) else None
+            label = _symbol_label(symbol, index, name)
+            if not scalar:
+                argument = "z" if factor == 1 else f"z<SUP>{factor}</SUP>"
+                label += f"({argument})"
         return block(source, f"<{label}>")
 
     def draw(expr: FIRExpression, source: str) -> str:
@@ -172,9 +189,9 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
 
     def taps(expr: "_Node") -> str:
         if expr.op == "source":
-            return f"E{expr.args[0]}"
+            return f"E<SUB>{expr.args[0]}</SUB>(z)"
         if expr.op == "D":
-            return f"D({taps(expr.args[0])})"
+            return f"z<SUP>{_MINUS}1</SUP> {taps(expr.args[0])}"
         left, right = expr.args
         return f"({taps(left)} {expr.op} {taps(right)})"
 
@@ -183,7 +200,7 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
         if expr.op == "source":
             return sources[expr.args[0]]
         if expr.op == "D":
-            target = node("D")
+            target = node(f"<z<SUP>{_MINUS}1</SUP>>")
             edge(draw(expr.args[0], sources), target)
         else:
             target = node("+", shape="circle", width="0.35", fixedsize="true")
@@ -199,7 +216,7 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
     )
     branches = []
     for signal, coefficients in algorithm.branches:
-        branch = node(taps(coefficients))
+        branch = node(f"<{taps(coefficients)}>")
         edge(draw(signal, inputs), branch)
         branches.append(branch)
     sources = tuple(branches)

@@ -1,7 +1,7 @@
 fird
 ====
 
-fird is an open-source toolbox for optimizing FIR and Farrow filters with
+fird /fɜːrd/ is an open-source toolbox for optimizing FIR and Farrow filters with
 continuous or fixed-point coefficients. It supports linear and quadratic
 optimization, including mixed-integer designs, and nonlinear optimization of
 FIR interconnections.
@@ -15,7 +15,9 @@ In many papers, these two things are mixed up, where statements like the followi
 
     their method reaches -80 dB with 40 multipliers, but our *much better* method reaches -70 dB with only 30 multipliers
 
-With fird, you must decide: do you want to minimize the error with 40 multipliers, or do you want to minimize the number of multipliers with a -70 dB error?
+With fird, you must decide: do you want to minimize the error with 40 multipliers,
+or do you want to minimize the number of multipliers with a -70 dB error?
+In fact, you can combine them as well, but will have to decide on the trade-off.
 Optimality and feasibility are assessed for the specified model, within solver
 tolerances. Sampled response specifications apply at the supplied design points.
 And nothing prohibits you from trying both approaches and any intermediate ones and comparing the results.

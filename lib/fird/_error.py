@@ -7,13 +7,12 @@ import numpy as np
 import numpy.typing as npt
 
 from fird._cascade import _cascade_response, _IIRCascade
-from fird._frequency import _nyquist
+from fird._frequency import _sample_indices
 from fird._magnitude import _MagnitudeTarget
 from fird._specification import (
     _BandTarget,
     _frequency_grid,
     _FunctionTarget,
-    _sample_indices,
     _SampledAmplitudeTarget,
 )
 from fird.constraint import _ObjectiveUpperBound
@@ -125,45 +124,6 @@ def _grid(
     return grid
 
 
-def _weights(  # noqa: PLR0911 -- band, sampled, and callable specifications store weights differently.
-    spec: object, f: np.ndarray, mu: np.ndarray | None, bands: np.ndarray
-) -> np.ndarray:
-    if hasattr(spec, "_weight_points") and np.array_equal(f, spec._frequencies):
-        return spec._weight_points
-    if isinstance(spec, _FunctionTarget) and hasattr(spec, "_weight_points"):
-        values = [spec._function(x * spec._function_nyquist) for x in f]
-        return np.array([v[1] if isinstance(v, tuple) else 1 for v in values])
-    if getattr(spec, "_weight_function", None) is not None:
-        return spec._values(
-            spec._weight_function(f * _nyquist(spec.fs)), "weights", f.shape
-        )
-    if hasattr(spec, "_weights") and len(bands):
-        weights = np.ones_like(f)
-        for (lo, hi), w in zip(bands, spec._weights, strict=True):
-            inside = (f >= lo) & (f <= hi)
-            weights[inside] = np.interp(f[inside], [lo, hi], np.broadcast_to(w, (2,)))
-        return weights
-    values = np.asarray(getattr(spec, "weights", getattr(spec, "_weight_points", 1)))
-    if np.all(values == values.flat[0]):
-        return values.flat[0]
-    samples = getattr(spec, "frequencies", getattr(spec, "_frequencies", None))
-    if getattr(spec, "_plot_counts", None) is not None:
-        if np.array_equal(f, samples):
-            return values
-        result = np.empty_like(f)
-        for indices in np.split(
-            np.arange(len(samples)), spec._plot_counts.cumsum()[:-1]
-        ):
-            segment = samples[indices]
-            inside = (f >= segment[0]) & (f <= segment[-1])
-            result[inside] = np.interp(f[inside], segment, values[indices])
-        return result
-    rows = _sample_indices(f, samples)
-    if mu is None:
-        return values[rows]
-    return values[np.ix_(rows, _sample_indices(mu, spec.delays))]
-
-
 def _evaluate(
     spec: object,
     frequencies: npt.ArrayLike | None,
@@ -246,7 +206,7 @@ def _evaluate(
     if quantity != "complex" and np.iscomplexobj(target) and np.any(target.imag != 0):
         raise ValueError("A real response quantity requires a real target")
     error = actual - target
-    weights = _weights(spec, f, mu, bands) if weighted else 1
+    weights = spec._error_weights(f, mu) if weighted else 1
     sampled = (
         not len(bands)
         and not callable(getattr(spec, "desired_values", None))

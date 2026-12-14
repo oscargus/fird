@@ -17,7 +17,7 @@ from matplotlib.ticker import MaxNLocator
 
 from fird.bound import Bound
 from fird.designer import FIRDesigner
-from fird.joint import JointFIRDesigner
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import CompoundObjective, PiecewiseLinearObjective
 from fird.structures import sharpened_fir
 
@@ -47,7 +47,7 @@ sequential = JointFIRDesigner(fixed.filters, CompoundObjective([]))
 # %%
 # Build the same structure with a tunable prototype. The diagram shows the
 # repeated filter and the delayed bypass used to form its complement.
-network = sharpened_fir(order)
+network = sharpened_fir(FIRView(FIRCoefficients(order), name="proto"))
 network.total  # noqa: B018 -- Display the signal-flow graph in the gallery.
 
 # %%
