@@ -113,6 +113,7 @@ for designer, label in [
     designer.plot_frequency_response(ax=ax, mode="db", label=label)
     ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 constraint.plot(ax, plot_db=True, desired_line=None, deviation_line="k--")
+ax.set_xlim(0, 1)
 ax.set_ylim(-60, 5)
 ax.legend()
 plt.show()

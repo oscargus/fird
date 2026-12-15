@@ -68,18 +68,12 @@ fig, (fir_ax, pass_ax) = plt.subplots(2, 1, layout="constrained")
 objective.plot(pass_ax)
 limit.plot(fir_ax, desired_line=None)
 pass_ax.plot(f[in_passband], cic[in_passband], "--", label="CIC alone")
-zoom_ax = pass_ax.inset_axes([0.11, 0.16, 0.42, 0.40])
-zoom_ax.axhline(1, color="0.5", linestyle=":", linewidth=0.8)
-zoom_ax.set(xlim=(0, 0.25), title="Passband ripple")
-zoom_ax.tick_params(labelsize=8)
-zoom_ax.ticklabel_format(axis="y", useOffset=False)
 for budget, designer in designs.items():
     magnitude = np.abs(designer.frequency_response(f))
     combined = cic * magnitude
     label = f"{budget}-adder budget"
     designer.plot_frequency_response(fir_ax, f, label=label)
-    (line,) = pass_ax.plot(f[in_passband], combined[in_passband], label=label)
-    zoom_ax.plot(f[in_passband], combined[in_passband], color=line.get_color())
+    pass_ax.plot(f[in_passband], combined[in_passband], label=label)
     passband_error = designer.response_error(f[in_passband])
     print(
         f"{label}: peak passband error {max(abs(passband_error)):.5g}, "
@@ -92,7 +86,7 @@ fir_ax.set(
 )
 pass_ax.set(
     ylabel="Cascade magnitude",
-    xlim=(0, 1),
+    xlim=(0, 0.25),
     xlabel="Normalized frequency (output Nyquist = 1)",
 )
 for ax in (fir_ax, pass_ax):

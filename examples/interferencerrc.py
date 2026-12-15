@@ -77,6 +77,7 @@ for label, taps in [("Matched", matched), ("Blocker-aware", rx)]:
     print(
         f"{label}: mean blocker gain {10 * np.log10(power):.1f} dB, ISI power {isi:.3g}"
     )
+axes[0].set_xlim(0, 1)
 axes[0].set(
     xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Normalized gain (dB)",

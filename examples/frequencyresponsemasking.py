@@ -107,6 +107,7 @@ ax.plot(frequencies, initial_db, label="Initial masks")
 designer.plot_frequency_response(
     "total", frequencies, ax=ax, mode="db", label="Joint FRM design"
 )
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 spec.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-70, 5)
@@ -133,6 +134,7 @@ for ax, title, output, initial_design in [
     designer.plot_frequency_response(
         output, frequencies, ax=ax, mode="db", label="Joint FRM design"
     )
+    ax.set_xlim(0, 1)
     ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
     ax.set_title(title)
     ax.set_ylim(-70, 5)

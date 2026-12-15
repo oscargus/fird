@@ -101,6 +101,7 @@ designer.plot_frequency_response(
     ax, frequency, mode="signed", reference_delay=center, label="Factored half-band FIR"
 )
 specification.plot(ax, zero_phase=True, deviation_line="r--")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Zero-phase amplitude")
 ax.legend()
 plt.show()

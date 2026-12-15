@@ -72,6 +72,7 @@ for label, taps in [
     print(
         f"{label}: peak decision ISI {isi:.3g}, dense stopband power {power[grid >= edge].max():.3g}"
     )
+axes[0].set_xlim(0, 1)
 axes[0].set(
     xlabel="Normalized frequency (Nyquist = 1)", ylabel="Power / 2 (dB)", ylim=(-90, 3)
 )

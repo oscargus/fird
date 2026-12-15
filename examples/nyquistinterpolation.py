@@ -71,6 +71,7 @@ designer.plot_frequency_response(
     ax, f, mode="signed", reference_delay=order / 2, label="Fixed-point design"
 )
 objective.plot(ax, zero_phase=True, desired_line="k--")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Frequency (output Nyquist = 1)", ylabel="Zero-phase amplitude / 3")
 ax.legend()
 plt.show()

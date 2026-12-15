@@ -302,12 +302,14 @@ for l1, l2 in modes:
     axes[0].plot(check, 20 * np.log10(np.maximum(power, 1e-8)), label=f"{l1} x {l2}")
     axes[1].plot(freq, alias.real - 1, label=f"{l1} x {l2}")
 axes[0].axhline(20 * np.log10(limit), color="k", linestyle=":")
+axes[0].set_xlim(0, 1)
 axes[0].set(
     xlabel="Frequency / output Nyquist", ylabel="Matched magnitude (dB)", ylim=(-90, 2)
 )
 axes[0].legend()
 axes[1].axhline(limit, color="k", linestyle=":")
 axes[1].axhline(-limit, color="k", linestyle=":")
+axes[1].set_xlim(0, 1)
 axes[1].set(xlabel="Frequency / input Nyquist", ylabel="Centered alias sum minus one")
 plt.show()
 print(
@@ -363,6 +365,7 @@ for l1, l2 in modes:
         color=line.get_color(),
     )
 ax.axhline(20 * np.log10(limit), color="k", linestyle=":", label="Stopband limit")
+ax.set_xlim(0, 1)
 ax.set(
     xlabel="Frequency / output Nyquist", ylabel="Matched magnitude (dB)", ylim=(-90, 2)
 )

@@ -57,6 +57,7 @@ for name, order, edge, ax in zip(("A", "B"), (30, 14), (0.6, 0.7), axes, strict=
         ax, np.linspace(0, 1, 2049), mode="signed", reference_delay=center
     )
     stopband.plot(ax, zero_phase=True, desired_line="r--")
+    ax.set_xlim(0, 1)
     ax.set(
         ylabel=f"Stage {name} zero-phase amplitude",
         xlabel="Stage-local normalized frequency",
@@ -148,6 +149,7 @@ for label, response in [
     print(f"{label}: dense-grid stopband attenuation {-20 * np.log10(peak):.2f} dB")
     spectrum.plot(frequency, 20 * np.log10(np.maximum(magnitude, 1e-8)), label=label)
 stopband.plot(spectrum, desired_line=None, plot_range=True)
+spectrum.set_xlim(0, 1)
 spectrum.set(
     xlabel="Frequency normalized to output Nyquist", ylabel="Relative magnitude (dB)"
 )

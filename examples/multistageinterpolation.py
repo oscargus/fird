@@ -40,6 +40,7 @@ frequencies = np.linspace(0, 1, 1025)
 
 fig, ax = plt.subplots()
 firststage_designer.plot_frequency_response(ax, frequencies, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 axins = ax.inset_axes(
     [0.2, 0.6, 0.6, 0.3],
@@ -77,6 +78,7 @@ secondstage_designer.plot_frequency_response(
     ax, frequencies, mode="db", scope="designed"
 )
 secondstage_designer.plot_frequency_response(ax, frequencies, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
@@ -114,6 +116,7 @@ with np.errstate(divide="ignore"):
 fig, ax = plt.subplots()
 ax.plot(frequencies, redesigned_db)
 firststage_designer.plot_frequency_response(ax, frequencies, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 ax.set_ylim((-100, 5))
 axins = ax.inset_axes([0.2, 0.6, 0.6, 0.3])
@@ -138,6 +141,7 @@ secondstage_designer.plot_frequency_response(
     ax, frequencies, mode="db", scope="designed"
 )
 firststage_redesigner.plot_frequency_response(ax, frequencies, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
@@ -181,6 +185,7 @@ secondstage_redesigner.plot_frequency_response(
     ax, frequencies, mode="db", scope="designed"
 )
 secondstage_redesigner.plot_frequency_response(ax, frequencies, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))
@@ -261,6 +266,7 @@ secondstage_redesigner.plot_frequency_response(
 joint.plot_frequency_response(
     "overall", frequencies, ax=ax, mode="db", label="Joint re-optimization"
 )
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 ax.set_ylim(-140, 5)
 ax.legend()
@@ -279,6 +285,7 @@ joint.plot_frequency_response(
 joint.plot_frequency_response(
     "overall", frequencies, ax=ax, mode="db", label="Joint cascade"
 )
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 total_objective.plot(ax=ax, plot_db=True, plot_range=True)
 ax.set_ylim((-140, 5))

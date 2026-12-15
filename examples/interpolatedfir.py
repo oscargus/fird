@@ -97,6 +97,7 @@ mask_design.plot_frequency_response(
 designer.plot_frequency_response(
     "total", frequencies, ax=ax, mode="db", label="Joint design"
 )
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 ax.set_ylim(-70, 10)
 ax.legend(loc="lower right")
@@ -131,6 +132,7 @@ for title, output, initial_design in [
     designer.plot_frequency_response(
         output, frequencies, ax=ax, mode="db", label="Joint design"
     )
+    ax.set_xlim(0, 1)
     ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
     ax.set_title(title)
     ax.set_ylim(-70, 10)

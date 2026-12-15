@@ -50,9 +50,10 @@ print(
 # Plot the response in decibels and show the uniform passband ripple limits.
 fig, ax = plt.subplots(figsize=(8.5, 5))
 designer.plot_frequency_response(ax=ax, mode="db")
+ax.set_xlim(0, 1)
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 stopband.plot(ax, desired_line=None, plot_range=True)
-ax.set_ylim(-140, 5)
+ax.set_ylim(-100, 5)
 ax.set_title("Minimum stopband energy with bounded passband ripple")
 passband_ax = ax.inset_axes([0.12, 0.2, 0.48, 0.32])
 designer.plot_frequency_response(ax=passband_ax, mode="magnitude", label="Designed")

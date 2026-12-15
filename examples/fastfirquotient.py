@@ -123,6 +123,7 @@ for (label, (design, groups, alignment_delay)), (freq_ax, tap_ax) in zip(
     tap_ax.set(title=label, ylabel="Impulse response")
     freq_ax.legend()
     tap_ax.legend()
+axes[-1, 0].set_xlim(0, 1)
 axes[-1, 0].set_xlabel("Frequency normalized to Nyquist")
 axes[-1, 1].set_xlabel("Serial lag (samples)")
 plt.show()

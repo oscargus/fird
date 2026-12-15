@@ -104,10 +104,12 @@ for label, transmit, receive in [
     axes[0, 0].plot(grid, amplitude, label=label)
     axes[0, 1].plot(grid, amplitude - abs(objective.target_response(grid)), label=label)
 objective.plot(axes[0, 0], color="k", markersize=2, label="Ideal RC")
+axes[0, 0].set_xlim(0, 1)
 axes[0, 0].set(
     xlabel="Normalized fast-clock frequency", ylabel="Cascade zero-phase amplitude"
 )
 axes[0, 0].legend()
+axes[0, 1].set_xlim(0, 1)
 axes[0, 1].set(xlabel="Normalized fast-clock frequency", ylabel="Error from ideal RC")
 axes[0, 1].legend()
 for ax, taps, title in [
