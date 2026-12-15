@@ -48,9 +48,16 @@ A :class:`~fird.joint.FIRView` references a fixed tap map. For bank variables
    \mathbf h_m=T_m\mathbf c.
 
 The map may select, repeat, omit, change signs, scale, or linearly combine
-bank coefficients. Real-only views require structural symmetry or antisymmetry. Invalid
-maps are rejected; equality of independently allocated variables is not
-assumed. Decimation offsets and prototype parity can affect symmetry.
+bank coefficients. Real-only views require structural symmetry or antisymmetry
+by default. Use ``allow_asymmetric=True`` on a view for full-response design
+with unrestricted real tap maps. To allocate independent real coefficients
+without mirroring them, use ``symmetry="none"`` on the bank as well.
+Neither option forbids a symmetric solution. Linear-phase interconnections
+still require structural symmetry. Equality of independently allocated
+variables is not assumed. Decimation offsets and prototype parity can affect symmetry.
+Alternatively, pass ``required_symmetry="even"`` or ``"odd"`` on a view:
+the designer then enforces the reflections as linear constraints on the
+underlying taps. Signed-amplitude specifications use that enforced symmetry.
 
 For example, ``bank = FIRCoefficients(7, coefficient_domain="complex")``
 defines eight independent complex taps. ``FIRView(bank)`` and

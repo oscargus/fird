@@ -7,6 +7,7 @@ import pyomo.environ as pyo
 import pytest
 
 from fird.bound import Bound, BoundSolver
+from fird.constraint import LinearConstraint, ResponseErrorConstraint
 from fird.designer import FIRDesigner
 from fird.fastfir import (
     FastFIR,
@@ -14,10 +15,13 @@ from fird.fastfir import (
     FastFIRObjective,
     _Node,
     _NodeOp,
+    cook_toom3,
     ffa2,
     ffa3,
     phases,
 )
+from fird.joint import FIRCoefficients
+from fird.objective import LinearObjective, MinimaxObjective
 
 
 def test_difference_preset() -> None:
@@ -25,6 +29,22 @@ def test_difference_preset() -> None:
     algorithm.verify()
     assert algorithm.branch_symmetries(6) == ("none", "none", "odd")
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1])[2] == (-1, 0, 1)
+
+
+def test_five_branch_cook_toom() -> None:
+    algorithm = cook_toom3()
+    assert algorithm.parallelism == 3
+    assert len(algorithm.branches) == 5
+    algorithm.verify()
+    algorithm.transpose().verify()
+    algorithm.compose(ffa2()).verify()
+    assert algorithm.branch_coefficients([1, 2, 4, 3, 2, 1]) == (
+        (1, 3),
+        (7 / 3, 2),
+        (3, 2),
+        (13 / 3, 1),
+        (4, 1),
+    )
 
 
 @pytest.mark.parametrize(
@@ -247,6 +267,156 @@ def test_scaled_coefficient_expression() -> None:
         _ = e0 / 0
     with pytest.raises(TypeError):
         _ = e0 / 2.5
+
+
+def _average_algorithm(divisor: int = 3) -> FastFIR:
+    three = ffa3()
+    signal, taps = three.branches[-1]
+    _, b, _, ab, bc, total = phases(6)
+    return replace(
+        three,
+        branches=(*three.branches[:-1], (signal, taps / divisor)),
+        outputs=(*three.outputs[:-1], divisor * total - (ab - b) - (bc - b)),
+    )
+
+
+def test_joint_fixed_point_quotient() -> None:
+    # The exact average is 1/3. Only 5/16 satisfies the last phase's mask.
+    prototype = FIRCoefficients(
+        2, fractional_bits=4, bounds=Bound(lower=[0.5, 0.25], upper=[0.5, 0.25])
+    )
+    phasespec = _average_algorithm().phase_design(prototype)
+    assert phasespec.delay == 0
+    grid = np.linspace(0, 1, 21)
+    target = np.polynomial.polynomial.polyval(
+        np.exp(-1j * np.pi * grid), [0.25, 0.5, 0.25]
+    )
+    mask = ResponseErrorConstraint(grid, target, 0.2, method="linear")
+    design = phasespec.designer(mask)
+    pyo.assert_optimal_termination(design.solve())
+    np.testing.assert_allclose(design.get_impulse_response("branch_5"), [5 / 16])
+    analysis = phasespec.analyze(design)
+    assert analysis.symmetries == ("even",) * 3
+    assert analysis.phase_groups == ((0, 1), (2,))
+    assert not analysis.is_time_invariant
+    for r in range(3):
+        response = design.frequency_response(f"phase_{r}", grid)
+        assert np.max(np.abs(response - target)) <= 0.2
+        expected = np.array([0.25, 0.5, 0.25]) - (1 / 16 if r == 2 else 0)
+        np.testing.assert_allclose(design.get_impulse_response(f"phase_{r}"), expected)
+    # Requiring exact equality cannot hide an off-grid average.
+    invariant = phasespec.designer(mask, time_invariant=True)
+    results = pyo.SolverFactory("highs").solve(invariant.problem, load_solutions=False)
+    assert results.solver.termination_condition == pyo.TerminationCondition.infeasible
+
+
+def test_asymmetric_permission_can_yield_symmetric_lti_design() -> None:
+    # No tap symmetry or phase equality imposed. The delayed symmetric
+    # target and its divided branch are both exactly on the binary grid.
+    prototype = FIRCoefficients(2, fractional_bits=4, symmetry="none")
+    layout = _average_algorithm(4).phase_design(prototype)
+    assert all(view.symmetry == "none" for view in layout.responses)
+    f = np.linspace(0, 1, 7)
+    target = np.polynomial.polynomial.polyval(
+        np.exp(-1j * np.pi * f), [0.25, 0.5, 0.25]
+    )
+    model = layout.designer(ResponseErrorConstraint(f, target, 1e-5, method="linear"))
+    pyo.assert_optimal_termination(model.solve())
+    analysis = layout.analyze(model)
+    assert analysis.is_time_invariant
+    assert analysis.symmetries == ("even",) * 3
+    np.testing.assert_allclose(model.get_impulse_response("branch_5"), [0.25])
+
+
+@pytest.mark.parametrize("bits", [None, 3])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
+def test_quotient_signed_linear_design(
+    bits: int | None, symmetry: Literal["even", "odd"]
+) -> None:
+    prototype = FIRCoefficients(2, fractional_bits=bits, symmetry="none")
+    layout = _average_algorithm().phase_design(prototype, response_symmetry=symmetry)
+    grid = np.linspace(0, 1, 13)
+    desired = (
+        2 * np.cos(np.pi * grid) - 0.5
+        if symmetry == "even"
+        else -2 * np.sin(np.pi * grid)
+    )
+    mask = LinearConstraint(grid, desired, np.full_like(grid, 0.01))
+    error = LinearObjective(grid, desired, np.ones_like(grid))
+    worst = MinimaxObjective([phase.objective(error) for phase in layout.responses])
+    model = layout.designer(mask, objective=worst)
+    assert all(
+        c.body.polynomial_degree() <= 1
+        for c in model.problem.component_data_objects(pyo.Constraint)
+    )
+    assert model.problem.objective.expr.polynomial_degree() == 1
+    assert any(
+        v.is_integer() and not v.fixed
+        for v in model.problem.component_data_objects(pyo.Var)
+    ) == (bits is not None)
+    pyo.assert_optimal_termination(model.solve("highs"))
+    assert model.objective_value == pytest.approx(0, abs=1e-8)
+    for r in range(3):
+        response = model.frequency_response(f"phase_{r}", grid) * np.exp(
+            1j * np.pi * grid
+        )
+        np.testing.assert_allclose(
+            response, desired if symmetry == "even" else -1j * desired, atol=1e-8
+        )
+
+
+def test_exact_and_independent_quotient_precision() -> None:
+    prototype = FIRCoefficients(
+        2, fractional_bits=2, bounds=Bound(lower=0.25, upper=0.25)
+    )
+    algorithm = _average_algorithm()
+    # Exact rational paths cancel before support or binary precision is inferred.
+    exact = algorithm.transpose().phase_design(prototype, independent_quotients=False)
+    assert exact.delay == 0
+    model = exact.designer([], time_invariant=True)
+    pyo.assert_optimal_termination(model.solve())
+    assert exact.analyze(model).is_time_invariant
+    for r in range(3):
+        np.testing.assert_allclose(model.get_impulse_response(f"phase_{r}"), [0.25] * 3)
+
+    independent = FIRCoefficients(
+        0, fractional_bits=3, bounds=Bound(lower=0.125, upper=0.125)
+    )
+    transposed = algorithm.transpose().phase_design(
+        prototype, branch_banks={5: independent}
+    )
+    assert transposed.delay == 0
+    model = transposed.designer([])
+    pyo.assert_optimal_termination(model.solve())
+    # Port reversal puts the quotient error on input port zero. An impulse
+    # there perturbs all three output samples in that block.
+    impulse = np.zeros(18)
+    impulse[6] = 1
+    expected = np.convolve(impulse, [0.25] * 3)[:18]
+    expected[6:9] += 3 * (0.125 - 0.25)
+    for r in range(3):
+        taps = model.get_impulse_response(f"phase_{r}")
+        actual = np.convolve(impulse, taps)[transposed.delay :][:18]
+        np.testing.assert_allclose(actual[r::3], expected[r::3])
+
+
+def test_phase_design_keeps_lookahead_and_delay() -> None:
+    two = ffa2()
+    x, y = phases(2)
+    _, _, _, c, d = phases(5)
+    graph = replace(
+        two,
+        branches=(*two.branches, (y, x), (y, x)),
+        outputs=(two.outputs[0] + c - d, two.outputs[1]),
+    )
+    prototype = FIRCoefficients(0, bounds=Bound(lower=1, upper=1))
+    other = FIRCoefficients(0, bounds=Bound(lower=0, upper=0))
+    phase = graph.phase_design(prototype, branch_banks={3: other})
+    assert phase.delay == 1
+    model = phase.designer([])
+    pyo.assert_optimal_termination(model.solve())
+    np.testing.assert_allclose(model.get_impulse_response("phase_0"), [-1, 1])
+    np.testing.assert_allclose(model.get_impulse_response("phase_1"), [0, 1])
 
 
 @pytest.mark.parametrize(

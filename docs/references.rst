@@ -4,6 +4,15 @@ References
 The sources below document the design methods, filter structures, and solver
 settings cited throughout the guides and API reference.
 
+.. _ref-brent-zimmermann-mca:
+
+Evaluation and interpolation for Toom--Cook multiplication
+----------------------------------------------------------
+
+- R. P. Brent and P. Zimmermann, *Modern Computer Arithmetic*,
+  Cambridge University Press, 2010. `Authors' publication page
+  <https://maths-people.anu.edu.au/~brent/pub/pub226.html>`__.
+
 .. _ref-mou-duhamel1991:
 
 Fast FIR filtering

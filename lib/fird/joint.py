@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from math import isfinite
 from numbers import Real
 from types import MappingProxyType, SimpleNamespace
@@ -89,7 +90,7 @@ class UnusedCoefficientWarning(UserWarning):
 class _Tap:
     # Each term selects one bank component. Independent weights let a map
     # conjugate a tap without changing its real part or duplicating the bank.
-    terms: tuple[tuple["FIRCoefficients", int, bool, float], ...] = ()
+    terms: tuple[tuple["FIRCoefficients", int, bool, float | Fraction], ...] = ()
 
     def __add__(self, other: object) -> "_Tap":
         if isinstance(other, Real) and other == 0:
@@ -116,7 +117,7 @@ class _Tap:
         return self + other
 
     def __neg__(self) -> "_Tap":
-        return self * -1
+        return _Tap(tuple((b, i, imag, -w) for b, i, imag, w in self.terms))
 
     def __sub__(self, other: object) -> "_Tap":
         if isinstance(other, _Tap):
@@ -131,11 +132,10 @@ class _Tap:
     def __mul__(self, weight: float) -> "_Tap":
         if not isinstance(weight, Real) or not isfinite(weight):
             raise ValueError("tap weights must be finite real numbers")
+        factor = weight if isinstance(weight, (int, Fraction)) else float(weight)
         result = _Tap(
             tuple(
-                (b, i, imag, w * float(weight))
-                for b, i, imag, w in self.terms
-                if w * weight
+                (b, i, imag, w * factor) for b, i, imag, w in self.terms if w * weight
             )
         )
         if any(not isfinite(w) for _, _, _, w in result.terms):
@@ -292,7 +292,7 @@ class FIRCoefficients(FIRTapMap):
     symmetry : {"none", "even", "odd", "conjugate"}, optional
         Defaults to even for real banks and none for complex banks. Even and
         odd symmetry apply to both components. Conjugate symmetry negates
-        only the mirrored imaginary component. Real banks require even or odd symmetry.
+        only the mirrored imaginary component and requires a complex bank.
 
     Notes
     -----
@@ -331,7 +331,7 @@ class FIRCoefficients(FIRTapMap):
         if symmetry is None:
             symmetry = "none" if coefficient_domain == "complex" else "even"
         if symmetry not in ("none", "odd", "even", "conjugate") or (
-            symmetry not in ("even", "odd") and coefficient_domain == "real"
+            symmetry == "conjugate" and coefficient_domain == "real"
         ):
             raise ValueError("invalid joint bank symmetry for this coefficient domain")
         self.symmetry = symmetry
@@ -434,7 +434,14 @@ class FIRView(_Frozen, FIRExpression):
     Parameters
     ----------
     coefficients : :class:`~fird.joint.FIRTapMap` or :class:`~collections.abc.Sequence`
-        Full tap map. Real-only views must be structurally symmetric or antisymmetric.
+        Full tap map, including symmetry copies.
+    allow_asymmetric : :class:`bool`, default: False
+        Accept a real tap map without structural symmetry. Such a view uses
+        full-response specifications, not signed linear-phase amplitude.
+    required_symmetry : {"even", "odd"}, optional
+        Enforce the specified reflection with linear tap equalities when
+        it does not follow from the map. Enables signed-amplitude
+        specifications without assuming the independent bank taps are symmetric.
     name : :class:`str`, optional
         Diagram label. A plain name replaces the numeric subscript; a name
         such as ``G_1`` supplies both the symbol and its subscript. A single
@@ -454,6 +461,8 @@ class FIRView(_Frozen, FIRExpression):
         self,
         coefficients: FIRTapMap | Sequence,
         *,
+        allow_asymmetric: bool = False,
+        required_symmetry: Literal["even", "odd"] | None = None,
         name: str | None = None,
         gain: float = 1,
         bounds: Bound | ComplexBound | None = None,
@@ -511,7 +520,15 @@ class FIRView(_Frozen, FIRExpression):
             and taps == tuple(tap._conjugate() for tap in reversed(taps))
         ):
             self.symmetry = "conjugate"
-        if self.symmetry == "none" and not complex_taps:
+        if required_symmetry not in (None, "even", "odd"):
+            raise ValueError("required_symmetry must be 'even' or 'odd'")
+        self._link_reflections = (
+            required_symmetry is not None and required_symmetry != self.symmetry
+        )
+        if required_symmetry is not None:
+            self.symmetry = required_symmetry
+            self.even_symmetry = required_symmetry == "even"
+        if self.symmetry == "none" and not (complex_taps or allow_asymmetric):
             raise ValueError(
                 "FIRView requires a structurally symmetric or antisymmetric tap map"
             )
@@ -525,6 +542,10 @@ class FIRView(_Frozen, FIRExpression):
     def _layout(self) -> tuple[int, int, bool, float]:
         if self.coefficient_domain == "complex":
             raise ValueError("linear-phase interconnections require real FIR views")
+        if self.symmetry == "none":
+            raise ValueError(
+                "linear-phase interconnections require symmetric FIR views"
+            )
         length = (len(self.coefficients) - 1) * self.period + 1
         symmetry = self.even_symmetry
         if self.cascade_filter is not None:
@@ -738,6 +759,10 @@ def _precision(taps: FIRTapMap) -> int | None:
             if bank.fractional_bits is None:
                 return None
             numerator, denominator = abs(weight).as_integer_ratio()
+            if denominator & (denominator - 1):
+                # The underlying bank is still quantized, but this rational
+                # combination cannot be represented on a binary tap grid.
+                return None
             trailing = (numerator & -numerator).bit_length() - 1
             bits = max(
                 bits, bank.fractional_bits + denominator.bit_length() - 1 - trailing
@@ -860,8 +885,9 @@ class JointFIRDesigner:
     Notes
     -----
     Gains and tap mappings are fixed. Real-only views and interconnections
-    preserve linear phase structurally. Each bank owns its precision; a quantized view uses the
-    common grid implied by its references and exact floating-point weights.
+    preserve linear phase structurally unless the view opts into asymmetry.
+    Each bank owns its precision; a quantized view uses the common binary
+    grid implied by its references when one exists.
     Bank coefficients absent from every supplied view are fixed to zero and
     reported with :class:`~fird.joint.UnusedCoefficientWarning`. Bounds excluding zero raise ValueError.
     """
@@ -1066,6 +1092,16 @@ class JointFIRDesigner:
                         == self._tap_expression(tap, imag=bool(component))
                         * 2 ** (bits or 0)
                     )
+                if view._link_reflections:
+                    # The local FIRDesigner folds the left half implicitly.
+                    # Bind the actual left-hand map as well, rather than
+                    # discarding it. The right half includes any center tap.
+                    full = local.problem._fir_response[0]
+                    for j in range(len(taps) // 2):
+                        model.tap_map.links.add(
+                            full[j][component]
+                            == self._tap_expression(taps[j], imag=bool(component))
+                        )
         indicator_targets = dict.fromkeys(
             b.target for b in bindings if b.spec._need_Linf
         )
@@ -1113,6 +1149,8 @@ class JointFIRDesigner:
             raise ValueError(
                 "multirate and composite expressions require real FIR views"
             )
+        if isinstance(node, FIRView) and node.symmetry == "none":
+            raise ValueError("multirate and composite expressions require linear phase")
         if node in self._constant_taps:
             return self._constant_taps[node]
         local = self.problem._joint_contexts[node]
@@ -1200,7 +1238,7 @@ class JointFIRDesigner:
 
     def _tap_expression(self, tap: _Tap, *, imag: bool = False) -> object:
         return pyo.quicksum(
-            weight
+            float(weight)
             * self._bank_component(bank, imag)[index]
             / 2 ** (bank.fractional_bits or 0)
             for bank, index, imaginary, weight in tap.terms
@@ -1320,7 +1358,12 @@ class JointFIRDesigner:
             with (
                 _factored_objective(
                     self.problem,
-                    any(bank.coefficient_domain == "complex" for bank in self.banks),
+                    any(bank.coefficient_domain == "complex" for bank in self.banks)
+                    or any(
+                        view.symmetry == "none"
+                        for view in self._nodes
+                        if isinstance(view, FIRView)
+                    ),
                 ),
                 _solver_scaling(self.problem, objective_scale, constraint_scale),
             ):
