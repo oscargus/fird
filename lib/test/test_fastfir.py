@@ -13,6 +13,7 @@ from fird.fastfir import (
     FastFIRBoundSolver,
     FastFIRObjective,
     _Node,
+    _NodeOp,
     ffa2,
     ffa3,
     phases,
@@ -81,15 +82,15 @@ def test_resample_convolution(
     taps = (1, -3, 2, 0, 5, 1, 4, -2, 1)
 
     def evaluate(node: _Node, sources: np.ndarray) -> np.ndarray:
-        if node.op == "source":
+        if node.op == _NodeOp.SOURCE:
             return sources[node.args[0]]
-        if node.op == "zero":
+        if node.op == _NodeOp.ZERO:
             return np.zeros(nblocks, dtype=int)
         left = evaluate(node.args[0], sources)
-        if node.op == "D":
+        if node.op == _NodeOp.DELAY:
             return np.r_[0, left[:-1]]
         right = evaluate(node.args[1], sources)
-        return left + right if node.op == "+" else left - right
+        return left + right if node.op == _NodeOp.ADD else left - right
 
     sites = np.array(
         [
@@ -225,6 +226,57 @@ def test_cost_and_structure() -> None:
         "pre": {"adders": 1, "subtracters": 0, "registers": 0},
         "post": {"adders": 1, "subtracters": 2, "registers": 1},
     }
+
+
+def test_scaled_coefficient_expression() -> None:
+    x, y = phases(2)
+    e0, e1 = phases(2)
+    a, b, mix = phases(3)
+    algorithm = FastFIR(
+        2,
+        ((x, e0), (y, e1), (x + 2 * y, (e0 + 2 * e1) / 4)),
+        (a + b.delay(), 2 * mix - a / 2 - b * 2),
+    )
+    algorithm.verify()
+    algorithm.transpose().verify()
+    algorithm.compose(algorithm).verify()
+    algorithm.resample(up=2).verify()
+    assert algorithm.branch_coefficients([1, 3, 5, 7])[2] == (1.75, 4.75)
+    assert algorithm.processing_counts()["pre"]["scalers"] == 1
+    with pytest.raises(ZeroDivisionError):
+        _ = e0 / 0
+    with pytest.raises(TypeError):
+        _ = e0 / 2.5
+
+
+@pytest.mark.parametrize(
+    ("divisor", "metric", "digits"),
+    [(4, "spt", 2), (3, "spt", 1), (5, "nonzeros", 1)],
+)
+def test_divided_branch_grid(
+    divisor: int, metric: Literal["spt", "nonzeros"], digits: int
+) -> None:
+    (x,) = phases(1)
+    algorithm = FastFIR(1, ((x, x / divisor),), (divisor * x,))
+    algorithm.verify()
+    box = Bound(lower=0.75, upper=0.75)
+    prototype = BoundSolver(1, bounds=box, fractional_bits=2)
+    prototype.solve()
+    bounder = FastFIRBoundSolver(algorithm, prototype)
+    bounder.solve()
+    for endpoints in bounder.get_bounds().values():
+        assert endpoints == pytest.approx((0.75 / divisor, 0.75 / divisor))
+    designer = FIRDesigner(
+        1,
+        FastFIRObjective(algorithm, metric, branch_bounds=bounder),
+        bounds=box,
+        fractional_bits=2,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    assert designer.objective_value == digits
+    if divisor == 5:
+        with pytest.raises(ValueError, match="binary SPT"):
+            FIRDesigner(1, FastFIRObjective(algorithm), bounds=box, fractional_bits=2)
 
 
 @pytest.mark.parametrize(("metric", "expected"), [("spt", 6), ("nonzeros", 3)])

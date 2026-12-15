@@ -38,6 +38,30 @@ per implemented tap, not adders in an optimized shared multiplier network.
 only; provide solved taps to prune zero branches. A coefficient-phase sum is
 computed at design time, not by a run-time pre-adder.
 
+Coefficient expressions support multiplication by an integer and division by
+a nonzero integer. For example, the following branch implements
+:math:`\frac{E_0(z)+2E_1(z)}{4}`, with no run-time divider:
+
+.. code-block:: python
+
+    from fird.fastfir import phases
+
+    x, _ = phases(2)
+    e0, e1 = phases(2)
+    branch = (x, (e0 + 2 * e1) / 4)
+
+The divisor scales each tap; it does not decimate, truncate, or round the
+impulse response. Symbolic verification uses exact rational weights.
+When scaling is applied to an input or output **signal** instead, it appears
+in the diagram and is counted as a constant scaler.
+
+Fixed-point branch bounds retain the divided values in physical units.
+For example, division by four can require two additional fractional bits.
+For the SPT objective, a power-of-two denominator only shifts the digits;
+an odd denominator must cancel exactly in each implemented tap for it to have
+a finite binary signed-digit representation. The nonzero objective does not
+impose that restriction.
+
 Use ``ffa2().transpose()`` for the transposed sum form or
 ``ffa2("-").transpose()`` for the transposed difference form.
 Both place the block delay on the input side. The sum form uses two
@@ -131,6 +155,8 @@ and no input adders. :meth:`~fird.fastfir.FastFIR.processing_counts` and
 :meth:`~fird.fastfir.FastFIR.to_graphviz` operate on the reduced structure;
 the diagram labels the surviving ports by their original high-rate phases.
 This is a pruning of the chosen fast FIR, not a minimum-cost guarantee.
+See :ref:`sphx_glr_examples_fastfirresample.py` for the resulting signal-flow
+diagram.
 
 Use ``six.resample(up=3)`` for pure interpolation or
 ``six.resample(down=2)`` for pure decimation. Each factor must divide its
