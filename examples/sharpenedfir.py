@@ -22,7 +22,7 @@ from fird.objective import CompoundObjective, PiecewiseLinearObjective
 from fird.structures import sharpened_fir
 
 # %%
-# Minimize the largest weighted signed-amplitude error at the design points,
+# Minimize the largest weighted zero-phase amplitude error at the design points,
 # weighting stopband errors three times as strongly as passband errors.
 # Leave the transition unconstrained. An even prototype order gives the
 # integer group delay needed to align the sharpening branches.
@@ -36,7 +36,7 @@ pyo.assert_optimal_termination(prototype.solve())
 
 # %%
 # Ordinary cascading suppresses stopband leakage but also raises the passband
-# amplitude to a power. Instead, the sharpener maps the prototype's signed amplitude
+# amplitude to a power. Instead, the sharpener maps the prototype's zero-phase amplitude
 # :math:`A` to :math:`P(A)=3A^2-2A^3`. Its slope vanishes at both zero and
 # one, so small amplitude errors in either band become second-order errors.
 # Pass the designed taps as a fixed stage; no coefficients remain to fit.

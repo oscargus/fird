@@ -10,7 +10,6 @@ Optimize a model filter and two masks in a complementary parallel structure.
 
 import matplotlib.pyplot as plt
 import numpy as np
-from mplsignal import freqz_fir
 
 from fird.bound import Bound
 from fird.constraint import LinearConstraint
@@ -18,6 +17,7 @@ from fird.designer import FIRDesigner
 from fird.expression import FIRDelay
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
+from fird.util import magnitude_response
 
 # %%
 # The model filter's interpolated response has repeated passbands. A delayed
@@ -64,7 +64,13 @@ spec = PiecewiseLinearObjective(
     [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], [1, 2], points=121
 )
 designer = JointFIRDesigner(
-    {"prototype": p, "mask_a": ma, "mask_c": mc, "total": total},
+    {
+        "interpolated": interpolated,
+        "prototype": p,
+        "mask_a": ma,
+        "mask_c": mc,
+        "total": total,
+    },
     total.objective(spec),
     p.constraint(dc),
 )
@@ -93,24 +99,15 @@ print(
     f"Dense-grid passband error: {np.max(abs(response[frequencies <= pass_edge] - 1)):.6g}"
 )
 print(f"Dense-grid stopband peak: {np.max(response[frequencies >= stop_edge]):.6g}")
+
 fig, ax = plt.subplots()
-freqz_fir(
-    initial_response,
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    style="magnitude",
-    label="Initial masks",
+with np.errstate(divide="ignore"):
+    initial_db = 20 * np.log10(magnitude_response(initial_response, frequencies))
+ax.plot(frequencies, initial_db, label="Initial masks")
+designer.plot_frequency_response(
+    "total", frequencies, ax=ax, mode="db", label="Joint FRM design"
 )
-freqz_fir(
-    designer.get_impulse_response("total"),
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    style="magnitude",
-    label="Joint FRM design",
-)
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 spec.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-70, 5)
 ax.legend()
@@ -119,36 +116,24 @@ plt.show()
 # %%
 # Plot the interpolated model and both masks at the final sample rate to show
 # the repeated model passbands and the regions selected by each mask.
-joint_prototype = designer.get_impulse_response("prototype")
-joint_expanded = np.zeros(3 * (len(joint_prototype) - 1) + 1)
-joint_expanded[::3] = joint_prototype
 fig, axes = plt.subplots(3, 1, figsize=(8, 10), layout="constrained")
-for ax, (title, initial_taps, joint_taps) in zip(
-    axes,
-    [
-        ("Model filter (interpolated)", expanded, joint_expanded),
-        ("Masking filter A", ha, designer.get_impulse_response("mask_a")),
-        ("Masking filter C", hc, designer.get_impulse_response("mask_c")),
-    ],
-    strict=True,
-):
-    freqz_fir(
-        initial_taps,
-        freq_unit="fs",
-        fs=2,
-        ax=ax,
-        style="magnitude",
-        label="Initial design",
+for ax, title, output, initial_design in [
+    (axes[0], "Model filter (interpolated)", "interpolated", None),
+    (axes[1], "Masking filter A", "mask_a", mask_a_design),
+    (axes[2], "Masking filter C", "mask_c", mask_c_design),
+]:
+    if initial_design is None:
+        with np.errstate(divide="ignore"):
+            expanded_db = 20 * np.log10(magnitude_response(expanded, frequencies))
+        ax.plot(frequencies, expanded_db, label="Initial design")
+    else:
+        initial_design.plot_frequency_response(
+            ax, frequencies, scope="designed", mode="db", label="Initial design"
+        )
+    designer.plot_frequency_response(
+        output, frequencies, ax=ax, mode="db", label="Joint FRM design"
     )
-    freqz_fir(
-        joint_taps,
-        freq_unit="fs",
-        fs=2,
-        ax=ax,
-        style="magnitude",
-        label="Joint FRM design",
-    )
-    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+    ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
     ax.set_title(title)
     ax.set_ylim(-70, 5)
     ax.legend()

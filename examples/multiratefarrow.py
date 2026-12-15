@@ -47,10 +47,14 @@ model.error = pyo.Objective(expr=loss)
 pyo.assert_optimal_termination(pyo.SolverFactory("highs").solve(model))
 
 # %%
-# Inspect a setting between design points. Compare with the full-rate target
-# and check the other spectral copy separately.
+# Inspect the signal flow at a setting between design points. Both half-rate
+# Farrow paths use the same subfilter coefficients.
 delta = 0.375
 path = adjustable_path(delta)
+path  # noqa: B018 -- display the signal-flow diagram in the gallery
+
+# %%
+# Compare with the full-rate target and check the other spectral copy separately.
 frequencies = np.linspace(0, 0.35, 501)
 desired, alias = path.alias_responses(frequencies)
 target = np.exp(-1j * np.pi * frequencies * (4 + delta))
@@ -61,7 +65,7 @@ lags = np.arange(max(row) + 1)
 fig, axes = plt.subplots(2, 1, layout="constrained")
 axes[0].plot(frequencies, abs(desired - target))
 axes[0].set(
-    xlim=(0, 1),
+    xlim=(frequencies[0], frequencies[-1]),
     xlabel="Normalized frequency (input Nyquist = 1)",
     ylabel="Complex-error magnitude",
 )

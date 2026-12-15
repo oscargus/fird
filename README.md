@@ -46,8 +46,7 @@ The installation includes [NumPy](https://numpy.org/),
 [SCIP](https://www.scipopt.org/) through
 [PySCIPOpt](https://pyscipopt.readthedocs.io/en/stable/), and
 [APyTypes](https://apytypes.org/). Plotting examples additionally use
-[Matplotlib](https://matplotlib.org/stable/) and
-[mplsignal](https://mplsignal.readthedocs.io/en/stable/); install the
+[Matplotlib](https://matplotlib.org/stable/); install the
 documentation dependencies to run them:
 
 ```sh

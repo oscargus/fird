@@ -15,7 +15,6 @@ from time import perf_counter
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from mplsignal import freqz_fir
 
 from fird.bound import BoundSolver
 from fird.constraint import MaxNonzeroCoefficientsConstraint, PiecewiseLinearConstraint
@@ -37,8 +36,8 @@ limited.solve()
 print(f"Ten-coefficient limit solve: {perf_counter() - start:.3f} s")
 h31_10 = limited.get_impulse_response()
 fig, ax = plt.subplots()
-freqz_fir(h31_10, freq_unit="fs", fs=2, ax=ax, style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+limited.plot_frequency_response(ax=ax, mode="db")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 o.plot(ax, plot_db=True, plot_range=True)
 ax.set_ylim(-60, 5)
 fig.suptitle("Sparse filter with at most 10 non-zero coefficients")
@@ -56,8 +55,8 @@ d.solve()
 print(f"Minimum-nonzero solve without prior bounding: {perf_counter() - start:.3f} s")
 h31_sparse = d.get_impulse_response()
 fig, ax = plt.subplots()
-freqz_fir(h31_sparse, freq_unit="fs", fs=2, ax=ax, style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="db")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 c.plot(ax, plot_db=True, desired_line=None, deviation_line="r--")
 ax.set_ylim(-60, 5)
 fig.suptitle("Sparse filter with at most $-40$ dB approximation error.")
@@ -99,8 +98,8 @@ d = FIRDesigner(31, o, c)
 d.solve()
 h31_l1 = d.get_impulse_response()
 fig, ax = plt.subplots(2, 1, layout="constrained")
-freqz_fir(h31_l1, freq_unit="fs", fs=2, ax=ax[0], style="magnitude")
-ax[0].set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax[0], mode="db")
+ax[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 c.plot(ax[0], plot_db=True, desired_line=None, deviation_line="r--")
 ax[0].set_ylim(-60, 5)
 d.plot_impulse_response(ax[1])

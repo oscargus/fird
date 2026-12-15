@@ -41,7 +41,7 @@ docs = [
     "sphinx-copybutton",
     "graphviz",
     "sphinx-gallery>=0.21",
-    "mplsignal",
+    "matplotlib",
     "joblib"
 ]
 

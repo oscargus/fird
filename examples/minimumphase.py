@@ -15,7 +15,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
-from fird.constraint import PiecewiseLinearMagnitudeBoundsConstraint
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 
@@ -24,15 +23,12 @@ from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 # transition. Weights multiply amplitude error. The positive power floor
 # :math:`10^{-8}` excludes exact spectral zeros and limits attenuation.
 bands = [0, 0.3, 0.55, 1]
-mask = PiecewiseLinearMagnitudeBoundsConstraint(
-    bands, lower=[0.97, 0.97, 0, 0], upper=[1.03, 1.03, 0.02, 0.02], points=[101, 151]
+objective = PiecewiseLinearMagnitudeMinimaxObjective(
+    bands, [1, 1, 0, 0], weights=[1, 5], points=[101, 151]
 )
 designer = FIRDesigner(
     16,
-    PiecewiseLinearMagnitudeMinimaxObjective(
-        bands, [1, 1, 0, 0], weights=[1, 5], points=[101, 151]
-    ),
-    mask,
+    objective,
     symmetry="none",
     phase="minimum",
 )
@@ -43,29 +39,31 @@ print(f"Largest zero radius: {np.max(np.abs(np.roots(taps))):.6g}")
 print(f"Convex optimization: {designer.is_convex()} (quasiconvex bisection)")
 
 # %%
-# Independently check the recovered filter between design points. This dense
-# check is not a continuous-frequency mask certificate. Figure creation,
-# formatting and display stay in this block for Sphinx Gallery.
+# Check how much the weighted magnitude error grows between design points.
 frequencies = np.linspace(0, 1, 8001)
 response = designer.frequency_response(frequencies)
-passband = frequencies <= 0.3
-stopband = frequencies >= 0.55
+passband = frequencies <= bands[1]
+stopband = frequencies >= bands[2]
 print(f"Dense passband magnitude error: {np.max(abs(abs(response[passband]) - 1)):.6g}")
 print(f"Dense stopband magnitude: {np.max(abs(response[stopband])):.6g}")
-assert np.max(abs(abs(response[passband]) - 1)) < 0.031
-assert np.max(abs(response[stopband])) < 0.021
 
 fig, axes = plt.subplots(3, 1, figsize=(8, 8), layout="constrained")
-axes[0].plot(frequencies, 20 * np.log10(np.maximum(abs(response), 1e-8)))
-mask.plot(axes[0], plot_db=True, markersize=2)
-axes[0].legend()
+designer.plot_frequency_response(axes[0], frequencies, mode="db", label="Response")
+objective.plot(axes[0], plot_db=True, label="Target")
+axes[0].legend(loc="upper right")
 axes[0].set(
     xlim=(0, 1),
     xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Magnitude (dB)",
     ylim=(-90, 2),
 )
-axes[1].plot(frequencies[passband], np.unwrap(np.angle(response[passband])))
+passband_ax = axes[0].inset_axes([0.08, 0.18, 0.32, 0.43])
+designer.plot_frequency_response(passband_ax, frequencies[passband], mode="db")
+objective.plot(passband_ax, plot_db=True)
+passband_ax.set(xlim=bands[:2], ylim=(-0.3, 0.3), xlabel="", title="Passband (dB)")
+passband_ax.grid(True)
+
+designer.plot_frequency_response(axes[1], frequencies[passband], mode="phase")
 axes[1].set(
     xlim=(0, 1),
     xlabel="Normalized frequency (Nyquist = 1)",

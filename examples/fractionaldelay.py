@@ -58,7 +58,7 @@ error = np.abs(designer.response_error(frequencies))
 print(f"Dense-grid peak complex error: {np.max(error):.6g}")
 
 fig, axes = plt.subplots(4, 1, figsize=(9, 10), layout="constrained")
-axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
+designer.plot_frequency_response(axes[0], frequencies, label="Designed magnitude")
 axes[0].plot(frequencies, np.abs(target), "--", label="Ideal magnitude")
 axes[0].set(
     xlim=(-1, 1), ylabel="Magnitude", title="Quarter-sample fractional-delay FIR"

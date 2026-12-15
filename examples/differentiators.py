@@ -34,8 +34,6 @@ for (order, symmetry), axes in zip(
     objective = DifferentiatorObjective(band, delay, order=order, points=81)
     designer = FIRDesigner(filter_order, objective, symmetry=symmetry)
     pyo.assert_optimal_termination(designer.solve())
-    response = designer.frequency_response(frequencies)
-    target = objective.target_response(frequencies)
 
     objective.plot(axes[0], linestyle="--", label="Target")
     designer.plot_frequency_response(axes[0], frequencies, label="Designed", alpha=0.75)
@@ -46,7 +44,7 @@ for (order, symmetry), axes in zip(
         xlabel="Normalized frequency (Nyquist = 1)",
     )
     axes[0].legend()
-    axes[1].plot(frequencies, abs(response - target))
+    designer.plot_response_error(axes[1], frequencies, target=objective.target_response)
     axes[1].set(
         title="Complex-error magnitude",
         xlim=(-1, 1),

@@ -17,7 +17,6 @@ equal height.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from mplsignal import freqz_fir
 
 from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
@@ -41,7 +40,6 @@ passband = LinearConstraint(
 stopband = PiecewiseQuadraticObjective([stopband_edge, 1], [0])
 designer = FIRDesigner(24, stopband, passband)
 pyo.assert_optimal_termination(designer.solve())
-impulse_response = designer.get_impulse_response()
 print(f"Integrated stopband squared error: {designer.objective_value:.6g}")
 print(
     "Stopband RMS magnitude: "
@@ -51,20 +49,13 @@ print(
 # %%
 # Plot the response in decibels and show the uniform passband ripple limits.
 fig, ax = plt.subplots(figsize=(8.5, 5))
-freqz_fir(impulse_response, freq_unit="fs", fs=2, ax=ax, style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+designer.plot_frequency_response(ax=ax, mode="db")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 stopband.plot(ax, desired_line=None, plot_range=True)
 ax.set_ylim(-140, 5)
 ax.set_title("Minimum stopband energy with bounded passband ripple")
 passband_ax = ax.inset_axes([0.12, 0.2, 0.48, 0.32])
-freqz_fir(
-    impulse_response,
-    freq_unit="fs",
-    fs=2,
-    ax=passband_ax,
-    style="magnitude",
-    magnitude_scale="linear",
-)
+designer.plot_frequency_response(ax=passband_ax, mode="magnitude", label="Designed")
 passband.plot(passband_ax)
 passband_ax.set_xlim(0, passband_edge)
 passband_ax.set_ylim(1 - 1.2 * ripple, 1 + 1.2 * ripple)

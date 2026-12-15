@@ -11,17 +11,17 @@ It is almost always better to design filters taking the finite wordlength of the
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
+from fird.util import magnitude_response
 
 # %%
 # First, design a filter minimizing the approximation error using a filter order of 31 and continuous coefficients as reference.
 o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
-d = FIRDesigner(31, o)
-pyo.assert_optimal_termination(d.solve())
-h31 = d.get_impulse_response()
+continuous = FIRDesigner(31, o)
+pyo.assert_optimal_termination(continuous.solve())
+h31 = continuous.get_impulse_response()
 
 # %%
 # Use the continuous taps as a partial start. The designer rounds them to
@@ -31,7 +31,6 @@ h31 = d.get_impulse_response()
 fractional_bits = 10
 d = FIRDesigner(31, o, fractional_bits=fractional_bits)
 pyo.assert_optimal_termination(d.solve(initial_coefficients=h31))
-h31_q = d.get_impulse_response()
 
 # %%
 # Plot the resulting filters, including the rounded version of the continuous design.
@@ -40,19 +39,22 @@ h31_q = d.get_impulse_response()
 
 h31_rounded = np.round(h31 * 2**fractional_bits) / 2**fractional_bits
 
+frequencies = np.linspace(0, 1, 1025)
+
+with np.errstate(divide="ignore"):
+    rounded_db = 20 * np.log10(magnitude_response(h31_rounded, frequencies))
+
 fig, ax = plt.subplots()
-freqz_fir(h31_q, freq_unit="fs", fs=2, ax=ax, label="Optimized", style="magnitude")
-freqz_fir(h31_rounded, freq_unit="fs", fs=2, ax=ax, label="Rounded", style="magnitude")
-freqz_fir(h31, freq_unit="fs", fs=2, ax=ax, label="Continuous", style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax, frequencies, mode="db", label="Optimized")
+ax.plot(frequencies, rounded_db, label="Rounded")
+continuous.plot_frequency_response(ax, frequencies, mode="db", label="Continuous")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 ax.set_ylim(-80, 5)
 ax.legend()
 axins = ax.inset_axes([0.1, 0.1, 0.3, 0.5])
-freqz_fir(h31_q, freq_unit="fs", fs=2, ax=axins, label="Optimized", style="magnitude")
-freqz_fir(
-    h31_rounded, freq_unit="fs", fs=2, ax=axins, label="Rounded", style="magnitude"
-)
-freqz_fir(h31, freq_unit="fs", fs=2, ax=axins, label="Continuous", style="magnitude")
+d.plot_frequency_response(axins, frequencies, mode="db", label="Optimized")
+axins.plot(frequencies, rounded_db, label="Rounded")
+continuous.plot_frequency_response(axins, frequencies, mode="db", label="Continuous")
 o.plot(axins, plot_db=True, desired_line="k--")
 axins.set_xlim(0, 0.3)
 axins.set_ylim(-0.04, 0.04)

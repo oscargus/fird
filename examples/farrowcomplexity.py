@@ -118,7 +118,7 @@ for designer, label, displacement in [
     )
 error_ax.axhline(error_bound, color="k", linestyle="--", label="Sparse design bound")
 error_ax.set(
-    xlim=(0, 1),
+    xlim=specification.frequency_bounds,
     xlabel="Normalized frequency (Nyquist = 1)",
     ylabel="Peak complex error over delay",
 )
@@ -155,7 +155,7 @@ for ax, designer, title in zip(
         ax.plot(frequency, samples, color=color, label=f"{delay:.1f}")
     ax.set(
         title=title,
-        xlim=(0, 1),
+        xlim=specification.frequency_bounds,
         xlabel="Normalized frequency (Nyquist = 1)",
         yticks=designer.base_delay + delays,
     )

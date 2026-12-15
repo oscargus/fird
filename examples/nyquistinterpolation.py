@@ -29,7 +29,7 @@ from fird.objective import PiecewiseLinearObjective
 # %%
 # The designer normalizes frequency specifications by its gain, so the
 # passband target is one, not three. Enforce that target exactly at DC.
-# Elsewhere, minimize the largest absolute signed-amplitude error on the
+# Elsewhere, minimize the largest absolute zero-phase amplitude error on the
 # sampled passband and stopband, leaving the transition unconstrained.
 # Optimize the taps directly on the six-fractional-bit grid rather than
 # rounding a continuous solution.
@@ -54,7 +54,7 @@ np.testing.assert_allclose(taps[copy_phase], lags[copy_phase] == 0, atol=1e-8)
 np.testing.assert_allclose(taps.sum(), factor)
 
 # %%
-# Remove the linear-phase delay to compare the realized taps with the signed
+# Remove the linear-phase delay to compare the realized taps with the zero-phase amplitude
 # target. The dense-grid error is a numerical check, not a bound between
 # samples.
 f = np.unique(np.r_[np.linspace(0, 1, 8193), pass_edge, stop_edge])
@@ -67,7 +67,9 @@ print(f"Design-grid peak error: {designer.objective_value:.6f}")
 print(f"Dense-grid peak error:  {peak:.6f}")
 
 fig, ax = plt.subplots(layout="constrained")
-ax.plot(f, amplitude, label="Fixed-point design")
+designer.plot_frequency_response(
+    ax, f, mode="signed", reference_delay=order / 2, label="Fixed-point design"
+)
 objective.plot(ax, zero_phase=True, desired_line="k--")
 ax.set(xlabel="Frequency (output Nyquist = 1)", ylabel="Zero-phase amplitude / 3")
 ax.legend()
@@ -76,6 +78,6 @@ plt.show()
 # %%
 # Center the impulse response on the delay so the copy phase is easy to see.
 fig, ax = plt.subplots(layout="constrained")
-ax.stem(lags, taps)
+designer.plot_impulse_response(ax, x_shift=-order // 2)
 ax.set(xlabel="Output samples relative to filter delay", ylabel="Tap value")
 plt.show()

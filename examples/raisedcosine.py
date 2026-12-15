@@ -12,7 +12,6 @@ minimizing either the peak error or the integrated squared error.
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import MaxNLocator
-from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
 from fird.objective import RaisedCosineLinearObjective
@@ -23,8 +22,8 @@ d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
-freqz_fir(h, freq_unit="fs", fs=2, ax=ax, magnitude_scale="linear", style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax.legend()
 plt.show()
 
@@ -47,8 +46,8 @@ d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
-freqz_fir(h, freq_unit="fs", fs=2, ax=ax, magnitude_scale="linear", style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax.legend()
 plt.show()
 
@@ -70,8 +69,8 @@ d.solve()
 h = d.get_impulse_response()
 fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
-freqz_fir(h, freq_unit="fs", fs=2, ax=ax, magnitude_scale="linear", style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax.legend()
 plt.show()
 
@@ -103,10 +102,8 @@ h = d.get_impulse_response()
 print(f"Raised cosine integrated squared error: {d.objective_value:.6g}")
 fig, ax = plt.subplots(2, 1)
 o.plot(ax[0], label="Desired")
-freqz_fir(
-    h, freq_unit="fs", fs=2, ax=ax[0], magnitude_scale="linear", style="magnitude"
-)
-ax[0].set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax[0], mode="magnitude", label="Designed")
+ax[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax[0].legend()
 d.plot_impulse_response(ax[1])
 fig.tight_layout()
@@ -124,10 +121,8 @@ h = d.get_impulse_response()
 print(f"Nyquist raised cosine integrated squared error: {d.objective_value:.6g}")
 fig, ax = plt.subplots(2, 1)
 o.plot(ax[0], label="Desired")
-freqz_fir(
-    h, freq_unit="fs", fs=2, ax=ax[0], magnitude_scale="linear", style="magnitude"
-)
-ax[0].set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax[0], mode="magnitude", label="Designed")
+ax[0].set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax[0].legend()
 d.plot_impulse_response(ax[1])
 fig.tight_layout()
@@ -150,8 +145,8 @@ h = d.get_impulse_response()
 print(f"Root raised cosine integrated squared error: {d.objective_value:.6g}")
 fig, ax = plt.subplots()
 o.plot(ax, label="Desired")
-freqz_fir(h, freq_unit="fs", fs=2, ax=ax, magnitude_scale="linear", style="magnitude")
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 ax.legend()
 plt.show()
 

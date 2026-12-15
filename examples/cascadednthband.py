@@ -56,8 +56,11 @@ for name, order, edge, ax in zip(("A", "B"), (30, 14), (0.6, 0.7), axes, strict=
     design.plot_frequency_response(
         ax, np.linspace(0, 1, 2049), mode="signed", reference_delay=center
     )
-    stopband.plot(ax, desired_line="r--")
-    ax.set(ylabel=f"Stage {name} amplitude", xlabel="Stage-local normalized frequency")
+    stopband.plot(ax, zero_phase=True, desired_line="r--")
+    ax.set(
+        ylabel=f"Stage {name} zero-phase amplitude",
+        xlabel="Stage-local normalized frequency",
+    )
 plt.show()
 
 # %%

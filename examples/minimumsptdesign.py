@@ -139,12 +139,10 @@ term_counts = designer.spt_term_counts
 # %%
 # Plot the final response on an independent grid, plus the terms used per tap.
 frequencies = np.linspace(0, 1, 2049)
-response = designer.frequency_response(frequencies)
-magnitude_db = 20 * np.log10(np.maximum(np.abs(response), 1e-8))
 fig, axes = plt.subplots(2, 1, figsize=(8, 6), layout="constrained")
 passband_ax = axes[0].inset_axes([0.10, 0.17, 0.36, 0.40])
 for ax in (axes[0], passband_ax):
-    ax.plot(frequencies, magnitude_db)
+    designer.plot_frequency_response(ax, frequencies, mode="db")
     specification.plot(ax, plot_db=True, desired_line=None, deviation_line="r--")
 passband_ax.set(xlim=(0, passband_edge), ylim=(-0.7, 0.7), title="Passband (dB)")
 passband_ax.grid()

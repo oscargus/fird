@@ -46,15 +46,13 @@ for label, constraints in [
         constraints,
     )
     pyo.assert_optimal_termination(designer.solve())
-    # Remove linear phase to display the signed real amplitude.
-    response = designer.frequency_response(frequencies)
-    amplitude = (response * np.exp(1j * np.pi * frequencies * filter_order / 2)).real
+    # Remove linear phase to display the zero-phase amplitude.
     print(f"{label}: minimax error = {designer.objective_value:.6g}")
-    axes[0].plot(frequencies, amplitude, label=label)
-    passband_ax.plot(frequencies[passband], amplitude[passband])
-    axes[1].plot(
-        frequencies, 20 * np.log10(np.maximum(np.abs(amplitude), 1e-12)), label=label
-    )
+    for ax, grid in [(axes[0], frequencies), (passband_ax, frequencies[passband])]:
+        designer.plot_frequency_response(
+            ax, grid, mode="signed", reference_delay=filter_order / 2, label=label
+        )
+    designer.plot_frequency_response(axes[1], frequencies, mode="db", label=label)
 
 objective.plot(axes[0], zero_phase=True, desired_line="k--")
 axes[0].set(ylabel="Zero-phase amplitude", ylim=(-0.1, 1.1))
