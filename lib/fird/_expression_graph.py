@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypeVar
 from graphviz import Digraph
 
 from fird.expression import FIRDelay, FIRExpression, _Operation
+from fird.fastfir import _NodeOp
 from fird.joint import FIRView
 
 if TYPE_CHECKING:
@@ -188,30 +189,40 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
     node, _ = _blocks(graph, edge)
 
     def taps(expr: "_Node") -> str:
-        if expr.op == "zero":
+        if expr.op == _NodeOp.ZERO:
             return "0"
-        if expr.op == "source":
+        if expr.op == _NodeOp.SOURCE:
             return f"E<SUB>{expr.args[0]}</SUB>(z)"
-        if expr.op == "D":
+        if expr.op == _NodeOp.DELAY:
             return f"z<SUP>{_MINUS}1</SUP> {taps(expr.args[0])}"
+        if expr.op == _NodeOp.SCALE:
+            return f"({expr.factor} &#215; {taps(expr.args[0])})"
         left, right = expr.args
-        return f"({taps(left)} {expr.op} {taps(right)})"
+        symbol = "+" if expr.op == _NodeOp.ADD else "-"
+        return f"({taps(left)} {symbol} {taps(right)})"
 
     @cache
     def draw(expr: "_Node", sources: tuple[str, ...]) -> str:
-        if expr.op == "zero":
+        if expr.op == _NodeOp.ZERO:
             return node("0", shape="plaintext")
-        if expr.op == "source":
+        if expr.op == _NodeOp.SOURCE:
             return sources[expr.args[0]]
-        if expr.op == "D":
-            target = node(f"<z<SUP>{_MINUS}1</SUP>>")
+        if expr.op in (_NodeOp.DELAY, _NodeOp.SCALE):
+            label = (
+                f"<z<SUP>{_MINUS}1</SUP>>"
+                if expr.op == _NodeOp.DELAY
+                else f"{_TIMES}{expr.factor}"
+            )
+            target = node(label)
             edge(draw(expr.args[0], sources), target)
         else:
             target = node("+", shape="circle", width="0.35", fixedsize="true")
             left, right = expr.args
             edge(draw(left, sources), target)
             edge(
-                draw(right, sources), target, headlabel=_MINUS if expr.op == "-" else ""
+                draw(right, sources),
+                target,
+                headlabel=_MINUS if expr.op == _NodeOp.SUBTRACT else "",
             )
         return target
 

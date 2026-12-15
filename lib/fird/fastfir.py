@@ -5,7 +5,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, replace
+from enum import Enum, auto
+from fractions import Fraction
 from functools import cache
+from math import ceil, floor, lcm
+from operator import index
 from typing import TYPE_CHECKING, Literal
 
 import pyomo.environ as pyo
@@ -31,20 +35,63 @@ __all__ = [
 ]
 
 
+class _NodeOp(Enum):
+    SOURCE = auto()
+    ZERO = auto()
+    ADD = auto()
+    SUBTRACT = auto()
+    DELAY = auto()
+    SCALE = auto()
+
+
 @dataclass(frozen=True)
 class _Node:
-    op: str
+    op: _NodeOp
     args: tuple
+    factor: int | Fraction = 1
 
     def __add__(self, other: _Node) -> _Node:
-        return _Node("+", (self, other))
+        return _Node(_NodeOp.ADD, (self, other))
 
     def __sub__(self, other: _Node) -> _Node:
-        return _Node("-", (self, other))
+        return _Node(_NodeOp.SUBTRACT, (self, other))
+
+    def __mul__(self, other: int) -> _Node:
+        """
+        Multiply this expression by an integer.
+
+        Parameters
+        ----------
+        other : :class:`int`
+            Scale factor.
+        """
+        return self._scaled(index(other))
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other: int) -> _Node:
+        """
+        Divide this expression exactly by an integer.
+
+        Parameters
+        ----------
+        other : :class:`int`
+            Nonzero divisor.
+        """
+        return self._scaled(Fraction(1, index(other)))
+
+    def _scaled(self, factor: int | Fraction) -> _Node:
+        if self.op == _NodeOp.SCALE:
+            return self.args[0]._scaled(self.factor * factor)
+        if not factor or self.op == _NodeOp.ZERO:
+            return _ZERO
+        if factor == 1:
+            return self
+        return _Node(_NodeOp.SCALE, (self,), factor)
 
     def delay(self) -> _Node:
         """Delay this stream by one block."""
-        return _Node("D", (self,))
+        return _Node(_NodeOp.DELAY, (self,))
 
 
 def phases(count: int) -> tuple[_Node, ...]:
@@ -59,14 +106,15 @@ def phases(count: int) -> tuple[_Node, ...]:
     Returns
     -------
     :class:`tuple`
-        Sources supporting addition, subtraction and one-block delay.
+        Sources supporting addition, subtraction, integer scaling and
+        division, and one-block delay.
     """
     if count < 1:
         raise ValueError("count must be positive")
-    return tuple(_Node("source", (i,)) for i in range(count))
+    return tuple(_Node(_NodeOp.SOURCE, (i,)) for i in range(count))
 
 
-_ZERO = _Node("zero", ())
+_ZERO = _Node(_NodeOp.ZERO, ())
 
 
 def _prune_network(
@@ -75,27 +123,27 @@ def _prune_network(
     # Substitute compact ports without expanding shared adders or moving delays.
     @cache
     def prune(node: _Node) -> _Node:
-        if node.op == "source":
+        if node.op == _NodeOp.SOURCE:
             (index,) = node.args
             if not 0 <= index < len(sources):
                 raise ValueError(f"source {index} outside range of size {len(sources)}")
             return sources[index]
-        if node.op == "zero":
+        if node.op == _NodeOp.ZERO:
             return _ZERO
         left = prune(node.args[0])
-        if node.op == "D":
-            return _ZERO if left == _ZERO else left.delay()
+        if node.op in (_NodeOp.SCALE, _NodeOp.DELAY):
+            return _ZERO if left == _ZERO else replace(node, args=(left,))
         right = prune(node.args[1])
         if right == _ZERO:
             return left
-        if node.op == "+":
+        if node.op == _NodeOp.ADD:
             return right if left == _ZERO else left + right
         return _ZERO if left == right else left - right
 
     return tuple(prune(root) for root in roots)
 
 
-def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
+def _expand(node: _Node, size: int) -> dict[tuple[int, int], int | Fraction]:
     """
     Collect exact weights indexed by source and block delay.
 
@@ -111,18 +159,20 @@ def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
     :class:`dict`
         Nonzero polynomial coefficients.
     """
-    if node.op == "zero":
+    if node.op == _NodeOp.ZERO:
         return {}
-    if node.op == "source":
+    if node.op == _NodeOp.SOURCE:
         (index,) = node.args
         if not 0 <= index < size:
             raise ValueError(f"source {index} outside range of size {size}")
         return {(index, 0): 1}
     left = _expand(node.args[0], size)
-    if node.op == "D":
+    if node.op == _NodeOp.SCALE:
+        return {key: w * node.factor for key, w in left.items()}
+    if node.op == _NodeOp.DELAY:
         return {(i, d + 1): w for (i, d), w in left.items()}
     for key, weight in _expand(node.args[1], size).items():
-        left[key] = left.get(key, 0) + (weight if node.op == "+" else -weight)
+        left[key] = left.get(key, 0) + (weight if node.op == _NodeOp.ADD else -weight)
     return {key: w for key, w in left.items() if w}
 
 
@@ -131,15 +181,17 @@ def _wire(
 ) -> _Node:
     # Sources are in time order: all channels at lane 0, then at lane 1, etc.
     channels = len(sources) // width
-    if node.op == "source":
+    if node.op == _NodeOp.SOURCE:
         (channel,) = node.args
         if not 0 <= channel < channels:
             raise ValueError(f"source {channel} outside range of size {channels}")
         return sources[lane * channels + channel]
-    if node.op == "D":
+    if node.op == _NodeOp.DELAY:
         previous = _wire(node.args[0], sources, width, (lane - 1) % width)
         return previous.delay() if lane == 0 else previous
-    return _Node(node.op, tuple(_wire(arg, sources, width, lane) for arg in node.args))
+    return replace(
+        node, args=tuple(_wire(arg, sources, width, lane) for arg in node.args)
+    )
 
 
 def _transpose_network(
@@ -153,7 +205,7 @@ def _transpose_network(
     def visit(node: _Node) -> None:
         if node in postorder:
             return
-        if node.op == "source":
+        if node.op == _NodeOp.SOURCE:
             (index,) = node.args
             if not 0 <= index < len(sources):
                 raise ValueError(f"source {index} outside range of size {len(sources)}")
@@ -183,12 +235,14 @@ def _transpose_network(
         contribute(root, signal, sign)
     for node in reversed(postorder):
         signal, sign = signals[node]
-        if node.op == "D":
+        if node.op == _NodeOp.DELAY:
             contribute(node.args[0], signal.delay(), sign)
-        elif node.op in ("+", "-"):
+        elif node.op == _NodeOp.SCALE:
+            contribute(node.args[0], signal._scaled(node.factor), sign)
+        elif node.op in (_NodeOp.ADD, _NodeOp.SUBTRACT):
             left, right = node.args
             contribute(left, signal, sign)
-            contribute(right, signal, sign if node.op == "+" else -sign)
+            contribute(right, signal, sign if node.op == _NodeOp.ADD else -sign)
 
     return [signals.get(source, (_ZERO, 1)) for source in sources]
 
@@ -281,7 +335,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             zip(signals, self.branches, strict=True)
         ):
             if b in used and _expand(signal, len(ports) // up):
-                sources[b] = _Node("source", (len(branches),))
+                sources[b] = _Node(_NodeOp.SOURCE, (len(branches),))
                 branches.append((signal, taps))
         return replace(
             self,
@@ -481,7 +535,9 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         -------
         :class:`dict`
             Pre- and post-processing counts at one block per clock. A remaining
-            unary negation counts as a subtraction from zero.
+            unary negation counts as a subtraction from zero. If present,
+            ``scalers`` counts constant signal gains without assuming a hardware
+            implementation. Scaling branch coefficients is not a signal operation.
         """
         active = set(range(len(self.branches)))
         if taps is not None:
@@ -497,24 +553,32 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             counts = {"adders": 0, "subtracters": 0, "registers": 0}
 
             def visit(node: _Node) -> tuple | None:
-                if node.op == "source":
+                if node.op == _NodeOp.SOURCE:
                     index = node.args[0]
                     if post and index not in active:
                         return None
                     if post:
                         used.add(index)
-                    return ("source", index)
+                    return (node.op, index)
                 args = tuple(visit(child) for child in node.args)
                 if all(arg is None for arg in args):
                     return None
-                if node.op == "+" and None in args:
+                if node.op == _NodeOp.ADD and None in args:
                     return next(arg for arg in args if arg is not None)
-                if node.op == "-" and args[1] is None:
+                if node.op == _NodeOp.SUBTRACT and args[1] is None:
                     return args[0]
-                key = (node.op, frozenset(args) if node.op == "+" else args)
+                key = (node.op, frozenset(args) if node.op == _NodeOp.ADD else args)
+                if node.op == _NodeOp.SCALE:
+                    key = (node.op, args, node.factor)
+                    counts.setdefault("scalers", 0)
                 if not share or key not in seen:
                     counts[
-                        {"+": "adders", "-": "subtracters", "D": "registers"}[node.op]
+                        {
+                            _NodeOp.ADD: "adders",
+                            _NodeOp.SUBTRACT: "subtracters",
+                            _NodeOp.DELAY: "registers",
+                            _NodeOp.SCALE: "scalers",
+                        }[node.op]
                     ] += 1
                     seen.add(key)
                 return key
@@ -529,8 +593,10 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             "post": post,
         }
 
-    def _rows(self, length: int, symmetry: str) -> list[list[dict[int, int]]]:
-        # Each local tap is an integer linear form in *independent* FIR variables.
+    def _rows(
+        self, length: int, symmetry: str
+    ) -> list[list[dict[int, int | Fraction]]]:
+        # Each local tap is a rational linear form in independent FIR variables.
         branches = []
         for _, taps in self.branches:
             rows = []
@@ -561,8 +627,13 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         :class:`tuple`
             Branch impulse responses, including structural delays.
         """
+
+        def evaluate(row: dict[int, int | Fraction]) -> float:
+            value = sum(w * taps[i] for i, w in row.items())
+            return float(value) if isinstance(value, Fraction) else value
+
         return tuple(
-            tuple(sum(w * taps[i] for i, w in row.items()) for row in rows)
+            tuple(evaluate(row) for row in rows)
             for rows in self._rows(len(taps), "none")
         )
 
@@ -648,7 +719,7 @@ def _independent(n: int, length: int, symmetry: str) -> tuple[int, int]:
     return abs(offset) // 2, sign
 
 
-def _shape(rows: list[dict[int, int]]) -> tuple[int, int, str]:
+def _shape(rows: list[dict[int, int | Fraction]]) -> tuple[int, int, str]:
     active = [k for k, row in enumerate(rows) if row]
     if not active:
         return 0, 0, "zero"
@@ -659,6 +730,13 @@ def _shape(rows: list[dict[int, int]]) -> tuple[int, int, str]:
     if support == [{i: -v for i, v in row.items()} for row in reversed(support)]:
         return lo, hi, "odd"
     return lo, hi, "none"
+
+
+def _integer_row(row: dict[int, int | Fraction]) -> tuple[dict[int, int], int]:
+    # Clear denominators before building solver expressions. The resulting
+    # integer numerator lives on a grid finer than the prototype by this factor.
+    denominator = lcm(*(w.denominator for w in row.values()))
+    return {i: int(w * denominator) for i, w in row.items()}, denominator
 
 
 def ffa2(variant: Literal["+", "-"] = "+") -> FastFIR:
@@ -753,17 +831,20 @@ class FastFIRBoundSolver(_CoefficientBoundSolver):
         rows = algorithm._rows(self.length, self.symmetry)
         problem.BranchEndpoint = pyo.Var(pyo.Any, domain=pyo.Integers, dense=False)
         self._keys = []
+        scales = []
         for b, branch in enumerate(rows):
             for k, row in enumerate(branch):
                 var = problem.BranchEndpoint[b, k]
+                weights, denominator = _integer_row(row)
                 problem.constraints.add(
                     var
-                    == pyo.quicksum(w * problem.FilterTap[i] for i, w in row.items())
+                    == pyo.quicksum(
+                        w * problem.FilterTap[i] for i, w in weights.items()
+                    )
                 )
                 self._keys.append((b, k))
-        super().__init__(
-            problem, list(problem.BranchEndpoint.values()), [scale] * len(self._keys)
-        )
+                scales.append(scale * denominator)
+        super().__init__(problem, list(problem.BranchEndpoint.values()), scales)
 
     def get_bounds(self) -> dict[tuple[int, int], tuple[float, float]]:
         """
@@ -878,9 +959,10 @@ class FastFIRObjective(Objective):
                     continue
                 key = branch, k
                 var = block.tap[key]
+                weights, denominator = _integer_row(rows[k])
                 lower = upper = 0
                 terms = []
-                for i, w in rows[k].items():
+                for i, w in weights.items():
                     tap = coefficients[i]
                     lb, ub = (tap.value, tap.value) if tap.fixed else tap.bounds
                     if lb is None or ub is None:
@@ -890,19 +972,33 @@ class FastFIRObjective(Objective):
                     terms.append(w * tap)
                 if key in endpoints:
                     low, high = endpoints[key]
-                    scale = 2**fractional_bits
+                    scale = 2**fractional_bits * denominator
                     lower = max(lower, round(low * scale))
                     upper = min(upper, round(high * scale))
                     if lower > upper:
                         raise ValueError("inconsistent prototype and branch bounds")
+                # Binary SPT can absorb powers of two as shifts. Any odd
+                # denominator must divide the numerator exactly.
+                divisor = 1
+                if self.metric == "spt":
+                    binary_scale = denominator & -denominator
+                    divisor = denominator // binary_scale
+                    if divisor != 1:
+                        lower = -(-ceil(lower) // divisor)
+                        upper = floor(upper) // divisor
+                        if lower > upper:
+                            raise ValueError(
+                                "branch tap cannot be represented with binary SPT digits"
+                            )
+                    entries.append(
+                        (key, var, fractional_bits + binary_scale.bit_length() - 1)
+                    )
                 var.setlb(lower)
                 var.setub(upper)
                 if lower == upper:
                     var.fix(lower)
-                block.constraints.add(var == pyo.quicksum(terms))
-                if self.metric == "spt":
-                    entries.append((key, var, fractional_bits))
-                else:
+                block.constraints.add(divisor * var == pyo.quicksum(terms))
+                if self.metric != "spt":
                     used = block.used[key]
                     block.constraints.add(var >= lower * used)
                     block.constraints.add(var <= upper * used)
