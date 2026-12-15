@@ -115,7 +115,8 @@ exact shared selections, without an implicit output multiplier. The gain
 compensation hardware is excluded from cost, as in single-filter designs.
 
 See :ref:`sphx_glr_examples_jointfir.py` for an executable example and a denser
-frequency-grid check.
+frequency-grid check. :ref:`sphx_glr_examples_jointnyquist.py` compares shared
+and separately optimized taps for half-band and fourth-band Nyquist filters.
 
 Partial sharing
 ^^^^^^^^^^^^^^^
