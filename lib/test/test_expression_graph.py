@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from fird.expression import FIRDelay
-from fird.fastfir import ffa2
+from fird.fastfir import FastFIR, ffa2, phases
 from fird.joint import FIRCoefficients, FIRView
 from fird.multirate import MultirateSignal
 
@@ -103,13 +103,31 @@ def test_composed_fastfir_graph_rendering(fanout: bool) -> None:
         for group in root.findall(".//s:g[@class='node']", ns)
     ]
     assert {f"x{i}" for i in range(4)} | {f"y{i}" for i in range(4)} <= set(labels)
-    assert labels.count("((E0(z) + E1(z)) - (E2(z) + E3(z)))") == 1
+    assert labels.count("E0(z) + E1(z) - E2(z) - E3(z)") == 1
     assert sum("E" in label for label in labels) == 9
     assert labels.count("+") == 20
     assert labels.count("z\N{MINUS SIGN}1") == 4
     assert ("" in labels) == fanout  # Junction points have no text.
     signs = root.findall(".//s:g[@class='edge']/s:text", ns)
     assert sum(sign.text == "\N{MINUS SIGN}" for sign in signs) == 10
+
+
+def test_fastfir_coefficient_label_precedence() -> None:
+    pytest.importorskip("graphviz")
+    a, b = phases(2)
+    branches = (
+        (a, a + (b - a)),
+        (b, 2 * (a + b) - (a - b).delay()),
+        (a, (-2 * b).delay()),
+        (b, a - ((a + b) - 2 * (a - b))),
+    )
+    graph = FastFIR(2, branches, (a, b)).to_graphviz().source
+    e0, e1 = (f"E<SUB>{i}</SUB>(z)" for i in range(2))
+    delay = "z<SUP>\N{MINUS SIGN}1</SUP>"
+    assert f"label=<{e0} + {e1} - {e0}>" in graph
+    assert f"label=<2 &#215; ({e0} + {e1}) - {delay} ({e0} - {e1})>" in graph
+    assert f"label=<{delay} &#215; -2 &#215; {e1}>" in graph
+    assert f"label=<{e0} - {e0} - {e1} + 2 &#215; ({e0} - {e1})>" in graph
 
 
 def test_parallel_subtraction_has_common_input_and_signed_sum() -> None:

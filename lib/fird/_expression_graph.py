@@ -188,18 +188,29 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
     edge, finish = _connections(graph, fanout_nodes)
     node, _ = _blocks(graph, edge)
 
-    def taps(expr: "_Node") -> str:
+    def taps(
+        expr: "_Node", *, group_sum: bool = False, subtracted: bool = False
+    ) -> str:
         if expr.op == _NodeOp.ZERO:
             return "0"
         if expr.op == _NodeOp.SOURCE:
             return f"E<SUB>{expr.args[0]}</SUB>(z)"
         if expr.op == _NodeOp.DELAY:
-            return f"z<SUP>{_MINUS}1</SUP> {taps(expr.args[0])}"
+            child = expr.args[0]
+            # Make the product explicit before a (possibly negative) scale factor.
+            separator = " &#215; " if child.op == _NodeOp.SCALE else " "
+            return f"z<SUP>{_MINUS}1</SUP>{separator}{taps(child, group_sum=True)}"
         if expr.op == _NodeOp.SCALE:
-            return f"({expr.factor} &#215; {taps(expr.args[0])})"
+            return f"{expr.factor} &#215; {taps(expr.args[0], group_sum=True)}"
         left, right = expr.args
-        symbol = "+" if expr.op == _NodeOp.ADD else "-"
-        return f"({taps(left)} {symbol} {taps(right)})"
+        # The caller emits the first term's sign. Carry it through the sum,
+        # reversing it only on the right of a subtraction.
+        subtract_right = subtracted != (expr.op == _NodeOp.SUBTRACT)
+        symbol = "-" if subtract_right else "+"
+        lhs = taps(left, subtracted=subtracted)
+        rhs = taps(right, subtracted=subtract_right)
+        label = f"{lhs} {symbol} {rhs}"
+        return f"({label})" if group_sum else label
 
     @cache
     def draw(expr: "_Node", sources: tuple[str, ...]) -> str:
