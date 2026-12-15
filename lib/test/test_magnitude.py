@@ -101,6 +101,38 @@ def test_weighted_magnitude_minimax_in_amplitude_units() -> None:
     assert designer.objective_value == pytest.approx(4 / 3, abs=3e-7)
 
 
+def test_minimax_keeps_feasible_upper_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A constant magnitude of two achieves the initial upper bound of one.
+    # Every tighter trial is infeasible.
+    designer = _designer(0, MagnitudeMinimaxObjective([0, 1], [1, 3]))
+    backend = designer._magnitude
+    designer.problem.dual = pyo.Suffix(direction=pyo.Suffix.IMPORT)
+    feasible = backend._feasible
+    accepted = False
+
+    def solve_trial(*args: object, **kwargs: object) -> SolverResults:
+        nonlocal accepted
+        result = feasible(*args, **kwargs)
+        if pyo.check_optimal_termination(result) and not accepted:
+            accepted = True
+        else:
+            # A rejected refinement can leave intermediate variable values;
+            # a repeat solve at the numerical boundary need not succeed.
+            backend.model.Autocorrelation[0].set_value(0)
+            result.solver.termination_condition = pyo.TerminationCondition.infeasible
+        return result
+
+    monkeypatch.setattr(backend, "_feasible", solve_trial)
+    result = designer.solve()
+    pyo.assert_optimal_termination(result)
+    np.testing.assert_allclose(designer.get_impulse_response(), [2])
+    assert result.problem.lower_bound <= designer.objective_value <= 1
+    assert result.problem.upper_bound == pytest.approx(1)
+    assert all(
+        row in designer.problem.dual for row in designer.problem.error_bounds.values()
+    )
+
+
 def test_minimax_conversion_and_magnitude_masks() -> None:
     f = np.linspace(0, 1, 41)
     objective = MagnitudeMinimaxObjective(f, lambda f: 1 + 0 * f, weights=2)
@@ -112,6 +144,41 @@ def test_minimax_conversion_and_magnitude_masks() -> None:
     np.testing.assert_allclose(np.abs(designer.frequency_response(f)), 1.05, atol=2e-6)
     with pytest.raises(ValueError, match="nonnegative"):
         objective.to_constraint(-1)
+
+
+@pytest.mark.parametrize("retry_succeeds", [True, False])
+def test_minimax_optimal_without_primal(
+    monkeypatch: pytest.MonkeyPatch, retry_succeeds: bool
+) -> None:
+    designer = _designer(0, MagnitudeMinimaxObjective([0], 2))
+    solver = pyo.SolverFactory("highs")
+    solve = solver.solve
+    empty_results = 0
+
+    def omit_primal(*args: object, **kwargs: object) -> SolverResults:
+        nonlocal empty_results
+        result = solve(*args, **kwargs)
+        # Drop the exact-target solution after a looser trial has populated
+        # the model. Those earlier variable values are not a new incumbent.
+        if designer.problem.Autocorrelation[0].value is not None and (
+            empty_results == 0 or not retry_succeeds
+        ):
+            pyo.assert_optimal_termination(result)
+            result.solution.clear()
+            empty_results += 1
+        return result
+
+    monkeypatch.setattr(solver, "solve", omit_primal)
+    result = designer.solve(solver)
+    if retry_succeeds:
+        assert empty_results == 1
+        pyo.assert_optimal_termination(result)
+        np.testing.assert_allclose(designer.get_impulse_response(), [2])
+    else:
+        assert empty_results == 2
+        assert result.solver.termination_condition == pyo.TerminationCondition.error
+        with pytest.raises(ValueError, match="successfully"):
+            designer.get_impulse_response()
 
 
 def test_global_positivity_checks_stationary_points() -> None:
