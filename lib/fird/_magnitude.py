@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from numpy.polynomial import Chebyshev
 from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+from pyomo.core.base.constraint import ConstraintData
 from pyomo.core.expr.numeric_expr import NumericValue
 from pyomo.opt import OptSolver, SolverResults, TerminationCondition
 from scipy.signal import minimum_phase
@@ -546,11 +547,24 @@ class _MagnitudeDesign:
         solve_options: dict,
     ) -> SolverResults:
         model = self.model
+
+        def solve_trial() -> SolverResults:
+            result = solver.solve(
+                model, tee=progress.tee, load_solutions=False, **solve_options
+            )
+            # With no primal to load, the model can still hold coefficients
+            # from an earlier trial. They do not establish feasibility here.
+            if pyo.check_optimal_termination(result) and not len(result.solution):
+                result.solver.status = pyo.SolverStatus.error
+                result.solver.termination_condition = TerminationCondition.error
+                result.solver.message = (
+                    "Solver reported optimal termination without a primal solution"
+                )
+            return result
+
         for _ in range(100):
             with _solver_scaling(model, objective_scale, constraint_scale):
-                result = solver.solve(
-                    model, tee=progress.tee, load_solutions=False, **solve_options
-                )
+                result = solve_trial()
                 # Repeated changes to nearly active bisection masks can leave
                 # HiGHS with an ill-conditioned reusable simplex basis. Retry
                 # from a fresh instance without changing the configured solver.
@@ -559,12 +573,7 @@ class _MagnitudeDesign:
                     TerminationCondition.error,
                 ):
                     solver.set_instance(model)
-                    result = solver.solve(
-                        model,
-                        tee=progress.tee,
-                        load_solutions=False,
-                        **solve_options,
-                    )
+                    result = solve_trial()
             if not pyo.check_optimal_termination(result):
                 return result
             model.solutions.load_from(result)
@@ -600,19 +609,17 @@ class _MagnitudeDesign:
             for variable, value in zip(variables.values(), component, strict=True):
                 variable.set_value(float(value))
 
-    def _set_error(self, rows: Sequence[NumericValue], bound: float) -> None:
-        self.model.error_bounds.clear()
+    def _set_error(self, rows: Sequence[ConstraintData], bound: float) -> None:
         spec = self.specification
-        for power, target, weight in zip(
+        for row, target, weight in zip(
             rows,
             spec.desired_values,
             spec.weights,
             strict=True,
         ):
-            self.model.error_bounds.add(
-                power >= float(max(0, target - bound / weight) ** 2)
-            )
-            self.model.error_bounds.add(power <= float((target + bound / weight) ** 2))
+            lower = float(max(0, target - bound / weight) ** 2)
+            upper = float((target + bound / weight) ** 2)
+            row.set_value((lower, row.body, upper))
 
     def _recover_linked_taps(self) -> tuple[np.ndarray, np.ndarray]:
         native = np.array([pyo.value(v) for v in self.model.Coefficients.values()])
@@ -707,7 +714,13 @@ class _MagnitudeDesign:
                 )
 
             if self.minimax:
-                rows = _power_rows(self.model, self.specification.frequencies)
+                # Keep the same rows throughout bisection so that imported
+                # constraint suffixes still refer to the accepted solution.
+                self.model.error_bounds.clear()
+                rows = [
+                    self.model.error_bounds.add(power >= 0)
+                    for power in _power_rows(self.model, self.specification.frequencies)
+                ]
                 lower, upper = 0.0, 1.0
                 for _ in range(60):
                     self._set_error(rows, upper)
@@ -722,25 +735,32 @@ class _MagnitudeDesign:
                     upper *= 2
                 else:
                     return result
+                # Keep the globally checked solution with its feasible bound.
+                # Later positivity refinements can load intermediate solutions
+                # even when the trial ultimately proves infeasible.
+                upper_solution = self.model.solutions[0]
                 # First test zero, so exact targets do not acquire a ripple.
                 trial = 0.0
                 for _ in range(80):
                     self._set_error(rows, trial)
-                    result = feasible()
-                    if pyo.check_optimal_termination(result):
+                    trial_result = feasible()
+                    if pyo.check_optimal_termination(trial_result):
                         upper = trial
+                        result = trial_result
+                        upper_solution = self.model.solutions[0]
                     elif (
-                        result.solver.termination_condition
+                        trial_result.solver.termination_condition
                         == TerminationCondition.infeasible
                     ):
                         lower = trial
                     else:
-                        return result
+                        return trial_result
                     if upper - lower <= 1e-7 * max(1, upper):
                         break
                     trial = (lower + upper) / 2
                 self._set_error(rows, upper)
-                result = feasible()
+                self.model.solutions.solutions[:] = [upper_solution]
+                self.model.solutions.select(0)
             else:
                 result = feasible()
             if not pyo.check_optimal_termination(result):
