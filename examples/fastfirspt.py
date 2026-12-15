@@ -10,7 +10,7 @@ The coefficient optimization follows :ref:`ref-gustafsson-wanhammar2004-polyphas
 who minimize the number of signed-power-of-two terms in the implemented branches.
 """
 
-# sphinx_gallery_tags = ["Fixed-point", "Coefficient bounds", "Signed power of two"]
+# sphinx_gallery_tags = ["Fast FIR", "Fixed-point", "Coefficient bounds", "Signed power of two"]
 
 import matplotlib.pyplot as plt
 import numpy as np
