@@ -188,6 +188,8 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
     node, _ = _blocks(graph, edge)
 
     def taps(expr: "_Node") -> str:
+        if expr.op == "zero":
+            return "0"
         if expr.op == "source":
             return f"E<SUB>{expr.args[0]}</SUB>(z)"
         if expr.op == "D":
@@ -197,6 +199,8 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
 
     @cache
     def draw(expr: "_Node", sources: tuple[str, ...]) -> str:
+        if expr.op == "zero":
+            return node("0", shape="plaintext")
         if expr.op == "source":
             return sources[expr.args[0]]
         if expr.op == "D":

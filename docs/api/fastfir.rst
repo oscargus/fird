@@ -38,13 +38,33 @@ per implemented tap, not adders in an optimized shared multiplier network.
 only; provide solved taps to prune zero branches. A coefficient-phase sum is
 computed at design time, not by a run-time pre-adder.
 
-:func:`~fird.fastfir.ffa2_transposed` also accepts ``"+"`` (the default) and
-``"-"``. Both place the block delay on the input side. The sum form uses two
+Use ``ffa2().transpose()`` for the transposed sum form or
+``ffa2("-").transpose()`` for the transposed difference form.
+Both place the block delay on the input side. The sum form uses two
 input subtracters and two output adders; the difference form uses two input
 adders, one output adder and one output subtracter.
 :func:`~fird.fastfir.ffa3` processes three samples per block using six
 subfilters. See equations (9.11) and (9.8) of :ref:`ref-parhi1999-parallel`
 for the transposed sum form and the three-parallel algorithm, respectively.
+
+:meth:`~fird.fastfir.FastFIR.transpose` transposes the parallel structure
+around the branch FIR filters, **not the filters themselves**. A direct-form
+branch stays direct-form; a transposed-form branch stays transposed-form.
+The method also works on custom and composed realizations. For example:
+
+.. code-block:: python
+
+    from fird.fastfir import ffa3
+
+    transposed = ffa3().transpose()
+    transposed.verify()
+
+The original output network now drives the subfilters: each fan-out becomes
+a sum and each sum becomes a fan-out, with subtraction signs and block delays
+retained on the reversed paths. In this example both word delays move to the
+input side. The phase ports are connected in reverse order on both sides so
+that samples still enter and leave in causal order. Branch order and branch
+coefficients are unchanged.
 
 Recursive parallel structures
 -----------------------------

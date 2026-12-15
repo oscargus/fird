@@ -24,7 +24,6 @@ __all__ = [
     "FastFIRBoundSolver",
     "FastFIRObjective",
     "ffa2",
-    "ffa2_transposed",
     "ffa3",
     "phases",
 ]
@@ -65,6 +64,9 @@ def phases(count: int) -> tuple[_Node, ...]:
     return tuple(_Node("source", (i,)) for i in range(count))
 
 
+_ZERO = _Node("zero", ())
+
+
 def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
     """
     Collect exact weights indexed by source and block delay.
@@ -81,6 +83,8 @@ def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
     :class:`dict`
         Nonzero polynomial coefficients.
     """
+    if node.op == "zero":
+        return {}
     if node.op == "source":
         (index,) = node.args
         if not 0 <= index < size:
@@ -110,6 +114,57 @@ def _wire(
     return _Node(node.op, tuple(_wire(arg, sources, width, lane) for arg in node.args))
 
 
+def _transpose_network(
+    roots: Sequence[_Node],
+    drives: Sequence[tuple[_Node, int]],
+    sources: Sequence[_Node],
+) -> list[tuple[_Node, int]]:
+    # Visit a shared operation once, but propagate both edges of x + x.
+    postorder: dict[_Node, None] = {}
+
+    def visit(node: _Node) -> None:
+        if node in postorder:
+            return
+        if node.op == "source":
+            (index,) = node.args
+            if not 0 <= index < len(sources):
+                raise ValueError(f"source {index} outside range of size {len(sources)}")
+        else:
+            for child in node.args:
+                visit(child)
+        postorder[node] = None
+
+    # Keep a sign on each wire so a subtraction doesn't introduce a separate
+    # negator before a sum, a delay, or a scalar subfilter.
+    signals: dict[_Node, tuple[_Node, int]] = {}
+
+    def contribute(node: _Node, signal: _Node, sign: int) -> None:
+        if node not in signals:
+            signals[node] = (signal, sign)
+            return
+        previous, polarity = signals[node]
+        if polarity == sign:
+            signals[node] = (previous + signal, sign)
+        elif polarity == 1:
+            signals[node] = (previous - signal, 1)
+        else:
+            signals[node] = (signal - previous, 1)
+
+    for root, (signal, sign) in zip(roots, drives, strict=True):
+        visit(root)
+        contribute(root, signal, sign)
+    for node in reversed(postorder):
+        signal, sign = signals[node]
+        if node.op == "D":
+            contribute(node.args[0], signal.delay(), sign)
+        elif node.op in ("+", "-"):
+            left, right = node.args
+            contribute(left, signal, sign)
+            contribute(right, signal, sign if node.op == "+" else -sign)
+
+    return [signals.get(source, (_ZERO, 1)) for source in sources]
+
+
 @dataclass(frozen=True)
 class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     """
@@ -129,6 +184,50 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     parallelism: int
     branches: tuple[tuple[_Node, _Node], ...]
     outputs: tuple[_Node, ...]
+
+    def transpose(self) -> FastFIR:
+        """
+        Transpose the parallel fast FIR structure, not its branch FIR filters.
+
+        This reverses signal flow through the pre- and post-processing
+        networks and exchanges their roles. It does not change the direct
+        or transposed implementation form of any branch filter.
+
+        Returns
+        -------
+        :class:`FastFIR`
+            A realization with the same causal phase order and branch
+            coefficients. Block delays move with their respective networks.
+        """
+        inputs = phases(self.parallelism)
+        if len(self.outputs) != self.parallelism:
+            raise ValueError("expected one output per phase")
+        # A causal polyphase convolution matrix equals its transpose with
+        # both phase axes reversed. Branch indices are not phase indices.
+        sites = phases(len(self.branches))
+        branch_inputs = _transpose_network(
+            self.outputs, [(x, 1) for x in reversed(inputs)], sites
+        )
+        drives = [
+            (source, sign)
+            for source, (_, sign) in zip(sites, branch_inputs, strict=True)
+        ]
+        outputs = _transpose_network(
+            [signal for signal, _ in self.branches], drives, inputs
+        )
+        return FastFIR(
+            self.parallelism,
+            tuple(
+                (signal, taps)
+                for (signal, _), (_, taps) in zip(
+                    branch_inputs, self.branches, strict=True
+                )
+            ),
+            tuple(
+                signal if sign == 1 else _ZERO - signal
+                for signal, sign in reversed(outputs)
+            ),
+        )
 
     def compose(self, inner: FastFIR) -> FastFIR:
         """
@@ -464,37 +563,6 @@ def ffa2(variant: Literal["+", "-"] = "+") -> FastFIR:
         ((even, even), (odd, odd), (mix, mix)),
         (a + b.delay(), output),
     )
-
-
-def ffa2_transposed(variant: Literal["+", "-"] = "+") -> FastFIR:
-    """
-    Construct the transposed two-parallel sum or difference architecture.
-
-    Parameters
-    ----------
-    variant : {"+", "-"}, default: "+"
-        Select the sum or difference of the coefficient phases for the
-        combined branch, as in :func:`ffa2`. The sum form is equation (9.11)
-        of :ref:`ref-parhi1999-parallel`; the difference form applies the
-        same transposition to equation (6) of
-        :ref:`ref-gustafsson-wanhammar2004-polyphase`.
-
-    Returns
-    -------
-    :class:`FastFIR`
-        Three branches with one input-side block delay.
-    """
-    even, odd = phases(2)
-    a, b, combined = phases(3)
-    if variant == "+":
-        branches = ((odd - even, even), (odd.delay() - even, odd), (even, even + odd))
-        outputs = (combined + b, combined + a)
-    elif variant == "-":
-        branches = ((odd + even, even), (odd.delay() + even, odd), (even, even - odd))
-        outputs = (b + combined, a - combined)
-    else:
-        raise ValueError("variant must be '+' or '-'")
-    return FastFIR(2, branches, outputs)
 
 
 def ffa3() -> FastFIR:

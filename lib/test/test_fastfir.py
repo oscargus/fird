@@ -12,7 +12,6 @@ from fird.fastfir import (
     FastFIRBoundSolver,
     FastFIRObjective,
     ffa2,
-    ffa2_transposed,
     ffa3,
     phases,
 )
@@ -25,24 +24,53 @@ def test_difference_preset() -> None:
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1])[2] == (-1, 0, 1)
 
 
-def test_transposed_variant_coefficients() -> None:
-    taps = (1, 2, 3, 3, 2, 1)
-    assert ffa2_transposed() == ffa2_transposed("+")
-    for variant in ("+", "-"):
-        expected = ffa2(variant).branch_coefficients(taps)
-        assert ffa2_transposed(variant).branch_coefficients(taps) == expected
+@pytest.mark.parametrize(
+    "algorithm", [ffa2(), ffa2("-"), ffa3(), ffa3().compose(ffa2("-").transpose())]
+)
+def test_transpose(algorithm: FastFIR) -> None:
+    transposed = algorithm.transpose()
+    transposed.verify()
+    transposed.transpose().verify()
+    assert [h for _, h in transposed.branches] == [h for _, h in algorithm.branches]
+    original = algorithm.processing_counts()
+    counts = transposed.processing_counts()
+    assert counts["pre"]["registers"] == original["post"]["registers"]
+    assert counts["post"]["registers"] == original["pre"]["registers"]
+
+
+def test_transpose_shared_three_phase_network() -> None:
+    # Reverse shared nodes, not independently expanded phase polynomials.
+    transposed = ffa3().transpose()
+    assert transposed.processing_counts() == {
+        "pre": {"adders": 1, "subtracters": 3, "registers": 2},
+        "post": {"adders": 4, "subtracters": 2, "registers": 0},
+    }
+    transposed.compose(ffa2()).verify()
+
+
+def test_transpose_unused_and_negative_paths() -> None:
+    (x,) = phases(1)
+    a, b, _ = phases(3)
+    # Two branches share -x, with a repeated operand and an unused third branch.
+    minus_x = x - (x + x)
+    algorithm = FastFIR(1, ((minus_x, x), (minus_x, x + x), (x, x)), (a - b,))
+    algorithm.verify()
+    transposed = algorithm.transpose()
+    transposed.verify()
+    transposed.transpose().verify()
+    assert transposed.processing_counts()["pre"]["adders"] == 0
 
 
 @pytest.mark.parametrize(
     ("algorithm", "parallelism", "branches", "pre", "post"),
     [
-        (ffa2_transposed(), 2, 3, (0, 2, 1), (2, 0, 0)),
-        (ffa2_transposed("-"), 2, 3, (2, 0, 1), (1, 1, 0)),
+        (ffa2().transpose(), 2, 3, (0, 2, 1), (2, 0, 0)),
+        (ffa2("-").transpose(), 2, 3, (2, 0, 1), (1, 1, 0)),
         (ffa3(), 3, 6, (3, 0, 0), (1, 6, 2)),
         (ffa2().compose(ffa2()), 4, 9, (5, 0, 0), (5, 10, 4)),
         (ffa2().compose(ffa3()), 6, 18, (12, 0, 0), (6, 24, 7)),
         (ffa3().compose(ffa2()), 6, 18, (12, 0, 0), (8, 24, 8)),
-        (ffa2_transposed().compose(ffa2("-")), 4, 9, (0, 7, 1), (10, 3, 3)),
+        (ffa2().transpose().compose(ffa2("-")), 4, 9, (0, 7, 1), (10, 3, 3)),
         (ffa2().compose(ffa2()).compose(ffa2()), 8, 27, (19, 0, 0), (19, 38, 13)),
     ],
 )
@@ -160,6 +188,7 @@ def test_identity_restricted_to_symmetric_prototype() -> None:
     a, b, c = phases(3)
     algorithm = FastFIR(2, ((x, x), (y, x), (x + y, x + x)), (a + b.delay(), c - a - b))
     algorithm.verify(2, "even")
+    algorithm.transpose().verify(2, "even")
     with pytest.raises(ValueError, match="transfer residual"):
         algorithm.verify(2, "none")
 
@@ -185,8 +214,6 @@ def test_fastfir_invalid_prototype_dimensions() -> None:
 def test_fastfir_unrecognized_options() -> None:
     with pytest.raises(ValueError, match="variant must be"):
         ffa2("sum")
-    with pytest.raises(ValueError, match="variant must be"):
-        ffa2_transposed("sum")
     with pytest.raises(ValueError, match="unknown branch cost"):
         FastFIRObjective(ffa2(), metric="adders")
     with pytest.raises(ValueError, match="unknown subfilter form"):
