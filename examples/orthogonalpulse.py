@@ -25,7 +25,7 @@ from fird.objective import PiecewiseLinearObjective, RootRaisedCosineLinearObjec
 # %%
 # Minimize peak stopband power. In gain-normalized units the ideal passband
 # height is one. Leave a small positive margin at the sampled frequencies:
-# a signed Nyquist response that becomes negative cannot be a power spectrum.
+# a negative zero-phase amplitude cannot be a power spectrum.
 order = 15
 rolloff = 0.35
 edge = (1 + rolloff) / 2

@@ -7,7 +7,6 @@ Simple lowpass filter design
 # sphinx_gallery_tags = ["Minimax"]
 
 import matplotlib.pyplot as plt
-from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
@@ -17,20 +16,26 @@ from fird.objective import PiecewiseLinearObjective
 o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 d = FIRDesigner(30, o)
 d.solve()
-h30 = d.get_impulse_response()
-fig = freqz_fir(h30, freq_unit="fs", fs=2)
-fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
-o.plot(fig.axes[0], plot_db=True, plot_range=True)
+fig, (mag_ax, phase_ax) = plt.subplots(2, 1, sharex=True, layout="constrained")
+d.plot_frequency_response(mag_ax, mode="db")
+mag_ax.set_ylabel("Magnitude (dB)")
+d.plot_frequency_response(phase_ax, mode="phase")
+phase_ax.set_ylabel("Phase (rad)")
+phase_ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(mag_ax, plot_db=True, plot_range=True)
 plt.show()
 
 # %%
 # Increase the filter order to 31.
 d = FIRDesigner(31, o)
 d.solve()
-h31 = d.get_impulse_response()
-fig = freqz_fir(h31, freq_unit="fs", fs=2)
-fig.axes[-1].set_xlabel("Normalized frequency (Nyquist = 1)")
-o.plot(fig.axes[0], plot_db=True, plot_range=True)
+fig, (mag_ax, phase_ax) = plt.subplots(2, 1, sharex=True, layout="constrained")
+d.plot_frequency_response(mag_ax, mode="db")
+mag_ax.set_ylabel("Magnitude (dB)")
+d.plot_frequency_response(phase_ax, mode="phase")
+phase_ax.set_ylabel("Phase (rad)")
+phase_ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+o.plot(mag_ax, plot_db=True, plot_range=True)
 plt.show()
 
 # %%

@@ -3,21 +3,21 @@ r"""
 Desensitized half-band FIR with SPTs
 ====================================
 
-Keep :math:`\left(1+z\right)\left(1+z^{-1}\right)` as an exact factor
+Keep :math:`\left(1+z^{-1}\right)\left(1+z^{-1}\right)` as an exact factor
 and minimize the number of signed-power-of-two (SPT) terms in the remaining
 symmetric FIR. This illustrates the Nyquist-zero factorization discussed in
 :ref:`ref-willson2010`. The factor has a double zero at Nyquist, so changing
 the quantized coefficients of the remaining filter cannot move that zero.
 """
 
-# sphinx_gallery_tags = ["Multistage", "Fixed-point", "Signed power of two"]
+# sphinx_gallery_tags = ["Multistage", "Fixed-point", "Coefficient bounds", "Signed power of two"]
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 from scipy.signal import freqz
 
-from fird.bound import Bound
+from fird.bound import Bound, BoundSolver
 from fird.constraint import NyquistConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.objective import SPTTermObjective
@@ -38,29 +38,42 @@ stop_edge = 1 - pass_edge
 specification = PiecewiseLinearConstraint(
     [0, pass_edge, stop_edge, 1], [1, 1, 0, 0], [0.04, 0.04], points=65
 )
-residual_bounds = Bound(lower=-0.5, upper=0.5)
-designer = FIRDesigner(
+# %%
+# Within the original tap limits, minimize and maximize each independent
+# residual coefficient on the design grid subject to both cascade constraints.
+fractional_bits = 8
+total_constraints = [specification, NyquistConstraint(2)]
+bound_solver = BoundSolver(
     residual_order,
-    SPTTermObjective(),
-    total_constraints=[specification, NyquistConstraint(2)],
+    total_constraints=total_constraints,
     cascade_filter=factor,
-    fractional_bits=8,
-    bounds=residual_bounds,
+    fractional_bits=fractional_bits,
+    bounds=Bound(lower=-0.5, upper=0.5),
     unity_gain=True,
 )
+for result in bound_solver.solve():
+    pyo.assert_optimal_termination(result)
+residual_bounds = bound_solver.to_bound()
 
 # %%
-# These are the digit choices allowed by the residual tap box alone, before
-# enforcing the half-band and response constraints.
+# These digit choices reflect the tightened interval for each residual tap.
 fig, ax = plt.subplots(layout="constrained")
-residual_bounds.plot_digit_options(
-    ax, whole=False, fractional_bits=8, num_coefficients=residual_order // 2 + 1
-)
+residual_bounds.plot_digit_options(ax, whole=False, fractional_bits=fractional_bits)
 ax.set_title("Residual tap digit options")
 plt.show()
 
 # %%
-# Reconstruct the physical product from the optimized residual taps.
+# Use the computed bounds to build the SPT model. Keep both cascade
+# constraints: individually feasible tap values need not be feasible together.
+designer = FIRDesigner(
+    residual_order,
+    SPTTermObjective(),
+    total_constraints=total_constraints,
+    cascade_filter=factor,
+    fractional_bits=fractional_bits,
+    bounds=residual_bounds,
+    unity_gain=True,
+)
 pyo.assert_optimal_termination(designer.solve())
 residual_taps = designer.get_impulse_response()
 taps = np.convolve(factor, residual_taps)
@@ -84,7 +97,9 @@ print(
 print(f"Dense-grid stopband peak: {max(abs(amplitude[frequency >= stop_edge])):.5f}")
 
 fig, ax = plt.subplots(layout="constrained")
-ax.plot(frequency, amplitude, label="Factored half-band FIR")
+designer.plot_frequency_response(
+    ax, frequency, mode="signed", reference_delay=center, label="Factored half-band FIR"
+)
 specification.plot(ax, zero_phase=True, deviation_line="r--")
 ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Zero-phase amplitude")
 ax.legend()

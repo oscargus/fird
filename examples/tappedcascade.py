@@ -30,7 +30,7 @@ from fird.structures import tapped_cascade
 #    H(z) = a_0 z^{-2d} + a_1 z^{-d} P(z) + a_2 \left[P(z)\right]^2.
 #
 # With a supplied subfilter the three branch responses are known. Only the
-# scalar multipliers vary, so fitting signed amplitude is a linear program.
+# scalar multipliers vary, so fitting zero-phase amplitude is a linear program.
 subfilter = np.array([1, 4, 6, 4, 1]) / 16
 delay = len(subfilter) // 2
 pass_edge, stop_edge = 0.25, 0.55
@@ -69,7 +69,7 @@ result = joint.solve(
 pyo.assert_optimal_termination(result)
 
 # %%
-# Compare signed passband error and stopband peak on a separate dense grid.
+# Compare peak passband error in zero-phase amplitude and peak stopband magnitude on a separate dense grid.
 # These checks are not continuous-frequency guarantees. The plotted magnitude
 # includes the unconstrained transition band. The dashed line marks the
 # passband target; the zero stopband target is not visible in decibels.
@@ -83,7 +83,7 @@ for label, design in [("Supplied subfilter", fixed), ("Joint design", joint)]:
     peak = np.max(np.abs(response[frequency >= stop_edge]))
     print(f"{label}: passband error {ripple:.5f}, stopband peak {peak:.5f}")
     print("Outer weights:", [float(design.get_coefficients(w)[0]) for w in weights])
-    ax.plot(frequency, 20 * np.log10(np.maximum(abs(response), 1e-8)), label=label)
+    design.plot_frequency_response("total", frequency, ax=ax, mode="db", label=label)
 print("Joint subfilter:", joint.get_impulse_response("stage"))
 error.plot(ax, plot_db=True, desired_line="k--", plot_range=True)
 ax.set(

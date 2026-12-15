@@ -31,7 +31,7 @@ Response, error, and taps
   evaluate specific points in the axis units. Pass ``fs=None`` for local
   Nyquist units or a numeric ``fs`` for Hz. Choose ``mode="magnitude"``, ``"db"``, ``"power"``,
   ``"phase"``, or ``"signed"``. For unwrapped phase, plot disjoint bands in
-  separate calls. Signed amplitude requires a reference delay that makes the
+  separate calls. Zero-phase amplitude requires a reference delay that makes the
   compensated response real. A dense plot is not a continuous-frequency
   certificate.
 * **Error:** ``plot_response_error()`` compares the gain-normalized response
@@ -77,6 +77,10 @@ Response :doc:`objectives <api/objective>` and :doc:`constraints <api/constraint
 that implement ``plot()`` show their target or limits without requiring a
 solved designer. Match the view to the specification: for example, use
 ``mode="power"`` for a designed response overlaid on a power target.
+For a :class:`~fird.constraint.LinearConstraint`, use ``zero_phase=True``
+with a zero-phase amplitude response. A zero-target stopband then shows both
+negative and positive limits. The default magnitude view instead shows
+limits from zero to the allowed deviation.
 For a sampled complex error bound, ``limit.plot_region(index, ax=ax)``
 draws the feasible region at one sample in the complex plane rather than
 against frequency.

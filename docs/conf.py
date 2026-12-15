@@ -34,7 +34,6 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3/", None),
     "matplotlib": ("https://matplotlib.org/stable/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
-    "mplsignal": ("https://mplsignal.readthedocs.io/en/stable/", None),
     "pyomo": ("https://pyomo.readthedocs.io/en/stable/", None),
     "apytypes": ("https://apytypes.org/", None),
     "graphviz": ("https://graphviz.readthedocs.io/en/stable/", None),

@@ -13,7 +13,6 @@ uses the same bounds and starts from the preceding solution.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from mplsignal import freqz_fir
 
 from fird.bound import BoundSolver
 from fird.designer import FIRDesigner
@@ -111,15 +110,8 @@ for designer, label in [
     (spt, "SPT"),
     (complexity, "Complexity"),
 ]:
-    freqz_fir(
-        designer.get_impulse_response(),
-        freq_unit="fs",
-        fs=2,
-        ax=ax,
-        style="magnitude",
-        label=label,
-    )
-    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+    designer.plot_frequency_response(ax=ax, mode="db", label=label)
+    ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 constraint.plot(ax, plot_db=True, desired_line=None, deviation_line="k--")
 ax.set_ylim(-60, 5)
 ax.legend()

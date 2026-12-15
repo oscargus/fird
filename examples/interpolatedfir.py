@@ -11,13 +11,13 @@ Jointly refine an interpolated prototype and an image-suppression filter.
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
-from mplsignal import freqz_fir
 
 from fird.bound import Bound
 from fird.constraint import LinearConstraint, PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import PiecewiseLinearObjective
+from fird.util import magnitude_response
 
 # %%
 # Design a prototype at three times the final frequency scale, then design
@@ -50,7 +50,6 @@ mask_design = FIRDesigner(
 )
 pyo.assert_optimal_termination(mask_design.solve())
 hm = mask_design.get_impulse_response()
-initial_response = np.convolve(expanded, hm)
 
 # %%
 # Both filters now vary. Keep each stage at unity DC gain so they cannot
@@ -58,7 +57,8 @@ initial_response = np.convolve(expanded, hm)
 prototype = FIRCoefficients(prototype_order, bounds=Bound(lower=-1, upper=1))
 mask = FIRCoefficients(mask_order, bounds=Bound(lower=-1, upper=1))
 p, m = FIRView(prototype, name="proto"), FIRView(mask, name="mask")
-total = p.upsample(factor) * m
+interpolated = p.upsample(factor)
+total = interpolated * m
 
 # %%
 # The signal-flow diagram shows the interpolated prototype :math:`H_{\mathrm{proto}}\left(z^3\right)`
@@ -68,7 +68,7 @@ total  # noqa: B018 -- Rich display in notebooks and Sphinx Gallery.
 # %%
 # Refine both stages under the prototype and whole-system specifications.
 designer = JointFIRDesigner(
-    {"prototype": p, "mask": m, "total": total},
+    {"interpolated": interpolated, "prototype": p, "mask": m, "total": total},
     total.objective(stopband),
     [p.constraint(unity_dc), m.constraint(unity_dc), total.constraint(passband)],
 )
@@ -89,24 +89,15 @@ print(
     f"Dense-grid passband error: {np.max(abs(response[frequencies <= 0.06] - 1)):.6g}"
 )
 print(f"Dense-grid stopband peak: {np.max(response[frequencies >= 0.1]):.6g}")
+
 fig, ax = plt.subplots()
-freqz_fir(
-    initial_response,
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    style="magnitude",
-    label="Sequential design",
+mask_design.plot_frequency_response(
+    ax, frequencies, mode="db", label="Sequential design"
 )
-freqz_fir(
-    designer.get_impulse_response("total"),
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    style="magnitude",
-    label="Joint design",
+designer.plot_frequency_response(
+    "total", frequencies, ax=ax, mode="db", label="Joint design"
 )
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
 ax.set_ylim(-70, 10)
 ax.legend(loc="lower right")
 passband_ax = ax.inset_axes([0.38, 0.62, 0.56, 0.30])
@@ -124,26 +115,23 @@ plt.show()
 # %%
 # Plot each filter at the final sample rate to show the model's images and
 # how the masking filter suppresses them.
-joint_prototype = designer.get_impulse_response("prototype")
-joint_expanded = np.zeros(factor * (len(joint_prototype) - 1) + 1)
-joint_expanded[::factor] = joint_prototype
-for title, sequential_taps, joint_taps in [
-    ("Model filter (interpolated)", expanded, joint_expanded),
-    ("Masking filter", hm, designer.get_impulse_response("mask")),
+for title, output, initial_design in [
+    ("Model filter (interpolated)", "interpolated", None),
+    ("Masking filter", "mask", mask_design),
 ]:
     fig, ax = plt.subplots()
-    freqz_fir(
-        sequential_taps,
-        freq_unit="fs",
-        fs=2,
-        ax=ax,
-        style="magnitude",
-        label="Sequential design",
+    if initial_design is None:
+        with np.errstate(divide="ignore"):
+            expanded_db = 20 * np.log10(magnitude_response(expanded, frequencies))
+        ax.plot(frequencies, expanded_db, label="Sequential design")
+    else:
+        initial_design.plot_frequency_response(
+            ax, frequencies, scope="designed", mode="db", label="Sequential design"
+        )
+    designer.plot_frequency_response(
+        output, frequencies, ax=ax, mode="db", label="Joint design"
     )
-    freqz_fir(
-        joint_taps, freq_unit="fs", fs=2, ax=ax, style="magnitude", label="Joint design"
-    )
-    ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+    ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude (dB)")
     ax.set_title(title)
     ax.set_ylim(-70, 10)
     ax.legend()

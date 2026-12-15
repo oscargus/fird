@@ -9,7 +9,6 @@ FIR filter with magnitude from function
 import math
 
 import matplotlib.pyplot as plt
-from mplsignal import freqz_fir
 
 from fird.designer import FIRDesigner
 from fird.objective import FunctionLinearObjective
@@ -20,15 +19,8 @@ o = FunctionLinearObjective([0, 0.3], lambda f: 1 - math.sin(f * math.pi))
 d = FIRDesigner(15, o)
 d.solve()
 fig, ax = plt.subplots()
-freqz_fir(
-    d.get_impulse_response(),
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    magnitude_scale="linear",
-    style="magnitude",
-)
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 o.plot(ax, label="Desired")
 ax.legend()
 plt.show()
@@ -44,15 +36,8 @@ d = FIRDesigner(15, o, c)
 d.solve()
 fig, ax = plt.subplots()
 c.plot(ax, desired_line=None, deviation_line="r--")
-freqz_fir(
-    d.get_impulse_response(),
-    freq_unit="fs",
-    fs=2,
-    ax=ax,
-    magnitude_scale="linear",
-    style="magnitude",
-)
-ax.set_xlabel("Normalized frequency (Nyquist = 1)")
+d.plot_frequency_response(ax=ax, mode="magnitude", label="Designed")
+ax.set(xlabel="Normalized frequency (Nyquist = 1)", ylabel="Magnitude")
 o.plot(ax, label="Desired")
 ax.legend()
 plt.show()

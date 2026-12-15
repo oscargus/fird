@@ -84,7 +84,7 @@ for delta in np.linspace(-0.5, 0.5, 17):
         axes[1].stem(np.arange(len(reduced)), reduced)
 print(f"Dense-grid peak complex error: {peak:.6f}")
 axes[0].set(
-    xlim=(0, 1),
+    xlim=(check_f[0], check_f[-1]),
     xlabel="Normalized frequency (input Nyquist = 1)",
     ylabel="Complex-error magnitude",
 )

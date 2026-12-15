@@ -81,7 +81,7 @@ if peak_outside > magnitude_limit:
     )
 
 fig, axes = plt.subplots(4, 1, figsize=(9, 10), layout="constrained")
-axes[0].plot(frequencies, np.abs(response), label="Designed magnitude")
+designer.plot_frequency_response(axes[0], frequencies, label="Designed magnitude")
 axes[0].plot(
     outside_band,
     np.full(len(outside_band), magnitude_limit),
@@ -92,7 +92,7 @@ axes[0].plot(
 axes[0].axvspan(-0.8, 0.8, alpha=0.1, color="green", label="Compensation band")
 axes[0].set(xlim=(-1, 1), ylabel="Magnitude", title="Chromatic-dispersion compensation")
 axes[0].legend()
-axes[1].plot(frequencies[inside], np.abs(response[inside] - desired[inside]))
+designer.plot_response_error(axes[1], frequencies[inside], target=desired[inside])
 axes[1].set(
     xlim=(-1, 1),
     xlabel="Normalized frequency (Nyquist = 1)",

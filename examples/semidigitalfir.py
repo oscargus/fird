@@ -102,6 +102,33 @@ for label, unity_gain in [("Fixed gain", True), ("Adapted gain", False)]:
     designs.append((label, taps, designer.gain))
 
 # %%
+# Compare the FIR alone with the noise transfer function (NTF) before
+# including the DAC pulse. The second-order NTF suppresses noise near DC
+# but amplifies it near Nyquist, where the FIR must provide attenuation.
+# The logarithmic frequency axis omits DC, where the NTF is exactly zero.
+frequencies = np.geomspace(passband_edge / 10, 1, 20001)
+fig, ax = plt.subplots(figsize=(8.5, 4), layout="constrained")
+for label, taps, gain in designs:
+    fir = magnitude_response(taps, frequencies) / gain
+    ax.semilogx(
+        frequencies, 20 * np.log10(np.maximum(fir, 1e-12)), label=f"FIR: {label}"
+    )
+ntf = (2 * np.sin(np.pi * frequencies / 2)) ** 2
+ax.semilogx(frequencies, 20 * np.log10(ntf), "k--", label="Second-order NTF")
+ax.axvspan(
+    frequencies[0], passband_edge, color="tab:green", alpha=0.1, label="Passband"
+)
+ax.axvspan(stopband_edge, 1, color="tab:red", alpha=0.1, label="Stopband")
+ax.set(
+    xlim=(frequencies[0], 1),
+    xlabel="Normalized frequency (Nyquist = 1)",
+    ylabel="Magnitude (dB)",
+)
+ax.grid(True)
+ax.legend()
+plt.show()
+
+# %%
 # Inspect a denser grid, since sampled constraints alone do not guarantee
 # a continuous-frequency mask. Report any between-sample excess explicitly.
 # The noise response is a transfer magnitude, not an absolute noise PSD.
@@ -129,15 +156,20 @@ for label, taps, gain in designs:
 
 for limit in [1 - passband_ripple, 1 + passband_ripple]:
     axes[0].axhline(20 * np.log10(limit), color="k", linestyle="--")
-axes[0].set(title="Signal path including DAC pulse", ylabel="Magnitude (dB)")
+axes[0].set(
+    title="Signal path including DAC pulse (passband)",
+    ylabel="Magnitude (dB)",
+    xlim=(0, passband_edge),
+)
 axes[1].axhline(stopband_level_db, color="k", linestyle="--", label="Noise mask")
 axes[1].set(
-    title="Noise path including NTF and DAC pulse",
+    title="Noise path including NTF and DAC pulse (stopband)",
+    xlim=(stopband_edge, 1),
     ylabel="Magnitude (dB)",
     ylim=(-140, stopband_level_db + 10),
 )
 for ax in axes:
-    ax.set(xlim=(0, 1), xlabel="Normalized frequency (Nyquist = 1)")
+    ax.set(xlabel="Normalized frequency (Nyquist = 1)")
     ax.legend()
     ax.grid(True)
 plt.show()
