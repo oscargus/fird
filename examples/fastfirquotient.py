@@ -1,97 +1,128 @@
 r"""
-==========================================
-Fixed-point design of a divided FIR branch
-==========================================
+===============================================
+Order-8 low-pass fast FIR with a divided branch
+===============================================
 
 Store :math:`\frac{E_0+E_1+E_2}{3}` in a subfilter of a three-parallel
 Cook--Toom FIR. Evaluating two quadratics at five points and interpolating
 their product needs only five subfilters; see :ref:`ref-brent-zimmermann-mca`.
-An exact quotient would leave the serial filter unchanged. What happens
-when the implemented branch must use four fractional bits?
+Design the five subfilters directly on a fixed-point grid and compare
+three cases: identical output-phase kernels, unrestricted kernels, and
+even-symmetric kernels without an equality constraint between phases.
 """
 
-# sphinx_gallery_tags = ["Fixed-point", "Joint design", "Minimax"]
+# sphinx_gallery_tags = ["Fast FIR", "Fixed-point", "Joint design", "Minimax"]
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pyomo.environ as pyo
 
 from fird.bound import Bound
-from fird.constraint import LinearConstraint
 from fird.fastfir import cook_toom3
 from fird.joint import FIRCoefficients
-from fird.objective import LinearObjective, MinimaxObjective
+from fird.objective import MinimaxObjective, ResponseMinimaxObjective
 
 # %%
 # The branches at :math:`1` and :math:`-2` absorb the thirds in the
 # interpolation. The post-processing network needs only dyadic scalings.
 algorithm = cook_toom3()
 algorithm.verify()
+algorithm  # noqa: B018 - display the signal-flow diagram in the gallery
 
 # %%
-# Fit a short reference filter. Its sum branch would require exactly
-# :math:`\frac{1}{3}`, off every finite binary grid. Let the prototype and
-# the two divided branches move. Impose even symmetry on each response so
-# the mask bounds its **signed** amplitude, which is negative near Nyquist.
-reference = np.array([0.3125, 0.375, 0.3125])
-
-
-def amplitude(f: np.ndarray) -> np.ndarray:
-    return reference[1] + 2 * reference[0] * np.cos(np.pi * f)
-
-
-grid = np.linspace(0, 1, 21)
-limit = 0.2
-mask = LinearConstraint(grid, amplitude(grid), np.full_like(grid, limit))
-error = LinearObjective(grid, amplitude(grid), np.ones_like(grid))
+# Design a nine-tap low-pass filter. The passband extends to 0.35 of
+# Nyquist and the stopband starts at 0.65; leave the transition unconstrained.
+order = 8
+pass_edge, stop_edge = 0.35, 0.65
+frequencies = np.r_[np.linspace(0, pass_edge, 41), np.linspace(stop_edge, 1, 41)]
 
 # %%
-# Compare the continuous LP and fixed-point MILP. Minimize the worst
-# signed error over all phases. We do not request equality between phases;
-# check whether the solved kernels actually coincide.
+# Give each branch its own fixed-point taps. Leave the individual branch banks unrestricted
+# by symmetry; the third design constrains the reconstructed kernels instead.
+prototype = FIRCoefficients(order, symmetry="none")
+fractional_bits = 8
+branch_banks = {
+    b: FIRCoefficients(
+        order // algorithm.parallelism,
+        fractional_bits=fractional_bits,
+        symmetry="none",
+        bounds=Bound(lower=-2, upper=2),
+    )
+    for b in range(len(algorithm.branches))
+}
+layout = algorithm.phase_design(prototype, branch_banks=branch_banks)
+
+# %%
+# Fit the full complex response rather than assuming a signed zero-phase
+# amplitude. The passband target is a four-sample delay on the serial lag
+# axis; the phase views include an additional alignment delay. This target
+# favors linear phase without requiring exact tap symmetry.
+delay = order / 2 + layout.delay
+target = (frequencies <= pass_edge) * np.exp(-1j * np.pi * frequencies * delay)
+error = ResponseMinimaxObjective(
+    frequencies, target, method="linear", projection_count=8
+)
 designs = {}
-for label, bits in (("Continuous", None), ("Four fractional bits", 4)):
-    prototype = FIRCoefficients(
-        2, fractional_bits=bits, symmetry="none", bounds=Bound(lower=-1, upper=1)
+symmetric_layout = algorithm.phase_design(
+    prototype, response_symmetry="even", branch_banks=branch_banks
+)
+for case_layout, invariant, label in (
+    (layout, True, "Time invariance required"),
+    (layout, False, "No phase equality"),
+    (symmetric_layout, False, "Even response symmetry only"),
+):
+    worst = MinimaxObjective(
+        [phase.objective(error) for phase in case_layout.responses]
     )
-    layout = algorithm.phase_design(prototype, response_symmetry="even")
-    worst = MinimaxObjective([phase.objective(error) for phase in layout.responses])
-    design = layout.designer(mask, objective=worst)
+    design = case_layout.designer([], objective=worst, time_invariant=invariant)
     pyo.assert_optimal_termination(design.solve("highs"))
-    analysis = layout.analyze(design, atol=1e-10 if bits is None else 0)
-    designs[label] = layout, design, analysis
+    analysis = case_layout.analyze(design)
+    if invariant:
+        assert analysis.is_time_invariant
+    if case_layout is symmetric_layout:
+        assert all(kind == "even" for kind in analysis.symmetries)
+    designs[label] = design, analysis.phase_groups, case_layout.delay
     print(
-        f"{label}: quotient {design.get_impulse_response('branch_1')[0]:.8f}, "
-        f"worst error {design.objective_value:.6f}, phase groups {analysis.phase_groups}"
+        f"{label}: sampled polygon error bound {design.objective_value:.6f}, "
+        f"phase groups {analysis.phase_groups}"
     )
+    for b, bank in branch_banks.items():
+        taps = design.get_coefficients(bank)
+        scaled = taps * 2**fractional_bits
+        np.testing.assert_array_equal(scaled, np.rint(scaled))
+        print(f"  Branch {b}: {taps}")
 
 # %%
-# Remove the common linear phase and check the signed error on
-# a denser grid. This numerical check is not a continuous-band certificate.
+# Plot each distinct output-phase kernel once, retaining its full lag axis.
+# Plot magnitudes because the phase kernels need not have linear phase.
 dense = np.linspace(0, 1, 1001)
-fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex="col", layout="constrained")
-for (label, (layout, design, analysis)), (freq_ax, tap_ax) in zip(
+fig, axes = plt.subplots(
+    len(designs), 2, figsize=(10, 10), sharex="col", layout="constrained"
+)
+for (label, (design, groups, alignment_delay)), (freq_ax, tap_ax) in zip(
     designs.items(), axes, strict=True
 ):
-    mask.plot(freq_ax, zero_phase=True, desired_line=None, deviation_line="r:")
-    error.plot(freq_ax, zero_phase=True, desired_line="k--")
-    rotation = np.exp(1j * np.pi * (1 + layout.delay) * dense)
-    for r in range(len(layout.responses)):
-        centered = design.frequency_response(f"phase_{r}", dense) * rotation
-        assert np.max(np.abs(centered - amplitude(dense))) <= limit + 1e-8
-    for group in analysis.phase_groups:
-        name = f"phase_{group[0]}"
-        phases_label = "Phases " + ", ".join(map(str, group))
-        freq_ax.plot(
-            dense,
-            (design.frequency_response(name, dense) * rotation).real,
-            label=phases_label,
+    error.plot(freq_ax, label="Target magnitude", markersize=2)
+    for i, group in enumerate(groups):
+        phase = f"phase_{group[0]}"
+        legend = "Output phase " + ", ".join(map(str, group))
+        response = design.frequency_response(phase, dense)
+        freq_ax.plot(dense, np.abs(response), color=f"C{i}", label=legend)
+        impulse = design.get_impulse_response(phase)
+        lag = np.arange(len(impulse)) - alignment_delay
+        offset = 0.12 * (i - (len(groups) - 1) / 2)
+        tap_ax.stem(
+            lag + offset,
+            impulse,
+            linefmt=f"C{i}-",
+            markerfmt=f"C{i}o",
+            basefmt=" ",
+            label=legend,
         )
-        impulse = design.get_impulse_response(name)
-        tap_ax.stem(np.arange(len(impulse)) - layout.delay, impulse, basefmt=" ")
-    freq_ax.set(title=label, ylabel="Signed amplitude")
+    freq_ax.set(title=label, ylabel="Magnitude")
+    tap_ax.set(title=label, ylabel="Impulse response")
     freq_ax.legend()
-    tap_ax.set(ylabel="Impulse response")
+    tap_ax.legend()
 axes[-1, 0].set_xlabel("Frequency normalized to Nyquist")
 axes[-1, 1].set_xlabel("Serial lag (samples)")
 plt.show()

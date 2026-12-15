@@ -42,7 +42,7 @@ Tag every gallery example just below its opening docstring, for example
 Choose the topics the example teaches, not every technique it happens to use.
 Use these spellings so related examples share a filter:
 
-- Filter structure: `Farrow`, `Multirate`, `Multistage`, `Filter banks`.
+- Filter structure: `Farrow`, `Multirate`, `Multistage`, `Filter banks`, `Fast FIR`.
 - Response specification: `Complex response`, `Magnitude-only`, `Time-domain constraints`.
 - Error criterion: `Least squares`, `Minimax`.
 - Design scope: `Joint design`.

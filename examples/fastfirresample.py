@@ -8,7 +8,7 @@ and produces three per block. The structure is independent of the prototype
 coefficients, so no filter design is needed.
 """
 
-# sphinx_gallery_tags = ["Multirate"]
+# sphinx_gallery_tags = ["Fast FIR", "Multirate"]
 
 from fird.fastfir import ffa2, ffa3
 
