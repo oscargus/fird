@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass, replace
+from functools import cache
 from typing import TYPE_CHECKING, Literal
 
 import pyomo.environ as pyo
@@ -14,6 +15,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from fird._spt import _spt_terms
 from fird.bound import BoundSolver, _CoefficientBoundSolver
 from fird.expression import _GraphDisplay
+from fird.multirate import _sampling
 from fird.objective import Objective
 
 if TYPE_CHECKING:
@@ -65,6 +67,32 @@ def phases(count: int) -> tuple[_Node, ...]:
 
 
 _ZERO = _Node("zero", ())
+
+
+def _prune_network(
+    roots: Sequence[_Node], sources: Sequence[_Node]
+) -> tuple[_Node, ...]:
+    # Substitute compact ports without expanding shared adders or moving delays.
+    @cache
+    def prune(node: _Node) -> _Node:
+        if node.op == "source":
+            (index,) = node.args
+            if not 0 <= index < len(sources):
+                raise ValueError(f"source {index} outside range of size {len(sources)}")
+            return sources[index]
+        if node.op == "zero":
+            return _ZERO
+        left = prune(node.args[0])
+        if node.op == "D":
+            return _ZERO if left == _ZERO else left.delay()
+        right = prune(node.args[1])
+        if right == _ZERO:
+            return left
+        if node.op == "+":
+            return right if left == _ZERO else left + right
+        return _ZERO if left == right else left - right
+
+    return tuple(prune(root) for root in roots)
 
 
 def _expand(node: _Node, size: int) -> dict[tuple[int, int], int]:
@@ -173,17 +201,97 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     Parameters
     ----------
     parallelism : :class:`int`
-        Number of input and output phases.
+        Number of prototype (high-rate) samples per block.
     branches : :class:`tuple`
         Pairs of input expression and coefficient-phase expression, in branch order.
-        Reuse input expressions to declare common streams.
+        Reuse input expressions to declare common streams. Signal sources
+        index the occupied input ports; tap sources index all prototype phases.
     outputs : :class:`tuple`
         Output phase expressions over numbered branch results.
+    up, down : :class:`int`, optional
+        Input zero-insertion and output decimation factors. Both default to
+        one and must divide the high-rate block width.
+    input_phase, output_phase : :class:`int`, optional
+        First occupied input phase and first retained output phase on the
+        high-rate clock. Each defaults to zero.
     """
 
     parallelism: int
     branches: tuple[tuple[_Node, _Node], ...]
     outputs: tuple[_Node, ...]
+    _: KW_ONLY
+    up: int = 1
+    down: int = 1
+    input_phase: int = 0
+    output_phase: int = 0
+
+    def __post_init__(self) -> None:
+        """Check that the sampling pattern fits a whole high-rate block."""
+        _sampling(self.up, self.input_phase)
+        _sampling(self.down, self.output_phase)
+        if self.parallelism % self.up or self.parallelism % self.down:
+            raise ValueError("sampling factors must divide the high-rate block width")
+        if self.parallelism < 1 or len(self.outputs) != len(self.output_phases):
+            raise ValueError("expected one output per phase")
+
+    @property
+    def input_phases(self) -> range:
+        """High-rate phase indices occupied by the input ports, in causal order."""
+        return range(self.input_phase, self.parallelism, self.up)
+
+    @property
+    def output_phases(self) -> range:
+        """High-rate phase indices retained at the output ports, in causal order."""
+        return range(self.output_phase, self.parallelism, self.down)
+
+    def resample(
+        self, up: int = 1, down: int = 1, *, input_phase: int = 0, output_phase: int = 0
+    ) -> FastFIR:
+        """
+        Insert zeros at the input and select output phases of the parallel FIR.
+
+        Parameters
+        ----------
+        up, down : :class:`int`, optional
+            Keep one of every ``up`` input ports and one of every ``down``
+            output ports. Each factor must divide its current port count.
+        input_phase, output_phase : :class:`int`, optional
+            First occupied input port and first retained output port, each
+            numbered from zero and smaller than its sampling factor.
+
+        Returns
+        -------
+        :class:`FastFIR`
+            Rectangular realization with compactly numbered ports and branches.
+            Unused branches and operations on zero signals are pruned. Tap
+            phases and block delays remain on the original high-rate time base.
+        """
+        up, input_phase = _sampling(up, input_phase)
+        down, output_phase = _sampling(down, output_phase)
+        if len(self.input_phases) % up or len(self.outputs) % down:
+            raise ValueError("sampling factors must divide the respective port counts")
+        ports = [_ZERO] * len(self.input_phases)
+        ports[input_phase::up] = phases(len(ports) // up)
+        signals = _prune_network([x for x, _ in self.branches], ports)
+        outputs = self.outputs[output_phase::down]
+        used = {b for y in outputs for b, _ in _expand(y, len(self.branches))}
+        sources = [_ZERO] * len(self.branches)
+        branches = []
+        for b, (signal, (_, taps)) in enumerate(
+            zip(signals, self.branches, strict=True)
+        ):
+            if b in used and _expand(signal, len(ports) // up):
+                sources[b] = _Node("source", (len(branches),))
+                branches.append((signal, taps))
+        return replace(
+            self,
+            branches=tuple(branches),
+            outputs=_prune_network(outputs, sources),
+            up=self.up * up,
+            down=self.down * down,
+            input_phase=self.input_phase + self.up * input_phase,
+            output_phase=self.output_phase + self.down * output_phase,
+        )
 
     def transpose(self) -> FastFIR:
         """
@@ -191,7 +299,9 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
 
         This reverses signal flow through the pre- and post-processing
         networks and exchanges their roles. It does not change the direct
-        or transposed implementation form of any branch filter.
+        or transposed implementation form of any branch filter. For a rate
+        converter it exchanges the rates and reflects the selected phase
+        indices about the end of the high-rate block.
 
         Returns
         -------
@@ -199,12 +309,10 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             A realization with the same causal phase order and branch
             coefficients. Block delays move with their respective networks.
         """
-        inputs = phases(self.parallelism)
-        if len(self.outputs) != self.parallelism:
-            raise ValueError("expected one output per phase")
+        inputs = phases(len(self.outputs))
         # A causal polyphase convolution matrix equals its transpose with
         # both phase axes reversed. Branch indices are not phase indices.
-        sites = phases(len(self.branches))
+        sites = phases(len(self.branches)) if self.branches else ()
         branch_inputs = _transpose_network(
             self.outputs, [(x, 1) for x in reversed(inputs)], sites
         )
@@ -213,7 +321,9 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             for source, (_, sign) in zip(sites, branch_inputs, strict=True)
         ]
         outputs = _transpose_network(
-            [signal for signal, _ in self.branches], drives, inputs
+            [signal for signal, _ in self.branches],
+            drives,
+            phases(len(self.input_phases)),
         )
         return FastFIR(
             self.parallelism,
@@ -227,6 +337,10 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
                 signal if sign == 1 else _ZERO - signal
                 for signal, sign in reversed(outputs)
             ),
+            up=self.down,
+            down=self.up,
+            input_phase=self.down - 1 - self.output_phase,
+            output_phase=self.up - 1 - self.input_phase,
         )
 
     def compose(self, inner: FastFIR) -> FastFIR:
@@ -236,7 +350,8 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         Parameters
         ----------
         inner : :class:`FastFIR`
-            Algorithm applied independently to each branch, not a series filter.
+            Single-rate algorithm applied independently to each branch, not a
+            series filter.
 
         Returns
         -------
@@ -244,14 +359,18 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             Flattened realization with the product of the two parallelisms.
             Phases remain in causal order; branches are ordered outer first.
         """
+        if inner.up != 1 or inner.down != 1:
+            raise ValueError("inner algorithm must implement a single-rate subfilter")
         width = inner.parallelism
-        inputs = phases(self.parallelism * width)
-        branch_outputs = phases(len(self.branches) * len(inner.branches))
+        inputs = phases(len(self.input_phases) * width)
+        prototype = phases(self.parallelism * width)
+        branch_count = len(self.branches) * len(inner.branches)
+        branch_outputs = phases(branch_count) if branch_count else ()
         branches = []
         recombined = []
         for b, (signal, taps) in enumerate(self.branches):
             signals = tuple(_wire(signal, inputs, width, k) for k in range(width))
-            coefficients = tuple(_wire(taps, inputs, width, k) for k in range(width))
+            coefficients = tuple(_wire(taps, prototype, width, k) for k in range(width))
             branches.extend(
                 (_wire(x, signals), _wire(h, coefficients)) for x, h in inner.branches
             )
@@ -263,7 +382,12 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         outputs = tuple(
             _wire(y, sources, width, k) for k in range(width) for y in self.outputs
         )
-        return FastFIR(self.parallelism * width, tuple(branches), outputs)
+        return replace(
+            self,
+            parallelism=self.parallelism * width,
+            branches=tuple(branches),
+            outputs=outputs,
+        )
 
     def to_graphviz(self, *, fanout_nodes: bool = True) -> Digraph:
         """
@@ -308,19 +432,23 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         if length is not None and length < 1:
             raise ValueError("length must be positive")
         p = self.parallelism
-        if p < 1 or len(self.outputs) != p:
-            raise ValueError("expected one output per phase")
         branches = [
-            (_expand(signal, p), _expand(taps, p)) for signal, taps in self.branches
+            (_expand(signal, len(self.input_phases)), _expand(taps, p))
+            for signal, taps in self.branches
         ]
-        for r, output in enumerate(self.outputs):
+        for r, output in zip(self.output_phases, self.outputs, strict=True):
             actual = Counter()
             for (b, delay), w in _expand(output, len(self.branches)).items():
                 signal, taps = branches[b]
                 for (s, ds), a in signal.items():
                     for (t, dt), c in taps.items():
                         actual[s, t, delay + ds + dt] += w * a * c
-            expected = Counter({(s, (r - s) % p, int(s > r)): 1 for s in range(p)})
+            expected = Counter(
+                {
+                    (port, (r - s) % p, int(s > r)): 1
+                    for port, s in enumerate(self.input_phases)
+                }
+            )
             if actual != expected:
                 actual.subtract(expected)
                 residual = {key: value for key, value in actual.items() if value}
@@ -472,7 +600,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         kinds = self.branch_symmetries(length, symmetry)
         groups = {}
         for b, rows in enumerate(self._rows(length, symmetry)):
-            signal = _expand(self.branches[b][0], self.parallelism)
+            signal = _expand(self.branches[b][0], len(self.input_phases))
             lo, hi, _ = _shape(rows)
             folded = fold and kinds[b] in ("even", "odd")
             for k in range(lo, (lo + hi + 1) // 2 if folded else hi):

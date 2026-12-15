@@ -101,5 +101,43 @@ The second bounding step is optional: without it, the objective propagates
 the prototype box through each branch tap expression. Reuse solved bounds
 only when the final feasible set is contained in the bounding feasible set.
 
+Polyphase interpolation and decimation
+--------------------------------------
+
+Construct a rational rate converter by applying
+:meth:`~fird.fastfir.FastFIR.resample` to a parallel FIR. For example, a
+:math:`\frac{3}{2}` interpolator consumes two input samples and produces three output
+samples per block:
+
+.. code-block:: python
+
+    from fird.fastfir import ffa2, ffa3
+
+    six = ffa2().compose(ffa3())
+    converter = six.resample(up=3, down=2)
+    assert tuple(converter.input_phases) == (0, 3)
+    assert tuple(converter.output_phases) == (0, 2, 4)
+    converter.verify()
+
+The six-phase input block is :math:`\left[x[2k],0,0,x[2k+1],0,0\right]`.
+After filtering on that clock, keep outputs zero, two and four from each
+block. This is equivalent to inserting zeros, convolving with the original
+prototype taps, and taking every second result; no gain factor is applied.
+In particular, the coefficient expressions still refer to **six** prototype
+phases, and a word delay still spans one six-sample high-rate block.
+
+For this composition, pruning leaves seven of the original 18 subfilters
+and no input adders. :meth:`~fird.fastfir.FastFIR.processing_counts` and
+:meth:`~fird.fastfir.FastFIR.to_graphviz` operate on the reduced structure;
+the diagram labels the surviving ports by their original high-rate phases.
+This is a pruning of the chosen fast FIR, not a minimum-cost guarantee.
+
+Use ``six.resample(up=3)`` for pure interpolation or
+``six.resample(down=2)`` for pure decimation. Each factor must divide its
+respective port count so the same wiring repeats in every block. Factors
+are not reduced by a common divisor: they specify actual zero insertion and
+selection on the prototype clock. The default sampling offsets are zero;
+for example, ``output_phase=1`` with ``down=2`` retains the odd phases.
+
 .. automodule:: fird.fastfir
    :members:

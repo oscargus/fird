@@ -2,6 +2,7 @@ from dataclasses import replace
 from itertools import product
 from typing import Literal
 
+import numpy as np
 import pyomo.environ as pyo
 import pytest
 
@@ -11,6 +12,7 @@ from fird.fastfir import (
     FastFIR,
     FastFIRBoundSolver,
     FastFIRObjective,
+    _Node,
     ffa2,
     ffa3,
     phases,
@@ -46,6 +48,80 @@ def test_transpose_shared_three_phase_network() -> None:
         "post": {"adders": 4, "subtracters": 2, "registers": 0},
     }
     transposed.compose(ffa2()).verify()
+
+
+@pytest.mark.parametrize(
+    ("up", "down", "input_phase", "output_phase"),
+    [
+        (3, 2, 0, 0),
+        (3, 2, 2, 1),
+        (2, 3, 1, 0),
+        (3, 1, 0, 0),
+        (1, 2, 0, 1),
+        (2, 2, 0, 1),
+    ],
+)
+def test_resample_convolution(
+    up: int, down: int, input_phase: int, output_phase: int
+) -> None:
+    six = ffa2().compose(ffa3())
+    converter = six.resample(
+        up, down, input_phase=input_phase, output_phase=output_phase
+    )
+    converter.verify()
+    converter.transpose().verify()
+    converter.compose(ffa2()).verify()
+    assert tuple(converter.input_phases) == tuple(range(input_phase, 6, up))
+    assert tuple(converter.output_phases) == tuple(range(output_phase, 6, down))
+
+    # Evaluate the actual compact graph over several blocks and compare to
+    # serial zero insertion, causal convolution, and sample selection.
+    nblocks = 9
+    inputs = np.arange(nblocks * (6 // up)).reshape(nblocks, -1) % 7 - 3
+    taps = (1, -3, 2, 0, 5, 1, 4, -2, 1)
+
+    def evaluate(node: _Node, sources: np.ndarray) -> np.ndarray:
+        if node.op == "source":
+            return sources[node.args[0]]
+        if node.op == "zero":
+            return np.zeros(nblocks, dtype=int)
+        left = evaluate(node.args[0], sources)
+        if node.op == "D":
+            return np.r_[0, left[:-1]]
+        right = evaluate(node.args[1], sources)
+        return left + right if node.op == "+" else left - right
+
+    sites = np.array(
+        [
+            np.convolve(evaluate(signal, inputs.T), coefficients)[:nblocks]
+            for (signal, _), coefficients in zip(
+                converter.branches, converter.branch_coefficients(taps), strict=True
+            )
+        ]
+    )
+    actual = np.column_stack([evaluate(y, sites) for y in converter.outputs]).ravel()
+    high_rate = np.zeros(6 * nblocks, dtype=int)
+    high_rate[input_phase::up] = inputs.ravel()
+    expected = np.convolve(high_rate, taps)[: len(high_rate)][output_phase::down]
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_resample_prunes_six_phase_structure() -> None:
+    six = ffa2().compose(ffa3())
+    converter = six.resample(3, 2)
+    assert len(six.branches) == 18
+    assert len(converter.branches) == 7
+    assert converter.processing_counts() == {
+        "pre": {"adders": 0, "subtracters": 0, "registers": 0},
+        "post": {"adders": 3, "subtracters": 6, "registers": 2},
+    }
+    assert six.resample(up=3).resample(down=2) == converter
+    with pytest.raises(ValueError, match="port counts"):
+        converter.resample(up=3)
+    with pytest.raises(ValueError, match="smaller than the factor"):
+        six.resample(down=2, output_phase=2)
+    with pytest.raises(ValueError, match="single-rate subfilter"):
+        six.compose(converter)
 
 
 def test_transpose_unused_and_negative_paths() -> None:

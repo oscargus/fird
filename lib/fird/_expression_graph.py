@@ -215,16 +215,14 @@ def fastfir_graph(algorithm: "FastFIR", fanout_nodes: bool) -> Digraph:
             )
         return target
 
-    inputs = tuple(
-        node(f"x{i}", shape="plaintext") for i in range(algorithm.parallelism)
-    )
+    inputs = tuple(node(f"x{i}", shape="plaintext") for i in algorithm.input_phases)
     branches = []
     for signal, coefficients in algorithm.branches:
         branch = node(f"<{taps(coefficients)}>")
         edge(draw(signal, inputs), branch)
         branches.append(branch)
     sources = tuple(branches)
-    for i, output in enumerate(algorithm.outputs):
+    for i, output in zip(algorithm.output_phases, algorithm.outputs, strict=True):
         edge(draw(output, sources), node(f"y{i}", shape="plaintext"))
     finish()
     return graph
