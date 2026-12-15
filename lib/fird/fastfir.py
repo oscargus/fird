@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, replace
 from enum import Enum, auto
 from fractions import Fraction
 from functools import cache
-from math import ceil, floor, lcm
+from math import ceil, floor, isfinite, lcm
 from operator import index
 from typing import TYPE_CHECKING, Literal
 
@@ -18,7 +18,9 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._spt import _spt_terms
 from fird.bound import BoundSolver, _CoefficientBoundSolver
+from fird.constraint import Constraint
 from fird.expression import _GraphDisplay
+from fird.joint import FIRCoefficients, FIRTapMap, FIRView, JointFIRDesigner, _Tap
 from fird.multirate import _sampling
 from fird.objective import Objective
 
@@ -27,8 +29,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "FastFIR",
+    "FastFIRAnalysis",
     "FastFIRBoundSolver",
+    "FastFIRDesign",
     "FastFIRObjective",
+    "cook_toom3",
     "ffa2",
     "ffa3",
     "phases",
@@ -637,6 +642,116 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             for rows in self._rows(len(taps), "none")
         )
 
+    def phase_design(
+        self,
+        prototype: FIRCoefficients,
+        *,
+        independent_quotients: bool = True,
+        response_symmetry: Literal["even", "odd"] | None = None,
+        branch_banks: Mapping[int, FIRTapMap] | None = None,
+    ) -> FastFIRDesign:
+        """
+        Design implemented subfilters and expose every output-phase response.
+
+        Parameters
+        ----------
+        prototype : :class:`~fird.joint.FIRCoefficients`
+            Real prototype bank supplying the coefficient phases.
+        independent_quotients : :class:`bool`, default: True
+            Give each branch with nonintegral coefficient-phase weights its
+            own taps at the prototype precision, retaining structural zeros
+            and symmetry. False retains the exact algebraic quotients.
+        response_symmetry : {"even", "odd"}, optional
+            Require the specified symmetry of every serial kernel on its common
+            lag axis using linear equalities. This allows signed linear-phase
+            masks independently of the branch grids and quotient setting.
+            Omit to use only symmetry already implied by the wiring.
+        branch_banks : :class:`~collections.abc.Mapping`, optional
+            Map a zero-based branch number to a :class:`~fird.joint.FIRTapMap`
+            or :class:`~fird.joint.FIRCoefficients` to replace its complete
+            implemented tap sequence (including delays). Use a separate bank
+            to choose its length, symmetry, physical bounds and precision.
+
+        Returns
+        -------
+        :class:`FastFIRDesign`
+            Shared branch and phase views for single-rate joint design.
+        """
+        if self.up != 1 or self.down != 1:
+            raise ValueError("output-phase design requires a single-rate fast FIR")
+        if (
+            not isinstance(prototype, FIRCoefficients)
+            or prototype.coefficient_domain != "real"
+        ):
+            raise ValueError("phase design requires a real prototype bank")
+        overrides = {} if branch_banks is None else dict(branch_banks)
+        if any(b not in range(len(self.branches)) for b in overrides):
+            raise ValueError("branch bank index outside the algorithm")
+        self.verify(len(prototype), prototype.symmetry)
+        rows = self._rows(len(prototype), "none")
+        folded = self._rows(len(prototype), prototype.symmetry)
+        branches = []
+        for b, (_, expression) in enumerate(self.branches):
+            if b in overrides:
+                taps = overrides[b]
+                if not isinstance(taps, FIRTapMap):
+                    raise TypeError("branch banks must be FIR tap maps")
+            elif independent_quotients and any(
+                w.denominator != 1
+                for w in _expand(expression, self.parallelism).values()
+            ):
+                lo, hi, kind = _shape(folded[b])
+                local = [0] * max(1, len(folded[b]))
+                if hi > lo:
+                    bank = FIRCoefficients(
+                        hi - lo - 1,
+                        symmetry=kind,
+                        fractional_bits=prototype.fractional_bits,
+                    )
+                    for k in range(lo, hi):
+                        if folded[b][k]:
+                            local[k] = bank[k - lo]
+                taps = FIRTapMap(local)
+            else:
+                taps = FIRTapMap(
+                    [
+                        _weighted_tap((w, prototype[i]) for i, w in row.items())
+                        for row in rows[b]
+                    ]
+                    or [0]
+                )
+            view = FIRView(taps, allow_asymmetric=True)
+            if view.coefficient_domain != "real":
+                raise ValueError("phase design requires real branch banks")
+            branches.append(view)
+
+        # Freeze the output phase r. A path from input port s through d
+        # block delays contributes at serial lag p*d + r - s.
+        p = self.parallelism
+        inputs = [_expand(signal, p) for signal, _ in self.branches]
+        kernels = []
+        for r, output in enumerate(self.outputs):
+            paths = {}
+            for (b, post), w in _expand(output, len(branches)).items():
+                for (s, pre), a in inputs[b].items():
+                    for k, tap in enumerate(branches[b].coefficients):
+                        lag = p * (pre + k + post) + r - s
+                        paths.setdefault(lag, []).append((w * a, tap))
+            kernel = {lag: _weighted_tap(terms) for lag, terms in paths.items()}
+            kernels.append({lag: tap for lag, tap in kernel.items() if tap.terms})
+        first = min((min(kernel, default=0) for kernel in kernels), default=0)
+        delay = -min(0, first)
+        last = max(len(prototype) - 1, *(max(kernel, default=0) for kernel in kernels))
+        responses = tuple(
+            FIRView(
+                [kernel.get(n, 0) for n in range(-delay, last + 1)],
+                allow_asymmetric=True,
+                required_symmetry=response_symmetry,
+            )
+            for kernel in kernels
+        )
+        return FastFIRDesign(tuple(branches), responses, delay)
+
     def multiplier_groups(
         self,
         length: int,
@@ -709,6 +824,186 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         if length < 1 or symmetry not in ("even", "odd", "none"):
             raise ValueError("invalid prototype length or symmetry")
         return tuple(_shape(rows)[2] for rows in self._rows(length, symmetry))
+
+
+def _weighted_tap(terms: Iterable[tuple[int | Fraction, _Tap]]) -> _Tap:
+    # Cancel rational paths exactly before deciding support, symmetry and
+    # fixed-point precision. Only the eventual solver coefficients are floats.
+    weights = Counter()
+    for scale, tap in terms:
+        for bank, i, imag, w in tap.terms:
+            weights[bank, i, imag] += scale * Fraction(w)
+    return _Tap(
+        tuple(
+            (bank, i, imag, w)
+            for (bank, i, imag), w in sorted(
+                weights.items(), key=lambda item: (id(item[0][0]), *item[0][1:])
+            )
+            if w
+        )
+    )
+
+
+@dataclass(frozen=True)
+class FastFIRAnalysis:  # numpydoc ignore=PR02
+    """
+    Classify the solved serial responses, independently of design permissions.
+
+    Parameters
+    ----------
+    phase_groups : :class:`tuple` of :class:`tuple`
+        Output phases with identical kernels on the common serial lag axis.
+    symmetries : :class:`tuple` of :class:`str`
+        One of {"even", "odd", "none", "zero"} per output phase, after
+        removing end zeros.
+    """
+
+    phase_groups: tuple[tuple[int, ...], ...]
+    symmetries: tuple[str, ...]
+
+    @property
+    def is_time_invariant(self) -> bool:
+        """Whether all output phases implement one serial convolution."""
+        return len(self.phase_groups) == 1
+
+
+@dataclass(frozen=True)
+class FastFIRDesign:  # numpydoc ignore=PR02
+    """
+    Represent a fast FIR by its implemented branches and parallel phase filters.
+
+    Parameters
+    ----------
+    branches : :class:`tuple` of :class:`~fird.joint.FIRView`
+        Implemented subfilters in algorithm order, at the block rate.
+    responses : :class:`tuple` of :class:`~fird.joint.FIRView`
+        Full-rate filters indexed by output phase, on a common lag axis.
+    delay : :class:`int`
+        Common serial delay added to the views to represent negative lags.
+        Include it in a complex response target; it does not change magnitude.
+    """
+
+    branches: tuple[FIRView, ...]
+    responses: tuple[FIRView, ...]
+    delay: int
+
+    def designer(
+        self,
+        constraints: Constraint | Sequence[Constraint],
+        *,
+        objective: Objective | None = None,
+        time_invariant: bool = False,
+    ) -> JointFIRDesigner:
+        """
+        Apply the same specification to every phase in one design problem.
+
+        Parameters
+        ----------
+        constraints : :class:`~fird.constraint.Constraint` or :class:`~collections.abc.Sequence`
+            Unbound specifications applied separately to each full-rate response.
+        objective : :class:`~fird.objective.Objective`, optional
+            Joint objective already bound to the branches, responses or their banks.
+            Omit to find any feasible implementation.
+        time_invariant : :class:`bool`, default: False
+            Require equality of every impulse-response tap across phases,
+            not merely agreement at the sampled frequencies.
+
+        Returns
+        -------
+        :class:`~fird.joint.JointFIRDesigner`
+            Model with names ``branch_0``, ``phase_0``, etc. Solve and check
+            termination before reading implemented taps or phase responses.
+        """
+        specs = (
+            (constraints,)
+            if isinstance(constraints, Constraint)
+            else tuple(constraints)
+        )
+        filters = {f"branch_{i}": branch for i, branch in enumerate(self.branches)}
+        filters.update({f"phase_{r}": view for r, view in enumerate(self.responses)})
+        design = JointFIRDesigner(
+            filters,
+            objective,
+            [view.constraint(spec) for view in self.responses for spec in specs],
+        )
+        if time_invariant:
+            reference = self.responses[0].coefficients
+            for view in self.responses[1:]:
+                for a, b in zip(view.coefficients, reference, strict=True):
+                    difference = a - b
+                    if difference.terms:
+                        design.problem.tap_map.links.add(
+                            design._tap_expression(difference) == 0
+                        )
+        return design
+
+    def analyze(
+        self, designer: JointFIRDesigner, *, atol: float = 0
+    ) -> FastFIRAnalysis:
+        """
+        Compare implemented phase kernels and classify their tap symmetries.
+
+        Parameters
+        ----------
+        designer : :class:`~fird.joint.JointFIRDesigner`
+            Successfully solved model containing these output-phase views.
+        atol : :class:`float`, default: 0
+            Absolute tap tolerance, in physical units. Zero compares the
+            represented coefficients exactly; a nonzero value is useful for
+            continuous solves. Each phase is compared to the first in a group.
+
+        Returns
+        -------
+        :class:`FastFIRAnalysis`
+            Distinct phase groups and per-phase symmetry. Group comparisons
+            retain all delays, including end zeros.
+        """
+        if not isfinite(atol) or atol < 0:
+            raise ValueError("atol must be finite and nonnegative")
+        if any(
+            designer.filters.get(f"phase_{r}") is not view
+            for r, view in enumerate(self.responses)
+        ):
+            raise ValueError("designer does not contain these phase views")
+        # Use the solved independent values, not the floating-point solver's
+        # auxiliary view variables. Rational paths can cancel at the solution.
+        values = {bank: designer.get_coefficients(bank) for bank in designer.banks}
+        kernels = []
+        groups: list[list[int]] = []
+        symmetries = []
+        for r, view in enumerate(self.responses):
+            taps = [
+                sum(
+                    Fraction(w) * Fraction(float(values[bank][i]))
+                    for bank, i, _, w in tap.terms
+                )
+                for tap in view.coefficients
+            ]
+            for group in groups:
+                if all(
+                    abs(a - b) <= atol
+                    for a, b in zip(taps, kernels[group[0]], strict=True)
+                ):
+                    group.append(r)
+                    break
+            else:
+                groups.append([r])
+            kernels.append(taps)
+            active = [k for k, tap in enumerate(taps) if abs(tap) > atol]
+            if not active:
+                symmetries.append("zero")
+                continue
+            support = taps[active[0] : active[-1] + 1]
+            pairs = list(zip(support, reversed(support), strict=True))
+            if all(abs(a - b) <= atol for a, b in pairs):
+                symmetries.append("even")
+            elif all(abs(a + b) <= atol for a, b in pairs):
+                symmetries.append("odd")
+            else:
+                symmetries.append("none")
+        return FastFIRAnalysis(
+            tuple(tuple(group) for group in groups), tuple(symmetries)
+        )
 
 
 def _independent(n: int, length: int, symmetry: str) -> tuple[int, int]:
@@ -794,6 +1089,45 @@ def ffa3() -> FastFIR:
         3,
         tuple((mix, mix) for mix in mixes),
         (ends + high.delay(), low - ends, total - low - high),
+    )
+
+
+def cook_toom3() -> FastFIR:
+    r"""
+    Construct a five-subfilter, three-parallel Cook--Toom FIR.
+
+    The evaluation/interpolation construction of :ref:`ref-brent-zimmermann-mca`
+    uses points :math:`0,1,-1,-2,\infty` here. Both factors of three in
+    the interpolation denominators are absorbed into the coefficient
+    expressions; the remaining divisions by two are signal scalings.
+
+    Returns
+    -------
+    :class:`FastFIR`
+        Branches in evaluation-point order. The second branch implements
+        :math:`\frac{E_0+E_1+E_2}{3}`.
+    """
+    x0, x1, x2 = phases(3)
+    ends = x0 + x2
+    plus, minus = ends + x1, ends - x1
+    minus_two = x0 - 2 * x1 + 4 * x2
+    a, b, c, d, e = phases(5)
+    # Recover the middle three coefficients of the degree-four product.
+    # a, 3*b, c, 3*d and e are its five unscaled evaluations.
+    shared = (a + d) / 2 - 2 * e
+    c1 = shared + b - c
+    c2 = (3 * b + c) / 2 - a - e
+    c3 = (b + c) / 2 - shared
+    return FastFIR(
+        3,
+        (
+            (x0, x0),
+            (plus, plus / 3),
+            (minus, minus),
+            (minus_two, minus_two / 3),
+            (x2, x2),
+        ),
+        (a + c3.delay(), c1 + e.delay(), c2),
     )
 
 

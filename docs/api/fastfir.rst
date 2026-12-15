@@ -62,6 +62,79 @@ an odd denominator must cancel exactly in each implemented tap for it to have
 a finite binary signed-digit representation. The nonzero objective does not
 impose that restriction.
 
+Designing the implemented quotient
+----------------------------------
+
+:meth:`~fird.fastfir.FastFIR.phase_design` designs a single-rate implementation
+from a real :class:`~fird.joint.FIRCoefficients` bank. By default, a branch
+with fractional coefficient-phase weights gets independent **implemented**
+taps. For example, the variable for :math:`\frac{E_0+E_1+E_2}{3}` is the
+quotient itself, not a numerator followed by a divider. Undivided branches
+remain tied to the prototype. The original prototype-based
+:class:`~fird.fastfir.FastFIRObjective` and
+:meth:`~fird.fastfir.FastFIR.branch_coefficients` retain their exact semantics.
+
+The independent quotient inherits the prototype's fractional bits (or is
+continuous) and its branch's structural symmetry and zeros. Precision sets
+the grid, not a finite word length. Pass a bank in ``branch_banks`` to select
+different fractional bits and physical bounds for a particular subfilter.
+For example, ``branch_banks={1: FIRCoefficients(4, fractional_bits=7)}``
+implements the second branch with five even-symmetric taps on its own grid.
+Set ``independent_quotients=False`` for the exact algebraic mapping. A reduced
+denominator of :math:`2^k` then needs at most :math:`k` additional fractional
+bits; an uncancelled odd factor cannot be stored exactly in binary.
+
+Independent taps can make the serial filter periodically time-varying.
+For output phase :math:`r`, an input port :math:`s` and a path with
+:math:`d` block delays (including the local subfilter tap), the serial
+lag is :math:`Pd+r-s` for parallelism :math:`P`. Summing the paths at each
+lag gives a distinct FIR kernel for each phase. If any lag is negative,
+the returned views all include the same additional delay ``layout.delay``;
+multiply an undelayed complex target by :math:`e^{-j\pi f\,\mathrm{delay}}`.
+
+Pass the mask to :meth:`~fird.fastfir.FastFIRDesign.designer` **once**: it
+binds the mask to every phase, not their average. For a **signed linear-phase
+amplitude mask**, choose the symmetry independently of the quotient:
+
+.. code-block:: python
+
+    from fird.fastfir import cook_toom3
+
+    algorithm = cook_toom3()
+    layout = algorithm.phase_design(prototype, response_symmetry="even")
+    design = layout.designer(signed_mask, time_invariant=False)
+
+Here ``signed_mask`` can be a :class:`~fird.constraint.LinearConstraint` or
+:class:`~fird.constraint.PiecewiseLinearConstraint`. Reflection equalities
+enforce even symmetry of *each kernel*, not equality *between kernels*.
+Use ``response_symmetry="odd"`` for the antisymmetric sine basis. Linear
+objectives and signed masks give an LP with continuous coefficients or a
+MILP with fixed-point coefficients. No polygon or squared error is involved.
+When the wiring already guarantees the desired symmetry, no extra reflection
+constraints are necessary. If unrestricted kernels are desired instead, use
+a full-response specification such as :class:`~fird.constraint.ResponseErrorConstraint`.
+
+Read the solved subfilters
+from ``branch_0``, etc., and the serial kernels from ``phase_0``, etc.
+:meth:`~fird.fastfir.FastFIRDesign.analyze` groups equal solved kernels and
+reports their individual symmetries. All kernels may be symmetric yet
+different, or an unrestricted design may turn out symmetric and LTI. To
+*require* time invariance, pass ``time_invariant=True`` to the designer:
+this enforces tap equality even between frequency samples, but can make a
+fixed-point design infeasible. See :ref:`sphx_glr_examples_fastfirquotient.py`
+for a division-by-three design and checks of each realized response.
+
+:func:`~fird.fastfir.cook_toom3` uses five subfilters to evaluate two
+degree-two polynomials at :math:`0,1,-1,-2,\infty` and interpolate their
+degree-four product. With product coefficients :math:`c_0,\ldots,c_4`,
+the three outputs are :math:`c_0+z^{-1}c_3`, :math:`c_1+z^{-1}c_4` and
+:math:`c_2`, where :math:`z^{-1}` is a block delay. This is distinct from
+the six-subfilter :func:`~fird.fastfir.ffa3`. Both are verified against
+the same serial convolution with algebraically exact branch taps.
+
+Transposed structures
+---------------------
+
 Use ``ffa2().transpose()`` for the transposed sum form or
 ``ffa2("-").transpose()`` for the transposed difference form.
 Both place the block delay on the input side. The sum form uses two
