@@ -1,6 +1,6 @@
 ﻿# FIRd
 
-[Documentation](https://oscargus.github.io/fird/)
+[Documentation](https://fird.readthedocs.io/en/latest/)
 
 FIRd /fɜːrd/ is a Python toolbox for designing FIR and Farrow filters through mathematical
 optimization. It separates the [**objective**](docs/api/objective.rst), what to
@@ -182,7 +182,7 @@ impose peak-error bounds.
 - [Sparse FIR design](examples/sparsefilterdesign.py)
 - [Minimum stopband energy with bounded passband ripple](examples/minimizestopbandenergy.py)
 - [Farrow error and complexity tradeoffs](examples/farrowcomplexity.py)
-- [Online documentation and API reference](https://oscargus.github.io/fird/)
+- [Online documentation and API reference](https://fird.readthedocs.io/en/latest/)
 - [Documentation source](docs/index.rst)
 - [FIR designer API](docs/api/designer.rst)
 - [Farrow design guide and API](docs/api/farrow.rst)
