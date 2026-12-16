@@ -1,6 +1,6 @@
 ﻿# FIRd
 
-[Documentation](https://fird.readthedocs.io/en/latest/)
+[Documentation](https://fird.readthedocs.io/)
 
 FIRd /fɜːrd/ is a Python toolbox for designing FIR and Farrow filters through mathematical
 optimization. It separates the [**objective**](docs/api/objective.rst), what to
@@ -41,10 +41,10 @@ python -m pip install .
 ```
 
 The installation includes [NumPy](https://numpy.org/),
-[Pyomo](https://pyomo.readthedocs.io/en/stable/),
+[Pyomo](https://pyomo.readthedocs.io/),
 [HiGHS](https://highs.dev/) through [highspy](https://pypi.org/project/highspy/),
 [SCIP](https://www.scipopt.org/) through
-[PySCIPOpt](https://pyscipopt.readthedocs.io/en/stable/), and
+[PySCIPOpt](https://pyscipopt.readthedocs.io/), and
 [APyTypes](https://apytypes.org/). Plotting examples additionally use
 [Matplotlib](https://matplotlib.org/stable/); install the
 documentation dependencies to run them:
@@ -182,7 +182,7 @@ impose peak-error bounds.
 - [Sparse FIR design](examples/sparsefilterdesign.py)
 - [Minimum stopband energy with bounded passband ripple](examples/minimizestopbandenergy.py)
 - [Farrow error and complexity tradeoffs](examples/farrowcomplexity.py)
-- [Online documentation and API reference](https://fird.readthedocs.io/en/latest/)
+- [Online documentation and API reference](https://fird.readthedocs.io/)
 - [Documentation source](docs/index.rst)
 - [FIR designer API](docs/api/designer.rst)
 - [Farrow design guide and API](docs/api/farrow.rst)

@@ -29,6 +29,7 @@ classifiers = [
 
 [project.urls]
 Repository = "https://github.com/oscargus/fird"
+Documentation = "https://fird.readthedocs.io/"
 
 [project.optional-dependencies]
 ipopt = ["amplpy"]
