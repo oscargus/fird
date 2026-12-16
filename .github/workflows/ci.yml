@@ -37,7 +37,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   pages:
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    if: &deploy_docs github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
     needs: checks
     runs-on: ubuntu-latest
     permissions:
@@ -52,3 +52,33 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  readthedocs:
+    if: *deploy_docs
+    needs: checks
+    runs-on: ubuntu-latest
+    concurrency:
+      group: readthedocs
+      cancel-in-progress: false
+    env:
+      RTD_ENABLED: ${{ secrets.READTHEDOCS_TOKEN != '' }}
+    steps:
+      - if: env.RTD_ENABLED != 'true'
+        run: echo "::notice::Skipping Read the Docs upload because READTHEDOCS_TOKEN is not configured."
+      - if: env.RTD_ENABLED == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+      - name: Extract the validated GitHub Pages site
+        if: env.RTD_ENABLED == 'true'
+        run: |
+          mkdir public
+          tar -xf artifact.tar -C public
+          test -s public/index.html
+      - name: Upload to Read the Docs
+        if: env.RTD_ENABLED == 'true'
+        uses: readthedocs/upload-action@80f3c6547919b97858e61ffbe3a4990a25959f9a # v1
+        with:
+          token: ${{ secrets.READTHEDOCS_TOKEN }}
+          project-slug: fird
+          html: public
