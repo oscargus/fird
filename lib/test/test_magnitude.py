@@ -6,15 +6,18 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults
 
+from fird import MagnitudeFormulation
 from fird._magnitude import _power_extrema, _spectral_factor
-from fird.bound import Bound
+from fird.bound import Bound, BoundSolver
 from fird.constraint import (
     MagnitudeBoundsConstraint,
     PiecewiseLinearMagnitudeBoundsConstraint,
     ResponseErrorConstraint,
 )
 from fird.designer import FIRDesigner
+from fird.magnitude import _MagnitudeFormulation
 from fird.objective import (
+    L1CoefficientsObjective,
     MagnitudeMinimaxObjective,
     PiecewiseLinearMagnitudeMinimaxObjective,
     PiecewiseLinearPowerLeastSquaresObjective,
@@ -441,13 +444,49 @@ def test_fixedpoint_magnitude_against_enumeration(phase: str, minimax: bool) -> 
     assert designer.objective_value == pytest.approx(np.min(errors), abs=3e-6)
 
 
+@pytest.mark.parametrize(
+    ("mode", "bounded", "expected"),
+    [
+        ("auto", False, MagnitudeFormulation.AUTOCORRELATION),
+        (MagnitudeFormulation.AUTO, True, MagnitudeFormulation.TAPS),
+        ("autocorrelation", False, MagnitudeFormulation.AUTOCORRELATION),
+        (
+            MagnitudeFormulation.AUTOCORRELATION,
+            False,
+            MagnitudeFormulation.AUTOCORRELATION,
+        ),
+        ("taps", True, MagnitudeFormulation.TAPS),
+        (MagnitudeFormulation.TAPS, True, MagnitudeFormulation.TAPS),
+    ],
+)
+def test_magnitude_formulation_resolves_to_enum(
+    mode: _MagnitudeFormulation, bounded: bool, expected: MagnitudeFormulation
+) -> None:
+    designer = _designer(
+        1,
+        PowerLeastSquaresObjective([0], 1),
+        magnitude_formulation=mode,
+        bounds=Bound(lower=-1, upper=1) if bounded else None,
+    )
+    assert designer.magnitude_formulation is expected
+    assert not isinstance(designer.magnitude_formulation, str)
+
+
+def test_magnitude_formulation_outside_magnitude_design() -> None:
+    designer = FIRDesigner(1, L1CoefficientsObjective(), magnitude_formulation="auto")
+    assert designer.magnitude_formulation is None
+    BoundSolver(1, magnitude_formulation=MagnitudeFormulation.AUTO)
+    with pytest.raises(ValueError, match="phase mode"):
+        BoundSolver(1, magnitude_formulation=MagnitudeFormulation.TAPS)
+
+
 def test_fixedpoint_magnitude_physical_bounds_and_custom_constraints() -> None:
     designer = FIRDesigner(
         1,
         PowerLeastSquaresObjective([0, 1], [1, 0.25]),
         phase="minimum",
         symmetry="none",
-        magnitude_formulation="taps",
+        magnitude_formulation=MagnitudeFormulation.TAPS,
         fractional_bits=2,
         gain=2,
         bounds=Bound(lower=[0.6, 0.1], upper=[1.1, 0.6]),

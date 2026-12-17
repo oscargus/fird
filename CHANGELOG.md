@@ -9,6 +9,11 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `MagnitudeFormulation` enum, available as
+  `from fird import MagnitudeFormulation`. The `magnitude_formulation` argument
+  accepts `AUTO`, `AUTOCORRELATION`, and `TAPS` or their lowercase strings.
+  `FIRDesigner.magnitude_formulation` returns the resolved enum member, or
+  `None` outside magnitude-only design.
 - Added the `Symmetry` enum, available as `from fird import Symmetry`.
   Symmetry arguments accept enum members or strings, such as
   `symmetry=Symmetry.ODD` or `symmetry="odd"`. Stored symmetries and fast FIR

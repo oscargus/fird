@@ -357,13 +357,27 @@ Minimum phase additionally verifies strictly interior unit-circle zeros.
 The order refers to the returned filter, not its autocorrelation. These recovery
 statements apply to the ``"autocorrelation"`` formulation described below.
 
-``magnitude_formulation`` accepts ``"auto"`` (default), ``"autocorrelation"``,
-or ``"taps"``. Auto selects ``"taps"`` when ``fractional_bits`` or native
-``bounds`` are supplied, otherwise ``"autocorrelation"``. The latter preserves
-the continuous convex autocorrelation model and spectral-factor recovery.
+Pass a :class:`~fird.magnitude.MagnitudeFormulation` member or its lowercase
+string value to ``magnitude_formulation``. For example, ``"taps"`` and
+``MagnitudeFormulation.TAPS`` select the same model.
+
+.. py:class:: fird.magnitude.MagnitudeFormulation
+
+   Import this enum with ``from fird import MagnitudeFormulation``.
+
+   - ``AUTO`` (``"auto"``, the default) selects ``TAPS`` when ``fractional_bits``
+     or native ``bounds`` are supplied and ``AUTOCORRELATION`` otherwise.
+   - ``AUTOCORRELATION`` (``"autocorrelation"``) optimizes autocorrelations and
+     recovers continuous taps by spectral factorization.
+   - ``TAPS`` (``"taps"``) optimizes bounded taps and their autocorrelations
+     together, with optional fixed-point precision.
+
+The designer's ``magnitude_formulation`` property returns the resolved enum
+member, or ``None`` when no magnitude phase mode was selected.
 
 For example::
 
+    from fird import MagnitudeFormulation
     from fird.designer import FIRDesigner
     from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 
@@ -375,6 +389,7 @@ For example::
         symmetry="none",
         phase="minimum",
     )
+    assert designer.magnitude_formulation is MagnitudeFormulation.AUTOCORRELATION
 
 As in :ref:`Wu et al. <ref-wu1998>`, equations (1.5)-(1.6), optimization uses
 normalized autocorrelations rather than taps:
@@ -458,13 +473,16 @@ exposes physical tap expressions for additional custom Pyomo constraints.
 
 For example::
 
+    from fird import MagnitudeFormulation
     from fird.bound import Bound
+    from fird.designer import FIRDesigner
     from fird.objective import PowerLeastSquaresObjective
 
     designer = FIRDesigner(
         2, PowerLeastSquaresObjective([0, 0.3, 0.75, 1], [1, 0.81, 0.09, 0.01]),
         symmetry="none", phase="minimum", fractional_bits=2,
-        bounds=Bound(lower=0, upper=1), magnitude_formulation="taps",
+        bounds=Bound(lower=0, upper=1),
+        magnitude_formulation=MagnitudeFormulation.TAPS,
         minimum_phase_radius=0.95,
     )
 
@@ -774,6 +792,6 @@ API
 
 .. automodule:: fird.designer
    :members:
-   :exclude-members: OptSolver, Symmetry
+   :exclude-members: OptSolver, Symmetry, MagnitudeFormulation
    :undoc-members:
    :show-inheritance:

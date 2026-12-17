@@ -14,6 +14,7 @@ minimum-phase radius (:ref:`ref-smith2007`). SCIP solves the linked model.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import MagnitudeFormulation
 from fird.bound import Bound
 from fird.designer import FIRDesigner
 from fird.objective import PowerLeastSquaresObjective
@@ -32,7 +33,7 @@ designer = FIRDesigner(
     phase="minimum",
     fractional_bits=4,
     bounds=Bound(lower=0, upper=1),
-    magnitude_formulation="taps",
+    magnitude_formulation=MagnitudeFormulation.TAPS,
     minimum_phase_radius=0.95,
 )
 designer.solve(assert_optimal=True)
