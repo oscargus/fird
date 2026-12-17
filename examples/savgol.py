@@ -12,7 +12,6 @@ the classical cubic smoother with a design that also limits stopband amplitude.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import savgol_coeffs
 
 from fird.constraint import (
@@ -40,7 +39,7 @@ for label, solver, constraints in [
 ]:
     designer = FIRDesigner(length - 1, L2CoefficientsObjective(), constraints)
     # Use SCIP for the densely sampled QP; keep the original mask and grid.
-    pyo.assert_optimal_termination(designer.solve(solver))
+    designer.solve(solver, assert_optimal=True)
     taps = designer.get_impulse_response()
     if label == "Classical":
         np.testing.assert_allclose(taps, savgol_coeffs(length, degree), atol=1e-7)

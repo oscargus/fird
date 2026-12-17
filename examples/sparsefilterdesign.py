@@ -14,7 +14,6 @@ from time import perf_counter
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import MaxNonzeroCoefficientsConstraint, PiecewiseLinearConstraint
@@ -137,9 +136,8 @@ plt.show()
 # feasible filter when combined.
 bounded = FIRDesigner(31, MaxNonzeroCoefficientsObjective(), c, bounds=bounds)
 start = perf_counter()
-result = bounded.solve()
+bounded.solve(assert_optimal=True)
 bounded_solve_time = perf_counter() - start
-pyo.assert_optimal_termination(result)
 print(f"Minimum-nonzero solve with coefficient bounds: {bounded_solve_time:.3f} s")
 print(
     f"Bounding and bounded solve combined: {bounding_time + bounded_solve_time:.3f} s"

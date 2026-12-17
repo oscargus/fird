@@ -18,6 +18,7 @@ from pyomo.core.expr.visitor import identify_variables
 
 from fird._frequency import _nyquist
 from fird._response import _response_method, _sampled_error_bounds
+from fird._solver import _checked_result
 from fird._solver_log import _time_limit_options, _validate_time_limit
 from fird._solver_select import _default_solver
 from fird.constraint import Constraint
@@ -914,6 +915,7 @@ class _ComponentDesigner:
     def solve(
         self,
         *,
+        assert_optimal: bool = False,
         solver_options: dict[str, object] | None = None,
         max_time: float | None = None,
     ) -> float:
@@ -926,6 +928,12 @@ class _ComponentDesigner:
 
         Parameters
         ----------
+        assert_optimal : :class:`bool`, default: False
+            Use Pyomo's optimal termination assertion for the fit. Nonoptimal
+            results raise :class:`RuntimeError` in either mode.
+
+            .. versionadded:: 0.2
+
         solver_options : :class:`dict`, optional
             Solver-native options for this call, for example a relative
             optimality gap for a nonconvex SCIP solve.
@@ -943,7 +951,7 @@ class _ComponentDesigner:
             # The joint selector inspects all stage blocks as well as path
             # constraints, including integer domains and auxiliary variables.
             result = self._joint.solve(solver_options=solver_options, max_time=max_time)
-            pyo.assert_optimal_termination(result)
+            _checked_result(result, assert_optimal, require_optimal=True)
         elif (
             self._needs_nonlinear_solver
             or self._requirements
@@ -970,7 +978,7 @@ class _ComponentDesigner:
                 },
                 load_solutions=False,
             )
-            pyo.assert_optimal_termination(result)
+            _checked_result(result, assert_optimal, require_optimal=True)
             self._model.solutions.load_from(result)
         # Unused coefficients may have no solver column, even in a nonconstant fit.
         for var in self._model.coefficients.values():

@@ -14,7 +14,6 @@ order-:math:`N` design causal.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import ResponseMinimaxObjective
@@ -40,7 +39,7 @@ designer = FIRDesigner(
     coefficient_domain="real",
     symmetry="odd",
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 coefficients = designer.get_impulse_response()
 print(f"Sampled peak complex error: {designer.objective_value:.6g}")
 print(f"Center coefficient: {coefficients[filter_order // 2]:.6g}")

@@ -13,7 +13,6 @@ does not guarantee a feasible response.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
@@ -43,7 +42,7 @@ designer = FIRDesigner(
     specification,
     bounds=coefficient_bounds,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 impulse_response = designer.get_impulse_response()
 coefficients = impulse_response[filter_order // 2 :]
 

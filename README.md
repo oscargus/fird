@@ -1,8 +1,8 @@
-﻿# FIRd
+﻿# fird
 
-[Documentation](https://fird.readthedocs.io/)
+[Documentation](https://fird.readthedocs.io/) · [Changelog](CHANGELOG.md)
 
-FIRd /fɜːrd/ is a Python toolbox for designing FIR and Farrow filters through mathematical
+fird /fɜːrd/ is a Python toolbox for designing FIR and Farrow filters through mathematical
 optimization. It separates the [**objective**](docs/api/objective.rst), what to
 minimize, from [**constraints**](docs/api/constraint.rst), requirements the design
 must satisfy.
@@ -32,7 +32,13 @@ the number of unique multipliers in a particular hardware implementation.
 
 ## Installation
 
-Requires **Python 3.10 or later**. Install from a checkout:
+Requires **Python 3.10 or later**.
+
+```sh
+python -m pip install fird
+```
+
+Install from a checkout:
 
 ```sh
 git clone https://github.com/oscargus/fird.git
@@ -68,8 +74,6 @@ Design a 32-tap lowpass filter with unity passband gain, minimizing the largest
 amplitude error in the specified bands:
 
 ```python
-import pyomo.environ as pyo
-
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
 
@@ -79,7 +83,7 @@ objective = PiecewiseLinearObjective(
     points=200,
 )
 designer = FIRDesigner(31, objective)
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 
 h = designer.get_impulse_response()
 peak_error = designer.objective_value
@@ -107,7 +111,6 @@ jointly, with $H\left(z,\mu\right)=\sum_{p=0}^{P}\mu^p C_p\left(z\right)$.
 
 ```python
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import FarrowBound
 from fird.designer import FarrowDesigner
@@ -128,7 +131,7 @@ designer = FarrowDesigner(
     tap_offsets=[0, 1, 1],
     symmetry="alternating",
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 
 subfilters = designer.get_subfilters()
 h = designer.get_impulse_response(delay=0.25)
@@ -165,10 +168,11 @@ instance to `designer.solve(...)`. See
 for compatible solvers and installation instructions. Alternative solvers must
 be installed and, where applicable, licensed separately.
 
-Always inspect termination before using a solution; the examples use
-`pyo.assert_optimal_termination(...)`. Integer designs can take substantially
-longer than continuous designs. Solver tolerances, coefficient scaling, and
-problem conditioning affect the numerical result.
+Check termination before using a solution. The examples use
+`designer.solve(assert_optimal=True)` to raise `RuntimeError` on nonoptimal
+termination. Integer designs can take substantially longer than continuous
+designs. Solver tolerances, coefficient scaling, and problem conditioning
+affect the numerical result.
 
 Sampled response specifications apply **at the supplied frequencies and
 delays**. Validate the response on a denser independent grid when bounds

@@ -13,7 +13,6 @@ the same two-stage structure and the same sampled minimax objective.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
@@ -38,7 +37,7 @@ error = PiecewiseLinearObjective([0, pass_edge, stop_edge, 1], [1, 1, 0, 0], poi
 weights = [FIRCoefficients(0, bounds=Bound(lower=-10, upper=10)) for _ in range(3)]
 fixed_network = tapped_cascade(stage=subfilter, repeats=2, weights=weights)
 fixed = JointFIRDesigner(fixed_network.filters, fixed_network.total.objective(error))
-pyo.assert_optimal_termination(fixed.solve())
+fixed.solve(assert_optimal=True)
 
 # %%
 # Now use the *same* coefficient bank at both stages. Fix the center and
@@ -63,10 +62,12 @@ joint = JointFIRDesigner(
 )
 start = {weight: fixed.get_coefficients(weight) for weight in weights}
 start[bank] = subfilter[delay:]
-result = joint.solve(
-    "scip_direct", solver_options={"limits/gap": 0.001}, initial_coefficients=start
+joint.solve(
+    "scip_direct",
+    solver_options={"limits/gap": 0.001},
+    initial_coefficients=start,
+    assert_optimal=True,
 )
-pyo.assert_optimal_termination(result)
 
 # %%
 # Compare peak passband error in zero-phase amplitude and peak stopband magnitude on a separate dense grid.

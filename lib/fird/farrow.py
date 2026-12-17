@@ -1921,6 +1921,7 @@ class FarrowDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        assert_optimal: bool = False,
         solver_options: dict[str, object] | None = None,
         max_time: float | None = None,
         initial_coefficients: Sequence[npt.ArrayLike] | None = None,
@@ -1940,6 +1941,12 @@ class FarrowDesigner:
         ----------
         solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance. None selects a solver automatically.
+        assert_optimal : :class:`bool`, default: False
+            Raise :class:`RuntimeError` if Pyomo does not report optimal
+            termination. The solver result is still returned on success.
+
+            .. versionadded:: 0.2
+
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
@@ -1986,6 +1993,7 @@ class FarrowDesigner:
                 solver,
                 label="Farrow",
                 start_ids=start_ids,
+                assert_optimal=assert_optimal,
                 solver_options=solver_options,
                 max_time=max_time,
                 log=log,

@@ -13,7 +13,6 @@ this criterion differs from least squares in magnitude. See
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import PiecewiseLinearMagnitudeBoundsConstraint
 from fird.designer import FIRDesigner
@@ -36,7 +35,7 @@ designer = FIRDesigner(
     gain=2,
 )
 assert designer.is_convex()
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Sampled weighted power error: {designer.objective_value:.6g}")
 taps = designer.get_impulse_response()
 

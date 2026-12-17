@@ -350,7 +350,7 @@ def test_exact_bilinear_and_fixed_requirements() -> None:
     a, b = (design.coefficient(0.25, 2) for _ in range(2))
     path = MultirateSignal(allow_bilinear=True).fir([a]).fir([b])
     design.add_perfect_reconstruction(path, delay=0, gain=2)
-    assert design.solve() == pytest.approx(0)
+    assert design.solve(assert_optimal=True) == pytest.approx(0)
     assert np.prod(design.tap_values([a, b])) == pytest.approx(2, abs=1e-5)
     fixed = MultirateComponentQuadraticDesigner()
     fixed.add_perfect_reconstruction(MultirateSignal(), delay=0)
@@ -358,6 +358,8 @@ def test_exact_bilinear_and_fixed_requirements() -> None:
     fixed.add_perfect_reconstruction(MultirateSignal(), delay=1)
     with pytest.raises(RuntimeError):
         fixed.solve()
+    with pytest.raises(RuntimeError, match="infeasible"):
+        fixed.solve(assert_optimal=True)
 
 
 def test_oversampled_bank_alias_responses() -> None:

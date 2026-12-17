@@ -19,7 +19,6 @@ no multipliers. Only the two intermediate samples require interpolation.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.constraint import LinearConstraint, NyquistConstraint
@@ -46,7 +45,7 @@ designer = FIRDesigner(
     gain=factor,
     fractional_bits=6,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 taps = designer.get_impulse_response()
 lags = np.arange(order + 1) - order // 2
 copy_phase = lags % factor == 0

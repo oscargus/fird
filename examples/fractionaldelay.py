@@ -18,7 +18,6 @@ the complex exponential target implicit.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import FractionalDelayConstraint
 from fird.designer import FIRDesigner
@@ -40,7 +39,7 @@ constraint = FractionalDelayConstraint(
     frequency_range, delay, error_bound=0.02, points=frequency_points
 )
 designer = FIRDesigner(filter_order, objective, constraint, symmetry="none")
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 coefficients = designer.get_impulse_response()
 print(f"Target fractional delay: {fractional_delay:.2f} samples")
 print(f"Total target delay: {delay:.2f} samples")

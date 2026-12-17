@@ -38,6 +38,7 @@ from fird._plot import (
 )
 from fird._response import _factored_objective
 from fird._solution import _solution_value
+from fird._solver import _checked_result
 from fird._solver_log import (
     LogDestination,
     _model_progress,
@@ -1286,6 +1287,7 @@ class JointFIRDesigner:
         self,
         solver: str | OptSolver | None = None,
         *,
+        assert_optimal: bool = False,
         solver_options: dict[str, object] | None = None,
         max_time: float | None = None,
         initial_coefficients: Mapping[FIRCoefficients, npt.ArrayLike] | None = None,
@@ -1302,6 +1304,12 @@ class JointFIRDesigner:
         ----------
         solver : :class:`str` or :class:`~pyomo.opt.base.solvers.OptSolver`, optional
             Solver name or configured instance; HiGHS/SCIP selected automatically.
+        assert_optimal : :class:`bool`, default: False
+            Raise :class:`RuntimeError` if Pyomo does not report optimal
+            termination. The solver result is still returned on success.
+
+            .. versionadded:: 0.2
+
         solver_options : :class:`dict`, optional
             Solver-native options for this call only. The log argument controls
             native logging settings.
@@ -1371,7 +1379,7 @@ class JointFIRDesigner:
             progress.info(
                 "Joint FIR solve finished: %s", result.solver.termination_condition
             )
-            return result
+            return _checked_result(result, assert_optimal)
 
     def _initialize(self, initial: Mapping[FIRCoefficients, npt.ArrayLike]) -> None:
         if any(bank not in self.banks for bank in initial):

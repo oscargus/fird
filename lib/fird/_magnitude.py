@@ -16,6 +16,7 @@ from scipy.signal import minimum_phase
 
 from fird._frequency import _nyquist, _sample_indices, _sampled_weights
 from fird._response import _diagonal_quadratic
+from fird._solver import _checked_result
 from fird._solver_log import LogDestination, _Progress, _solver_logging
 from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
@@ -659,6 +660,7 @@ class _MagnitudeDesign:
         log: LogDestination,
         verbose: bool,
         *,
+        assert_optimal: bool = False,
         solver_options: dict[str, object] | None = None,
         max_time: float | None = None,
         initial_coefficients: npt.ArrayLike | None = None,
@@ -731,10 +733,10 @@ class _MagnitudeDesign:
                         result.solver.termination_condition
                         != TerminationCondition.infeasible
                     ):
-                        return result
+                        return _checked_result(result, assert_optimal)
                     upper *= 2
                 else:
-                    return result
+                    return _checked_result(result, assert_optimal)
                 # Keep the globally checked solution with its feasible bound.
                 # Later positivity refinements can load intermediate solutions
                 # even when the trial ultimately proves infeasible.
@@ -754,7 +756,7 @@ class _MagnitudeDesign:
                     ):
                         lower = trial
                     else:
-                        return trial_result
+                        return _checked_result(trial_result, assert_optimal)
                     if upper - lower <= 1e-7 * max(1, upper):
                         break
                     trial = (lower + upper) / 2
@@ -764,7 +766,7 @@ class _MagnitudeDesign:
             else:
                 result = feasible()
             if not pyo.check_optimal_termination(result):
-                return result
+                return _checked_result(result, assert_optimal)
             correlation = self._correlation()
             if self.formulation == "autocorrelation":
                 taps = _spectral_factor(correlation, self.phase == "minimum")
@@ -834,4 +836,4 @@ class _MagnitudeDesign:
             progress.info(
                 "Magnitude design finished using %s formulation", self.formulation
             )
-            return result
+            return _checked_result(result, assert_optimal)

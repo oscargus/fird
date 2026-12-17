@@ -13,7 +13,6 @@ All methods count multiplier and structural adders; signs and shifts are free.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
@@ -29,8 +28,7 @@ specification = PiecewiseLinearConstraint(
     [0, 0.2, 0.65, 1], [1, 1, 0, 0], [0.1, 0.1], points=40
 )
 bound_solver = BoundSolver(7, specification)
-for result in bound_solver.solve():
-    pyo.assert_optimal_termination(result)
+bound_solver.solve(assert_optimal=True)
 coefficient_bounds = bound_solver.to_bound()
 fig, ax = plt.subplots(layout="constrained")
 coefficient_bounds.plot_digit_options(ax, whole=False, fractional_bits=4)
@@ -51,7 +49,7 @@ designer = FIRDesigner(
     fractional_bits=4,
     bounds=coefficient_bounds,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 h = designer.get_impulse_response()
 cost = designer.hardware_cost_breakdown
 print(f"Shared multiplier adders: {cost['multiplier_adders']}")
@@ -67,7 +65,7 @@ independent = FIRDesigner(
     fractional_bits=4,
     bounds=coefficient_bounds,
 )
-pyo.assert_optimal_termination(independent.solve())
+independent.solve(assert_optimal=True)
 print(f"Total adders without sharing: {independent.objective_value:g}")
 
 # %%
@@ -82,7 +80,7 @@ for approach in ("csd", "hypergraph"):
         fractional_bits=4,
         bounds=coefficient_bounds,
     )
-    pyo.assert_optimal_termination(realization.solve())
+    realization.solve(assert_optimal=True)
     print(f"Total adders ({approach}): {realization.objective_value:g}")
 
 # %%

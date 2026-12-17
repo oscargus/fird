@@ -14,7 +14,6 @@ who minimize the number of signed-power-of-two terms in the implemented branches
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound, BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
@@ -45,15 +44,13 @@ designs = {}
 prototype_bounds = {}
 for order in orders:
     bounder = BoundSolver(order, spec, fractional_bits=bits)
-    for result in bounder.solve():
-        pyo.assert_optimal_termination(result)
+    bounder.solve(assert_optimal=True)
     prototype_bounds[order] = bounder.to_bound()
     for variant in ("+", "-"):
         algorithm = ffa2(variant)
         algorithm.verify()
         branch_bounder = FastFIRBoundSolver(algorithm, bounder)
-        for result in branch_bounder.solve():
-            pyo.assert_optimal_termination(result)
+        branch_bounder.solve(assert_optimal=True)
         designer = FIRDesigner(
             order,
             FastFIRObjective(algorithm, branch_bounds=branch_bounder),
@@ -61,7 +58,7 @@ for order in orders:
             fractional_bits=bits,
             bounds=prototype_bounds[order],
         )
-        pyo.assert_optimal_termination(designer.solve())
+        designer.solve(assert_optimal=True)
         designs[order, variant] = algorithm, branch_bounder.get_bounds(), designer
 
 # %%

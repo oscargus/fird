@@ -257,7 +257,7 @@ For example:
    # Enforce a signed four-bit format, including three fractional bits.
    for component in designer.coefficient_components(0):
        designer.problem.constraints.add(pyo.inequality(-1, component, 0.875))
-   pyo.assert_optimal_termination(designer.solve())
+   designer.solve(assert_optimal=True)
    h = designer.get_impulse_response()  # complex NumPy array
    h_fixed = designer.get_impulse_response(apytypes=True)  # APyCFixedArray
 

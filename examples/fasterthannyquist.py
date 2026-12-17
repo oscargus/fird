@@ -16,7 +16,6 @@ from itertools import product
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.linalg import toeplitz
 
 from fird.designer import FIRDesigner
@@ -33,7 +32,7 @@ length = 8
 events = np.array([(1, *tail) for tail in product((-1, 0, 1), repeat=length - 1)])
 sps = 20
 design = FIRDesigner(8 * sps, RootRaisedCosineLinearObjective(0.25, sps, points=601))
-pyo.assert_optimal_termination(design.solve())
+design.solve(assert_optimal=True)
 tx = design.get_impulse_response()
 tx /= np.linalg.norm(tx)
 matched = np.convolve(tx, tx[::-1])

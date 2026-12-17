@@ -137,6 +137,11 @@ def test_infeasible_or_unbounded_has_no_export(bounds: object) -> None:
     bound_solver = BoundSolver(0, bounds=bounds)
     with pytest.raises(RuntimeError, match=r"minimum.*FilterTap"):
         bound_solver.solve()
+    with pytest.raises(
+        RuntimeError, match=r"minimum.*FilterTap.*Termination condition"
+    ):
+        bound_solver.solve(assert_optimal=True)
+    assert len(bound_solver.results) == 1
     with pytest.raises(RuntimeError, match="solve"):
         bound_solver.get_bounds()
     with pytest.raises(RuntimeError, match="solve"):

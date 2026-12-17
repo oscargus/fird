@@ -13,7 +13,6 @@ remaining taps. This is a partial-response design, not a Nyquist pulse.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
@@ -30,7 +29,7 @@ designer = FIRDesigner(order, objective)
 for n in range(0, order // 2 + 1, spacing):
     real, _ = designer.coefficient_components(n)
     designer.problem.constraints.add(real == int(n == first_peak))
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 taps = designer.get_impulse_response()
 grid = np.linspace(0, 1, 4097)
 peak = np.max(np.abs(designer.frequency_response(grid[grid >= 0.32])))

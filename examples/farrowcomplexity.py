@@ -13,7 +13,6 @@ Exact DC gain holds for all delays in both designs.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import group_delay
 
 from fird.bound import FarrowBound, FarrowBoundSolver
@@ -38,7 +37,7 @@ specification = FarrowUniformMinimaxObjective(
 # prescribed error ceiling. The polygonal approximation makes this an LP.
 dc = FarrowDCConstraint()
 accurate = FarrowDesigner(lengths, specification, dc, symmetry="alternating")
-pyo.assert_optimal_termination(accurate.solve())
+accurate.solve(assert_optimal=True)
 print(f"Minimum polygonal peak-error bound: {accurate.objective_value:.6g}")
 
 # %%
@@ -82,8 +81,10 @@ sparse = FarrowDesigner(
     fractional_bits=9,
 )
 # Seed only the subfilter taps; the fixed-point design rounds each branch.
-pyo.assert_optimal_termination(
-    sparse.solve(initial_coefficients=accurate.get_subfilters(), constraint_scale=100)
+sparse.solve(
+    initial_coefficients=accurate.get_subfilters(),
+    constraint_scale=100,
+    assert_optimal=True,
 )
 print(f"Sparse design nonzero taps: {sparse.objective_value:.0f}")
 print(f"Sparse design sampled error bound: {error_bound:.6g}")

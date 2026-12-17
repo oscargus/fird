@@ -16,7 +16,6 @@ equal height.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
@@ -39,7 +38,7 @@ passband = LinearConstraint(
 )
 stopband = PiecewiseQuadraticObjective([stopband_edge, 1], [0])
 designer = FIRDesigner(24, stopband, passband)
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Integrated stopband squared error: {designer.objective_value:.6g}")
 print(
     "Stopband RMS magnitude: "

@@ -3,12 +3,38 @@ from unittest.mock import Mock
 import numpy as np
 import pyomo.environ as pyo
 import pytest
-from pyomo.opt import check_available_solvers
+from pyomo.opt import SolverResults, check_available_solvers
 
 from fird.bound import Bound
 from fird.constraint import MaxNonzeroCoefficientsConstraint
 from fird.designer import FIRDesigner
+from fird.farrow import FarrowDesigner, FarrowLeastSquaresObjective
+from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.objective import LinearObjective, PiecewiseQuadraticObjective
+
+
+@pytest.mark.parametrize("kind", ["fir", "farrow", "joint"])
+def test_optional_optimal_termination(kind: str) -> None:
+    objective = LinearObjective([0], [1], [1])
+    if kind == "fir":
+        designer = FIRDesigner(0, objective)
+    elif kind == "farrow":
+        designer = FarrowDesigner([1], FarrowLeastSquaresObjective([0], [0]))
+    else:
+        view = FIRView(FIRCoefficients(0))
+        designer = JointFIRDesigner({"a": view}, view.objective(objective))
+
+    solver = Mock()
+    result = SolverResults()
+    solver.solve.return_value = result
+    result.solver.status = pyo.SolverStatus.ok
+    result.solver.termination_condition = pyo.TerminationCondition.maxTimeLimit
+    assert designer.solve(solver) is result
+    with pytest.raises(RuntimeError, match="maxTimeLimit"):
+        designer.solve(solver, assert_optimal=True)
+
+    result.solver.termination_condition = pyo.TerminationCondition.locallyOptimal
+    assert designer.solve(solver, assert_optimal=True) is result
 
 
 @pytest.mark.parametrize("explicit_none", [False, True])

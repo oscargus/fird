@@ -15,7 +15,6 @@ below illustrate the method; they are not reported values from the paper.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.integrate import cumulative_trapezoid
 from scipy.signal import minimum_phase
 
@@ -88,7 +87,7 @@ mask = FunctionLinearConstraint(
 )
 passband = PiecewiseLinearObjective([0, pass_edge], [1, 1], points=201)
 design = FIRDesigner(order, passband, [mask, NyquistConstraint(sps)], gain=sps)
-pyo.assert_optimal_termination(design.solve())
+design.solve(assert_optimal=True)
 correlation = design.get_impulse_response()
 tx = minimum_phase(correlation, n_fft=65536)
 rx = tx[::-1]

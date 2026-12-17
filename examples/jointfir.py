@@ -13,7 +13,6 @@ by 1/D. See :doc:`../api/joint` and the :ref:`coefficient-decimation reference
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
@@ -57,7 +56,7 @@ errors = [
     for factor, view in enumerate(views.values(), 1)
 ]
 designer = JointFIRDesigner(views, MinimaxObjective(errors))
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Joint weighted peak error: {designer.objective_value:g}")
 original = designer.get_impulse_response("D1")
 for factor in (1, 2, 3):

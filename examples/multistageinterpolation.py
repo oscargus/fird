@@ -12,7 +12,6 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.constraint import PiecewiseLinearConstraint
@@ -31,7 +30,7 @@ total_constraint = PiecewiseLinearConstraint([0, 0.2], [1, 1], [0.01])
 firststage_objective = PiecewiseLinearObjective([0.6, 1], [0, 0])
 firststage_constraint = PiecewiseLinearConstraint([0, 0.4], [1, 1], [0.01 / 2])
 firststage_designer = FIRDesigner(31, firststage_objective, firststage_constraint)
-pyo.assert_optimal_termination(firststage_designer.solve())
+firststage_designer.solve(assert_optimal=True)
 h1 = firststage_designer.get_impulse_response()
 
 # %%
@@ -62,7 +61,7 @@ upsampled_h1 = expand(h1, 2)
 secondstage_designer = FIRDesigner(
     17, total_objective, total_constraints=total_constraint, cascade_filter=upsampled_h1
 )
-pyo.assert_optimal_termination(secondstage_designer.solve())
+secondstage_designer.solve(assert_optimal=True)
 h2 = secondstage_designer.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(secondstage_designer.objective_value)} dB"
@@ -103,7 +102,7 @@ plt.show()
 firststage_redesigner = FIRDesigner(
     31, total_objective, total_constraints=total_constraint, cascade_filter=h2, period=2
 )
-pyo.assert_optimal_termination(firststage_redesigner.solve())
+firststage_redesigner.solve(assert_optimal=True)
 h1_new = firststage_redesigner.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(firststage_redesigner.objective_value)} dB"
@@ -169,7 +168,7 @@ secondstage_redesigner = FIRDesigner(
     total_constraints=total_constraint,
     cascade_filter=upsampled_h1_new,
 )
-pyo.assert_optimal_termination(secondstage_redesigner.solve())
+secondstage_redesigner.solve(assert_optimal=True)
 h2_new = secondstage_redesigner.get_impulse_response()
 print(
     f"Minimum stopband attenuation: {-20 * math.log10(secondstage_redesigner.objective_value)} dB"

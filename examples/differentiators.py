@@ -14,7 +14,6 @@ components, unlike the centered first and second derivatives.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import DifferentiatorObjective
@@ -33,7 +32,7 @@ for (order, symmetry), axes in zip(
 ):
     objective = DifferentiatorObjective(band, delay, order=order, points=81)
     designer = FIRDesigner(filter_order, objective, symmetry=symmetry)
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
 
     objective.plot(axes[0], linestyle="--", label="Target")
     designer.plot_frequency_response(axes[0], frequencies, label="Designed", alpha=0.75)

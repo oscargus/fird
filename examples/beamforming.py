@@ -16,7 +16,6 @@ constraint throughout the band, without frequency-dependent steering.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
@@ -34,7 +33,7 @@ broadside = ResponseErrorConstraint([0], 1, 0, method="linear")
 designer = FIRDesigner(
     elements - 1, objective, broadside, coefficient_domain="complex", symmetry="none"
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 weights = designer.get_impulse_response()
 np.testing.assert_allclose(weights.sum(), 1, atol=1e-7)
 

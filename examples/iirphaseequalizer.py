@@ -12,7 +12,6 @@ original delay variation intact, so the equalizer uses independent taps.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz, group_delay
 
 from fird.constraint import MagnitudeBoundsConstraint, ResponseErrorConstraint
@@ -35,7 +34,7 @@ objective = ResponseLeastSquaresObjective(
 designer = FIRDesigner(
     18, objective, symmetry="none", cascade_filter=b, cascade_denominator=a
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 
 # %%
 # Check group delay separately on a denser grid: a small sampled response
@@ -82,9 +81,7 @@ equalizer = FIRDesigner(
     cascade_denominator=a,
     designed_constraints=[mask, ResponseErrorConstraint([0], 1, 0, method="linear")],
 )
-pyo.assert_optimal_termination(
-    equalizer.solve("scip_direct", initial_coefficients=[0, 1, 0])
-)
+equalizer.solve("scip_direct", initial_coefficients=[0, 1, 0], assert_optimal=True)
 
 # %%
 # The sampled objective is in samples, not squared samples. Measure the

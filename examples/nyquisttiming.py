@@ -12,7 +12,6 @@ These are end-to-end pulses, not root filters to use at both ends.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.constraint import NyquistConstraint
@@ -80,7 +79,7 @@ fig, axes = plt.subplots(3, 1, figsize=(9, 9), layout="constrained")
 grid = np.linspace(0, 1, 4097)
 for i, (name, objective) in enumerate(zip(["RC", "Flipped"], objectives, strict=True)):
     design = FIRDesigner(2 * center, objective, NyquistConstraint(sps), gain=sps)
-    pyo.assert_optimal_termination(design.solve())
+    design.solve(assert_optimal=True)
     taps = design.get_impulse_response()
     samples = taps[::sps]
     np.testing.assert_allclose(samples, np.arange(samples.size) == span // 2, atol=1e-8)

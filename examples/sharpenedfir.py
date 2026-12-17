@@ -12,7 +12,6 @@ redesign that fits the final response while retaining one shared tap bank.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from matplotlib.ticker import MaxNLocator
 
 from fird.bound import Bound
@@ -32,7 +31,7 @@ target = PiecewiseLinearObjective(
 )
 order = 6
 prototype = FIRDesigner(order, target)
-pyo.assert_optimal_termination(prototype.solve())
+prototype.solve(assert_optimal=True)
 
 # %%
 # Ordinary cascading suppresses stopband leakage but also raises the passband
@@ -60,9 +59,7 @@ joint = JointFIRDesigner(
     network.total.objective(target),
     bounds={bank: Bound(lower=-1, upper=1)},
 )
-pyo.assert_optimal_termination(
-    joint.solve(initial_coefficients={bank: taps[order // 2 :]})
-)
+joint.solve(initial_coefficients={bank: taps[order // 2 :]}, assert_optimal=True)
 
 # %%
 # Compare the two prototypes and their sharpened responses on a finer grid

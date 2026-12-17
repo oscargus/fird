@@ -252,10 +252,14 @@ automatic selection, or supply a configured solver instance, for example::
 
     solver = pyo.SolverFactory("scip_direct")
     solver.options["display/verblevel"] = 0
-    results = designer.solve(solver, max_time=60)
-    pyo.assert_optimal_termination(results)
+    designer.solve(solver, max_time=60, assert_optimal=True)
 
-With automatic solver selection, use ``designer.solve(max_time=60)``.
+With automatic solver selection, use
+``designer.solve(max_time=60, assert_optimal=True)``.
+The ``assert_optimal`` option defaults to ``False``. Set it to ``True`` to raise
+:class:`RuntimeError` unless Pyomo reports optimal termination. Pyomo accepts
+local as well as global optima. On success, the return value is unchanged.
+
 ``max_time`` sets a finite, positive limit in seconds for each solver invocation,
 not a total budget for a design that invokes the solver repeatedly. It overrides
 the solver's native time-limit option for that call. IPOPT measures CPU time;

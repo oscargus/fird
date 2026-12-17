@@ -10,7 +10,6 @@ It is almost always better to design filters taking the finite wordlength of the
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearObjective
@@ -20,7 +19,7 @@ from fird.util import magnitude_response
 # First, design a filter minimizing the approximation error using a filter order of 31 and continuous coefficients as reference.
 o = PiecewiseLinearObjective([0, 0.3, 0.5, 1], [1, 1, 0, 0])
 continuous = FIRDesigner(31, o)
-pyo.assert_optimal_termination(continuous.solve())
+continuous.solve(assert_optimal=True)
 h31 = continuous.get_impulse_response()
 
 # %%
@@ -30,7 +29,7 @@ h31 = continuous.get_impulse_response()
 
 fractional_bits = 10
 d = FIRDesigner(31, o, fractional_bits=fractional_bits)
-pyo.assert_optimal_termination(d.solve(initial_coefficients=h31))
+d.solve(initial_coefficients=h31, assert_optimal=True)
 
 # %%
 # Plot the resulting filters, including the rounded version of the continuous design.

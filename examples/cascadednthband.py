@@ -50,7 +50,7 @@ for name, order, edge, ax in zip(("A", "B"), (30, 14), (0.6, 0.7), axes, strict=
     for offset in range(0, center + 1, 2):
         tap, _ = design.coefficient_components(center + offset)
         design.problem.constraints.add(tap == int(offset == 0))
-    pyo.assert_optimal_termination(design.solve())
+    design.solve(assert_optimal=True)
     stages.append(design.get_impulse_response())
     stage_designs.append(design)
     design.plot_frequency_response(
