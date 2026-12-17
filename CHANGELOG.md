@@ -9,6 +9,11 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `CoefficientDomain` enum, available as `from fird import CoefficientDomain`.
+  The `coefficient_domain` argument accepts `CoefficientDomain.REAL` (default)
+  and `CoefficientDomain.COMPLEX` as well as `"real"` and `"complex"`.
+  Designers, bound solvers, coefficient banks and views now store enum
+  members. Use `.coefficient_domain.value` for the string.
 - Added the `Phase` enum, available as `from fird import Phase`. Magnitude-only
   FIR designs accept `Phase.UNRESTRICTED` and `Phase.MINIMUM` as well as
   `"unrestricted"` and `"minimum"`. `FIRDesigner.phase` returns the enum member

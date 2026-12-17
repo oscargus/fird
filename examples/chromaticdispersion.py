@@ -19,6 +19,7 @@ checks the resulting response between constraint points.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import CoefficientDomain
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
 from fird.objective import ChromaticDispersionObjective
@@ -48,7 +49,7 @@ designer = FIRDesigner(
     filter_order,
     objective,
     ResponseErrorConstraint(constraint_frequencies, 0, design_limit),
-    coefficient_domain="complex",
+    coefficient_domain=CoefficientDomain.COMPLEX,
     symmetry="even",
 )
 designer.solve(assert_optimal=True)

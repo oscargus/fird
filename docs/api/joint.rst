@@ -86,7 +86,9 @@ Alternatively, pass ``required_symmetry="even"`` or ``"odd"`` on a view:
 the designer then enforces the reflections as linear constraints on the
 underlying taps. Signed-amplitude specifications use that enforced symmetry.
 
-For example, ``bank = FIRCoefficients(7, coefficient_domain="complex")``
+The bank accepts a :class:`~fird.domain.CoefficientDomain` member or its
+lowercase string value. For example,
+``bank = FIRCoefficients(7, coefficient_domain=CoefficientDomain.COMPLEX)``
 defines eight independent complex taps. ``FIRView(bank)`` and
 ``FIRView(bank.decimate(2))`` share both components at the selected indices.
 Bind :class:`~fird.objective.ResponseLeastSquaresObjective` or

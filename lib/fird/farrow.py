@@ -69,6 +69,7 @@ from fird._spt import (
     _spt_terms,
     _term_limit,
 )
+from fird.domain import CoefficientDomain, _CoefficientDomain, _parse_coefficient_domain
 from fird.symmetry import Symmetry, _farrow_symmetries, _FarrowSymmetry
 from fird.util import _integer
 
@@ -1000,7 +1001,7 @@ class FarrowLeastSquaresConstraint(_FarrowSquaredErrorConstraint):
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
         expression = self._objective.expression(designer)
-        if designer.coefficient_domain == "complex":
+        if designer.coefficient_domain is CoefficientDomain.COMPLEX:
             expression = _diagonal_quadratic(designer.problem, expression)
         designer.problem.constraints.add(pyo.inequality(None, expression, self.bound))
 
@@ -1218,7 +1219,7 @@ def _complexity_terms(
                 model.coefficients.index_set(), domain=pyo.NonNegativeReals
             )
             for (p, n), var in model.coefficients.items():
-                if designer.coefficient_domain == "complex":
+                if designer.coefficient_domain is CoefficientDomain.COMPLEX:
                     real, imag = designer.coefficient_components(p, n)
                     model.constraints.add(
                         real**2 + imag**2 <= model.absolute_coefficients[p, n] ** 2
@@ -1239,7 +1240,7 @@ def _farrow_nonzero_terms(
     designer: "FarrowDesigner", selected: Sequence[int], count_mode: _CountMode
 ) -> list[NumericValue]:
     model = designer.problem
-    complex_taps = designer.coefficient_domain == "complex"
+    complex_taps = designer.coefficient_domain is CoefficientDomain.COMPLEX
     if not complex_taps and not hasattr(model, "nonzero_coefficients"):
         # Create indicators lazily per selected branch, so unrelated branches
         # do not require coefficient bounds.
@@ -1599,7 +1600,7 @@ class FarrowDesigner:
         Fractional bits per branch. None uses continuous coefficients. An integer
         applies to all branches; a sequence allows mixed continuous/integer branches.
         For complex taps, each branch's precision applies to both components.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :class:`~fird.domain.CoefficientDomain` or {"real", "complex"}, default: CoefficientDomain.REAL
         Complex taps use real and imaginary component variables, or integer
         grid indices when that branch has a fractional-bit count.
         Supports sampled response specifications and SPT digit models.
@@ -1643,7 +1644,7 @@ class FarrowDesigner:
         bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
-        coefficient_domain: Literal["real", "complex"] = "real",
+        coefficient_domain: _CoefficientDomain = CoefficientDomain.REAL,
         symmetry: _FarrowSymmetry | None = None,
         base_delay: float | None = None,
         digit_correlations: bool = True,
@@ -1668,8 +1669,7 @@ class FarrowDesigner:
         )
         if len(self.fractional_bits) != count:
             raise ValueError("fractional_bits must have one entry per subfilter")
-        if coefficient_domain not in ("real", "complex"):
-            raise ValueError("coefficient_domain must be 'real' or 'complex'")
+        coefficient_domain = _parse_coefficient_domain(coefficient_domain)
         self.coefficient_domain = coefficient_domain
         self._scales = tuple(1 if n is None else 2**n for n in self.fractional_bits)
         if not np.isfinite(gain) or gain <= 0:
@@ -1698,7 +1698,7 @@ class FarrowDesigner:
                 pyo.Reals if self.fractional_bits[p] is None else pyo.Integers
             ),
         )
-        if coefficient_domain == "complex":
+        if coefficient_domain is CoefficientDomain.COMPLEX:
             model.coefficients_imag = pyo.Var(
                 indices,
                 domain=lambda _, p, n: (
@@ -1717,7 +1717,7 @@ class FarrowDesigner:
                             model.coefficients[p, n]
                             == sign * model.coefficients[p, mirror]
                         )
-                    if coefficient_domain == "complex" and (
+                    if coefficient_domain is CoefficientDomain.COMPLEX and (
                         n != mirror or imag_sign == -1
                     ):
                         model.constraints.add(
@@ -1736,7 +1736,7 @@ class FarrowDesigner:
         self._response_fs = _common_fs([objective, *constraints])
         self._error_specs = list(_default_error_specs([objective], constraints))
         self._design_base_delay = self.base_delay
-        if coefficient_domain == "complex" and not all(
+        if coefficient_domain is CoefficientDomain.COMPLEX and not all(
             s._supports_complex_coefficients for s in [objective, *constraints]
         ):
             raise ValueError(
@@ -1746,7 +1746,7 @@ class FarrowDesigner:
         if bounds is not None:
             from fird.bound import FarrowComplexBound  # noqa: PLC0415 -- bound imports FarrowDesigner
 
-            if coefficient_domain == "complex":
+            if coefficient_domain is CoefficientDomain.COMPLEX:
                 if not isinstance(bounds, FarrowComplexBound):
                     raise ValueError(
                         "complex design requires FarrowComplexBound component bounds"
@@ -1783,7 +1783,7 @@ class FarrowDesigner:
         tap : :class:`int`
             Zero-based local tap index, excluding tap offsets.
         """
-        if self.coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             raise ValueError("use coefficient_components() for complex coefficients")
         return self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
 
@@ -1801,7 +1801,7 @@ class FarrowDesigner:
         real = self.problem.coefficients[subfilter, tap] / self._scales[subfilter]
         imag = (
             self.problem.coefficients_imag[subfilter, tap] / self._scales[subfilter]
-            if self.coefficient_domain == "complex"
+            if self.coefficient_domain is CoefficientDomain.COMPLEX
             else 0
         )
         return real, imag
@@ -1846,7 +1846,7 @@ class FarrowDesigner:
             raise ValueError(
                 "initial_coefficients must contain one array per subfilter"
             )
-        complex_taps = self.coefficient_domain == "complex"
+        complex_taps = self.coefficient_domain is CoefficientDomain.COMPLEX
         taps = [
             _initial_taps(values, length, complex_taps=complex_taps)
             for values, length in zip(branches, self.lengths, strict=True)
@@ -1972,7 +1972,9 @@ class FarrowDesigner:
             Include local DEBUG details such as individual variable fixings.
             Requires an enabled log destination; logger filters still apply.
         """
-        with _factored_objective(self.problem, self.coefficient_domain == "complex"):
+        with _factored_objective(
+            self.problem, self.coefficient_domain is CoefficientDomain.COMPLEX
+        ):
             start_ids = (
                 None
                 if initial_coefficients is None
@@ -2016,7 +2018,7 @@ class FarrowDesigner:
             values = np.array(
                 [_solution_value(real) for real, _ in components], dtype=float
             )
-            if self.coefficient_domain == "complex":
+            if self.coefficient_domain is CoefficientDomain.COMPLEX:
                 values = values + 1j * np.array(
                     [_solution_value(imag) for _, imag in components]
                 )
@@ -2067,7 +2069,7 @@ class FarrowDesigner:
         """
         costs = _hardware_cost_breakdown(self.problem, 1)
         if "structural_adders" not in costs:
-            if self.coefficient_domain == "complex":
+            if self.coefficient_domain is CoefficientDomain.COMPLEX:
                 raise ValueError("Hardware costs are not defined for complex taps")
             branches = [
                 (taps, symmetry is not Symmetry.NONE)
@@ -2262,7 +2264,9 @@ class FarrowDesigner:
         ax = _plot_axes(ax)
         scale = _plot_nyquist(ax, fs, self._response_fs)
         frequencies = _plot_frequency_grid(
-            frequencies, scale, two_sided=self.coefficient_domain == "complex"
+            frequencies,
+            scale,
+            two_sided=self.coefficient_domain is CoefficientDomain.COMPLEX,
         )
         if delays is None:
             grids = [
@@ -2366,7 +2370,7 @@ def _farrow_spt_entries(
     subfilters: Sequence[int] | None,
     component: Literal["both", "real", "imag"] = "both",
 ) -> list[SPTEntry]:
-    complex_taps = designer.coefficient_domain == "complex"
+    complex_taps = designer.coefficient_domain is CoefficientDomain.COMPLEX
     if component == "imag" and not complex_taps:
         raise ValueError("imaginary SPT terms require complex coefficients")
     selected = _branches(designer, subfilters)

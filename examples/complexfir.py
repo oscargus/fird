@@ -20,6 +20,7 @@ the circular stopband bounds.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import CoefficientDomain
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
 from fird.objective import ResponseLeastSquaresObjective
@@ -50,7 +51,7 @@ designer = FIRDesigner(
     filter_order,
     objective,
     limit,
-    coefficient_domain="complex",
+    coefficient_domain=CoefficientDomain.COMPLEX,
     symmetry="none",
 )
 designer.solve(assert_optimal=True)

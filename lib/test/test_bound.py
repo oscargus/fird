@@ -7,7 +7,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults, SolverStatus, TerminationCondition
 
-from fird import Symmetry
+from fird import CoefficientDomain, Symmetry
 from fird.bound import (
     Bound,
     BoundSolver,
@@ -32,6 +32,42 @@ from fird.farrow import (
 )
 from fird.joint import FIRCoefficients, FIRView
 from fird.objective import L1CoefficientsObjective, MaxNonzeroCoefficientsObjective
+
+
+@pytest.mark.parametrize(
+    "domain", ["real", "complex", CoefficientDomain.REAL, CoefficientDomain.COMPLEX]
+)
+def test_coefficient_domain_inputs_resolve_to_enum(
+    domain: Literal["real", "complex"] | CoefficientDomain,
+) -> None:
+    expected = CoefficientDomain(domain)
+    assert not isinstance(expected, str)
+    fir = FIRDesigner(4, L1CoefficientsObjective(), coefficient_domain=domain)
+    farrow = FarrowDesigner(
+        [3], FarrowCoefficientObjective(), coefficient_domain=domain
+    )
+    bank = FIRCoefficients(4, coefficient_domain=domain)
+    assert fir.coefficient_domain is expected
+    assert farrow.coefficient_domain is expected
+    assert BoundSolver(4, coefficient_domain=domain).coefficient_domain is expected
+    assert (
+        FarrowBoundSolver([3], coefficient_domain=domain).coefficient_domain is expected
+    )
+    assert bank.coefficient_domain is expected
+    assert FIRView(bank).coefficient_domain is expected
+    assert FIRView(bank.decimate(2)).coefficient_domain is expected
+
+
+def test_default_coefficient_domain_is_real() -> None:
+    assert (
+        FIRDesigner(4, L1CoefficientsObjective()).coefficient_domain
+        is CoefficientDomain.REAL
+    )
+    assert (
+        FarrowDesigner([3], FarrowCoefficientObjective()).coefficient_domain
+        is CoefficientDomain.REAL
+    )
+    assert FIRCoefficients(4).coefficient_domain is CoefficientDomain.REAL
 
 
 @pytest.mark.parametrize("mode", ["odd", Symmetry.ODD])

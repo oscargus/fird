@@ -239,7 +239,6 @@ def test_infeasible_masks_and_unread_solution() -> None:
     "kwargs",
     [
         {"fractional_bits": 8},
-        {"coefficient_domain": "invalid"},
         {"unity_gain": False},
         {"period": 2},
         {"cascade_filter": [1]},
@@ -253,6 +252,11 @@ def test_infeasible_masks_and_unread_solution() -> None:
 def test_unsupported_settings(kwargs: dict) -> None:
     with pytest.raises(ValueError, match=r"require|spectral_floor|gain"):
         _designer(2, PowerLeastSquaresObjective([0], 1), **kwargs)
+
+
+def test_invalid_magnitude_coefficient_domain() -> None:
+    with pytest.raises(ValueError, match="coefficient_domain must be"):
+        _designer(2, PowerLeastSquaresObjective([0], 1), coefficient_domain="invalid")
 
 
 def test_explicit_symmetry_and_unsupported_compositions() -> None:

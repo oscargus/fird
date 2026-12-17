@@ -133,8 +133,9 @@ included with a zero interval. See
 Complex component bounds
 ------------------------
 
-Both bound solvers accept ``coefficient_domain="complex"`` for continuous or
-fixed-point coefficients. They minimize and maximize each component separately:
+Both bound solvers accept a :class:`~fird.domain.CoefficientDomain` member or
+its lowercase string value. For ``CoefficientDomain.COMPLEX``, they minimize
+and maximize each component separately, for continuous or fixed-point taps:
 
 .. math::
 
@@ -147,13 +148,14 @@ For example:
 
 .. code-block:: python
 
+    from fird import CoefficientDomain
     from fird.bound import BoundSolver
     from fird.constraint import ResponseErrorConstraint
 
     bound_solver = BoundSolver(
         0,
         ResponseErrorConstraint([0], 0.25 - 0.5j, 0.3),
-        coefficient_domain="complex", fractional_bits=3, gain=2,
+        coefficient_domain=CoefficientDomain.COMPLEX, fractional_bits=3, gain=2,
     )
     results = bound_solver.solve()
     real_lower, real_upper = bound_solver.get_bounds(component="real")

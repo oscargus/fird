@@ -25,6 +25,7 @@ from fird._solver_select import _default_solver
 from fird._spt import _csd_digits, _digit_classes, _linked_digits
 from fird.constraint import Constraint
 from fird.designer import FIRDesigner
+from fird.domain import CoefficientDomain, _CoefficientDomain
 from fird.farrow import (
     FarrowConstraint,
     FarrowDesigner,
@@ -1041,17 +1042,20 @@ class _CoefficientBoundSolver:
         self, component: Literal["real", "imag"] | None
     ) -> tuple[np.ndarray, np.ndarray]:
         if component is None:
-            if self.coefficient_domain == "complex":
+            if self.coefficient_domain is CoefficientDomain.COMPLEX:
                 raise ValueError(
                     "Select component='real' or component='imag' for complex coefficient bounds"
                 )
             component = "real"
         if component not in ("real", "imag"):
             raise ValueError("component must be 'real' or 'imag'")
-        if component == "imag" and self.coefficient_domain != "complex":
+        if (
+            component == "imag"
+            and self.coefficient_domain is not CoefficientDomain.COMPLEX
+        ):
             raise ValueError("imaginary component bounds require complex coefficients")
         lower, upper = self._bounds()
-        if self.coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             midpoint = len(lower) // 2
             selected = (
                 slice(0, midpoint) if component == "real" else slice(midpoint, None)
@@ -1098,7 +1102,7 @@ class BoundSolver(_CoefficientBoundSolver):
         Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : :class:`int`, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :class:`~fird.domain.CoefficientDomain` or {"real", "complex"}, default: CoefficientDomain.REAL
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
     symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
@@ -1149,7 +1153,7 @@ class BoundSolver(_CoefficientBoundSolver):
         total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        coefficient_domain: Literal["real", "complex"] = "real",
+        coefficient_domain: _CoefficientDomain = CoefficientDomain.REAL,
         symmetry: _FIRSymmetry | None = None,
         phase: _Phase | None = None,
         magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
@@ -1201,9 +1205,9 @@ class BoundSolver(_CoefficientBoundSolver):
             bigM=bigM,
         )
         coefficients = list(designer._coefficients.values())
-        self.coefficient_domain = coefficient_domain
+        self.coefficient_domain = designer.coefficient_domain
         self._symmetry = designer.symmetry
-        if coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             coefficients += list(designer._imag_coefficients.values())
         self._odd_length = filter_order % 2 == 0
         super().__init__(
@@ -1246,7 +1250,10 @@ class BoundSolver(_CoefficientBoundSolver):
         padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
-        if self.coefficient_domain == "real" and self._symmetry is Symmetry.NONE:
+        if (
+            self.coefficient_domain is CoefficientDomain.REAL
+            and self._symmetry is Symmetry.NONE
+        ):
             raise ValueError(
                 "to_bound() requires real symmetric coefficients; use get_bounds() "
                 "and custom component constraints for unsymmetric real designs"
@@ -1266,7 +1273,7 @@ class BoundSolver(_CoefficientBoundSolver):
             )
 
         real = component_bound("real")
-        if self.coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             return ComplexBound(real=real, imag=component_bound("imag"))
         return real
 
@@ -1297,7 +1304,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         :class:`~fird.farrow.FarrowDesigner`.
     fractional_bits : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int` or :obj:`None`, optional
         Fractional bits per branch. None uses continuous coefficients.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :class:`~fird.domain.CoefficientDomain` or {"real", "complex"}, default: CoefficientDomain.REAL
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
     symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
@@ -1320,7 +1327,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         bounds: "FarrowBound | FarrowComplexBound | None" = None,
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
-        coefficient_domain: Literal["real", "complex"] = "real",
+        coefficient_domain: _CoefficientDomain = CoefficientDomain.REAL,
         symmetry: _FarrowSymmetry | None = None,
         base_delay: float | None = None,
         digit_correlations: bool = True,
@@ -1342,9 +1349,9 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         self.symmetry = designer.symmetry
         self.lengths = designer.lengths
         self.tap_offsets = designer.tap_offsets
-        self.coefficient_domain = coefficient_domain
+        self.coefficient_domain = designer.coefficient_domain
         components = [designer.problem.coefficients]
-        if coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             components.append(designer.problem.coefficients_imag)
         coefficients, scales = [], []
         indices, signs = [], []
@@ -1424,6 +1431,6 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             )
 
         real = component_bound("real")
-        if self.coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             return FarrowComplexBound(real=real, imag=component_bound("imag"))
         return real

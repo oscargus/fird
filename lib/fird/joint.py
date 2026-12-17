@@ -63,6 +63,7 @@ from fird.constraint import (
     _ObjectiveUpperBound,
 )
 from fird.designer import FIRDesigner, _constraint_list
+from fird.domain import CoefficientDomain, _CoefficientDomain, _parse_coefficient_domain
 from fird.expression import FIRDelay, FIRExpression, _FixedFIR, _nodes, _Operation
 from fird.objective import (
     CompoundObjective,
@@ -293,7 +294,7 @@ class FIRCoefficients(FIRTapMap):
     bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Physical bounds in independent coefficient order: causal order without
         symmetry, or center out for symmetric and antisymmetric banks.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :class:`~fird.domain.CoefficientDomain` or {"real", "complex"}, default: CoefficientDomain.REAL
         Optimize real taps or both components of complex taps.
     symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
         Defaults to even for real banks and none for complex banks. Even and
@@ -312,7 +313,7 @@ class FIRCoefficients(FIRTapMap):
         *,
         fractional_bits: int | None = None,
         bounds: Bound | ComplexBound | None = None,
-        coefficient_domain: Literal["real", "complex"] = "real",
+        coefficient_domain: _CoefficientDomain = CoefficientDomain.REAL,
         symmetry: _FIRSymmetry | None = None,
     ) -> None:
         self.filter_order = _integer(filter_order, "filter_order")
@@ -321,19 +322,25 @@ class FIRCoefficients(FIRTapMap):
             if fractional_bits is None
             else _integer(fractional_bits, "fractional_bits")
         )
-        if coefficient_domain not in ("real", "complex"):
-            raise ValueError("coefficient_domain must be 'real' or 'complex'")
+        coefficient_domain = _parse_coefficient_domain(coefficient_domain)
         self.coefficient_domain = coefficient_domain
-        bound_type = ComplexBound if coefficient_domain == "complex" else Bound
+        bound_type = (
+            ComplexBound if coefficient_domain is CoefficientDomain.COMPLEX else Bound
+        )
         if bounds is not None and not isinstance(bounds, bound_type):
             raise TypeError(f"bounds must be a {bound_type.__name__}")
         if symmetry is None:
             symmetry = (
-                Symmetry.NONE if coefficient_domain == "complex" else Symmetry.EVEN
+                Symmetry.NONE
+                if coefficient_domain is CoefficientDomain.COMPLEX
+                else Symmetry.EVEN
             )
         else:
             symmetry = _fir_symmetry(symmetry)
-        if symmetry is Symmetry.CONJUGATE and coefficient_domain == "real":
+        if (
+            symmetry is Symmetry.CONJUGATE
+            and coefficient_domain is CoefficientDomain.REAL
+        ):
             raise ValueError("invalid joint bank symmetry for this coefficient domain")
         self.symmetry = symmetry
         self.bounds = bounds
@@ -344,7 +351,7 @@ class FIRCoefficients(FIRTapMap):
             real_center = (
                 symmetry is Symmetry.CONJUGATE and filter_order % 2 == 0 and i == 0
             )
-            if coefficient_domain == "complex" and not real_center:
+            if coefficient_domain is CoefficientDomain.COMPLEX and not real_center:
                 terms.append((self, i, True, 1.0))
             right.append(_Tap(tuple(terms)))
         if symmetry is Symmetry.NONE:
@@ -483,13 +490,16 @@ class FIRView(_Frozen, FIRExpression):
         self.period = _integer(period, "period", 1)
         complex_taps = (
             any(
-                bank.coefficient_domain == "complex"
+                bank.coefficient_domain is CoefficientDomain.COMPLEX
                 for tap in self.coefficients
                 for bank, _, _, _ in tap.terms
             )
-            or getattr(self.coefficients, "coefficient_domain", None) == "complex"
+            or getattr(self.coefficients, "coefficient_domain", None)
+            is CoefficientDomain.COMPLEX
         )
-        self.coefficient_domain = "complex" if complex_taps else "real"
+        self.coefficient_domain = (
+            CoefficientDomain.COMPLEX if complex_taps else CoefficientDomain.REAL
+        )
         bound_type = ComplexBound if complex_taps else Bound
         if bounds is not None and not isinstance(bounds, bound_type):
             raise TypeError(f"bounds must be a {bound_type.__name__}")
@@ -544,7 +554,7 @@ class FIRView(_Frozen, FIRExpression):
         return self.gain
 
     def _layout(self) -> tuple[int, int, Symmetry, float]:
-        if self.coefficient_domain == "complex":
+        if self.coefficient_domain is CoefficientDomain.COMPLEX:
             raise ValueError("linear-phase interconnections require real FIR views")
         if self.symmetry is Symmetry.NONE:
             raise ValueError(
@@ -988,7 +998,10 @@ class JointFIRDesigner:
         if any(
             bank not in banks
             or not isinstance(
-                bound, ComplexBound if bank.coefficient_domain == "complex" else Bound
+                bound,
+                ComplexBound
+                if bank.coefficient_domain is CoefficientDomain.COMPLEX
+                else Bound,
             )
             for bank, bound in bounds.items()
         ):
@@ -1075,7 +1088,7 @@ class JointFIRDesigner:
                         real=self._mapped_bound(independent),
                         imag=self._mapped_bound(independent, imag=True),
                     )
-                    if view.coefficient_domain == "complex"
+                    if view.coefficient_domain is CoefficientDomain.COMPLEX
                     else self._mapped_bound(independent)
                 ),
                 fractional_bits=bits,
@@ -1151,7 +1164,10 @@ class JointFIRDesigner:
             ]
 
     def _core_taps(self, node: FIRExpression) -> list:
-        if isinstance(node, FIRView) and node.coefficient_domain == "complex":
+        if (
+            isinstance(node, FIRView)
+            and node.coefficient_domain is CoefficientDomain.COMPLEX
+        ):
             raise ValueError(
                 "multirate and composite expressions require real FIR views"
             )
@@ -1371,7 +1387,10 @@ class JointFIRDesigner:
             with (
                 _factored_objective(
                     self.problem,
-                    any(bank.coefficient_domain == "complex" for bank in self.banks)
+                    any(
+                        bank.coefficient_domain is CoefficientDomain.COMPLEX
+                        for bank in self.banks
+                    )
                     or any(
                         view.symmetry is Symmetry.NONE
                         for view in self._nodes
@@ -1394,7 +1413,7 @@ class JointFIRDesigner:
             local = self.problem._joint_contexts[bank]
             values = (
                 np.asarray(supplied, dtype=complex)
-                if bank.coefficient_domain == "complex"
+                if bank.coefficient_domain is CoefficientDomain.COMPLEX
                 else _real_array(supplied, "initial coefficients")
             )
             if values.shape != (len(local._coefficients),) or not np.all(
@@ -1534,7 +1553,7 @@ class JointFIRDesigner:
             [_solution_value(self._tap_expression(tap)) for tap in node.coefficients],
             dtype=float,
         )
-        if node.coefficient_domain == "complex":
+        if node.coefficient_domain is CoefficientDomain.COMPLEX:
             values = values + 1j * np.asarray(
                 [
                     _solution_value(self._tap_expression(tap, imag=True))
@@ -1746,8 +1765,10 @@ class JointFIRDesigner:
         frequencies = _plot_frequency_grid(
             frequencies,
             scale,
-            two_sided=getattr(self.filters[name], "coefficient_domain", "real")
-            == "complex",
+            two_sided=getattr(
+                self.filters[name], "coefficient_domain", CoefficientDomain.REAL
+            )
+            is CoefficientDomain.COMPLEX,
         )
         response = self.frequency_response(name, frequencies, normalized=normalized)
         return _plot_response(
@@ -1838,7 +1859,7 @@ class JointFIRDesigner:
             Joint response correlations are excluded; tighten intervals with
             :class:`~fird.joint.JointFIRBoundSolver` when useful.
         """
-        if bank.coefficient_domain == "complex":
+        if bank.coefficient_domain is CoefficientDomain.COMPLEX:
             raise ValueError("candidate statistics require a real coefficient bank")
         if bank.fractional_bits is None:
             raise ValueError("coefficient statistics require fixed-point coefficients")
@@ -1984,7 +2005,7 @@ class JointFIRBoundSolver(_CoefficientBoundSolver):
         """
         lower, upper = self._bounds()
         if component is None and any(
-            bank.coefficient_domain == "complex" for bank in self.banks
+            bank.coefficient_domain is CoefficientDomain.COMPLEX for bank in self.banks
         ):
             raise ValueError(
                 "Select component='real' or 'imag' for complex bank bounds"

@@ -4,6 +4,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import CoefficientDomain
 from fird.bound import Bound, ComplexBound
 from fird.constraint import MagnitudeBoundsConstraint, ResponseErrorConstraint
 from fird.designer import FIRDesigner
@@ -20,7 +21,7 @@ def test_joint_decimated_bank_is_shared_in_both_components(bits: int | None) -> 
     limits = Bound(lower=-1, upper=1)
     bank = FIRCoefficients(
         3,
-        coefficient_domain="complex",
+        coefficient_domain=CoefficientDomain.COMPLEX,
         fractional_bits=bits,
         bounds=ComplexBound(real=limits, imag=limits),
     )
@@ -108,8 +109,14 @@ def test_asymmetric_magnitude_recovery(use_minimax: bool, phase: str) -> None:
         else PowerLeastSquaresObjective(grid, magnitude**2)
     )
     designer = FIRDesigner(
-        1, spec, coefficient_domain="complex", symmetry="none", phase=phase, gain=2
+        1,
+        spec,
+        coefficient_domain=CoefficientDomain.COMPLEX,
+        symmetry="none",
+        phase=phase,
+        gain=2,
     )
+    assert designer.coefficient_domain is CoefficientDomain.COMPLEX
     pyo.assert_optimal_termination(designer.solve(initial_coefficients=2 * taps))
     result = designer.get_impulse_response() / 2
     test_grid = np.exp(-1j * np.pi * np.linspace(-1, 1, 1001))
