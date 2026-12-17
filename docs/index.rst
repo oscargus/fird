@@ -129,8 +129,9 @@ masks, magnitude minimax error, and power least squares have separate
 specifications, including piecewise-linear band helpers. These modes currently
 support continuous real or complex taps through autocorrelation optimization, or continuous
 and fixed-point taps with finite component bounds through a nonconvex
-linked-tap formulation. Select ``magnitude_formulation="auto"``,
-``"autocorrelation"``, or ``"taps"``; hardware objectives remain unsupported.
+linked-tap formulation. Set ``magnitude_formulation`` to a
+:class:`~fird.magnitude.MagnitudeFormulation` member or its string value
+(``"auto"``, ``"autocorrelation"``, or ``"taps"``). Hardware objectives remain unsupported.
 See :ref:`fir-magnitude-design` and
 :ref:`the minimum-phase lowpass example <sphx_glr_examples_minimumphase.py>`.
 

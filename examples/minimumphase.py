@@ -14,6 +14,7 @@ prescribed, and the resulting phase need not be linear.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import MagnitudeFormulation
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 
@@ -30,6 +31,7 @@ designer = FIRDesigner(
     objective,
     symmetry="none",
     phase="minimum",
+    magnitude_formulation=MagnitudeFormulation.AUTOCORRELATION,
 )
 designer.solve(assert_optimal=True)
 taps = designer.get_impulse_response()

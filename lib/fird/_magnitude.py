@@ -22,6 +22,7 @@ from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._specification import _frequency_grid, _sample_bands
+from fird.magnitude import MagnitudeFormulation
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -316,8 +317,8 @@ class _MagnitudeDesign:
         Positive physical coefficient gain.
     bounds : :class:`~fird.bound.Bound`, :class:`~fird.bound.ComplexBound` or :obj:`None`, default: None
         Physical tap intervals, required and finite for the tap formulation.
-    formulation : {"autocorrelation", "taps"}, default: "autocorrelation"
-        Autocorrelation recovery or linked tap optimization.
+    formulation : :class:`~fird.magnitude.MagnitudeFormulation`
+        Resolved formulation for autocorrelation recovery or linked tap optimization.
     minimum_phase_radius : :class:`float`, default: 0.999999
         Maximum zero radius in the tap formulation's minimum-phase model.
     complex_taps : :class:`bool`, default: False
@@ -335,7 +336,7 @@ class _MagnitudeDesign:
         fractional_bits: int | None = None,
         gain: float = 1,
         bounds: "Bound | ComplexBound | None" = None,
-        formulation: Literal["autocorrelation", "taps"] = "autocorrelation",
+        formulation: MagnitudeFormulation,
         minimum_phase_radius: float = 0.999999,
         complex_taps: bool = False,
     ) -> None:
@@ -387,7 +388,7 @@ class _MagnitudeDesign:
         model.constraints = pyo.ConstraintList()
         model.positivity = pyo.ConstraintList()
         model.error_bounds = pyo.ConstraintList()
-        if formulation == "taps":
+        if formulation is MagnitudeFormulation.TAPS:
             self._add_taps(order, bounds, minimum_phase_radius)
         grid = np.linspace(
             -1 if complex_taps else 0,
@@ -667,7 +668,10 @@ class _MagnitudeDesign:
     ) -> SolverResults:
         self.taps = self.value = None
         if solver is None:
-            if self.minimax and self.formulation == "autocorrelation":
+            if (
+                self.minimax
+                and self.formulation is MagnitudeFormulation.AUTOCORRELATION
+            ):
                 solver = pyo.SolverFactory("highs")
                 solver.options["primal_feasibility_tolerance"] = 1e-9
                 solver.options["dual_feasibility_tolerance"] = 1e-9
@@ -690,7 +694,7 @@ class _MagnitudeDesign:
                 len(self.model.Autocorrelation),
                 complex_taps=self.complex_taps,
             )
-            if self.formulation == "taps":
+            if self.formulation is MagnitudeFormulation.TAPS:
                 parts = [self.model.Coefficients]
                 _seed_component(parts[0], taps.real, self.fractional_bits)
                 if self.complex_taps:
@@ -768,7 +772,7 @@ class _MagnitudeDesign:
             if not pyo.check_optimal_termination(result):
                 return _checked_result(result, assert_optimal)
             correlation = self._correlation()
-            if self.formulation == "autocorrelation":
+            if self.formulation is MagnitudeFormulation.AUTOCORRELATION:
                 taps = _spectral_factor(correlation, self.phase == "minimum")
                 physical = self.gain * taps
             else:
@@ -834,6 +838,6 @@ class _MagnitudeDesign:
             self.taps = physical
             self.value = reported_value
             progress.info(
-                "Magnitude design finished using %s formulation", self.formulation
+                "Magnitude design finished using %s formulation", self.formulation.value
             )
             return _checked_result(result, assert_optimal)

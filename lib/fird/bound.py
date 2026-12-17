@@ -30,6 +30,7 @@ from fird.farrow import (
     FarrowDesigner,
     FarrowObjective,
 )
+from fird.magnitude import MagnitudeFormulation, _MagnitudeFormulation
 from fird.objective import Objective
 from fird.symmetry import (
     Symmetry,
@@ -1108,7 +1109,7 @@ class BoundSolver(_CoefficientBoundSolver):
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Magnitude-only
         autocorrelation modes do not expose coefficient-bound problems and
         are rejected.
-    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
+    magnitude_formulation : :class:`~fird.magnitude.MagnitudeFormulation` or {"auto", "autocorrelation", "taps"}, default: MagnitudeFormulation.AUTO
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Nondefault selections
         require a magnitude phase mode, which bound solvers reject.
     minimum_phase_radius : :class:`float`, default: 0.999999
@@ -1151,7 +1152,7 @@ class BoundSolver(_CoefficientBoundSolver):
         coefficient_domain: Literal["real", "complex"] = "real",
         symmetry: _FIRSymmetry | None = None,
         phase: Literal["unrestricted", "minimum"] | None = None,
-        magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
+        magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,

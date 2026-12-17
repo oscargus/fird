@@ -59,6 +59,7 @@ from fird.constraint import (
     StepResponseConstraint,
 )
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
+from fird.magnitude import MagnitudeFormulation, _MagnitudeFormulation
 from fird.objective import Objective
 from fird.symmetry import Symmetry, _fir_symmetry, _FIRSymmetry
 
@@ -157,7 +158,7 @@ class FIRDesigner:
         all zeros lie inside the unit circle. The tap formulation supports
         fixed-point grids and finite native coefficient bounds.
         Omit to preserve ordinary tap optimization. See :ref:`fir-magnitude-design`.
-    magnitude_formulation : {"auto", "autocorrelation", "taps"}, default: "auto"
+    magnitude_formulation : :class:`~fird.magnitude.MagnitudeFormulation` or {"auto", "autocorrelation", "taps"}, default: MagnitudeFormulation.AUTO
         Auto selects linked tap/autocorrelation optimization when fractional
         bits or bounds are supplied, otherwise autocorrelation optimization
         followed by spectral factorization. The tap formulation requires finite
@@ -249,7 +250,7 @@ class FIRDesigner:
         coefficient_domain: Literal["real", "complex"] = "real",
         symmetry: _FIRSymmetry | None = None,
         phase: Literal["unrestricted", "minimum"] | None = None,
-        magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
+        magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
         cascade_filter: npt.ArrayLike | None = None,
@@ -289,10 +290,12 @@ class FIRDesigner:
         self._designed_fs = _common_fs(designed) if designed else self._response_fs
         constraints = ordinary + designed + total
         self._designed_error_specs = _default_error_specs([], designed)
-        if magnitude_formulation not in ("auto", "autocorrelation", "taps"):
+        try:
+            formulation = MagnitudeFormulation(magnitude_formulation)
+        except ValueError as error:
             raise ValueError(
                 "magnitude_formulation must be auto, autocorrelation, or taps"
-            )
+            ) from error
         if (
             isinstance(minimum_phase_radius, bool)
             or not np.isfinite(minimum_phase_radius)
@@ -301,7 +304,7 @@ class FIRDesigner:
             raise ValueError(
                 "minimum_phase_radius must be finite and strictly between zero and one"
             )
-        if phase is None and magnitude_formulation != "auto":
+        if phase is None and formulation is not MagnitudeFormulation.AUTO:
             raise ValueError("magnitude_formulation requires a magnitude phase mode")
         if phase not in (None, "unrestricted", "minimum"):
             raise ValueError("phase must be None, 'unrestricted', or 'minimum'")
@@ -339,16 +342,14 @@ class FIRDesigner:
                     'magnitude modes require real or complex coefficients, symmetry="none", '
                     "fixed gain, period=1, and no cascade"
                 )
-            formulation = magnitude_formulation
-            if formulation == "auto":
+            needs_taps = fractional_bits is not None or bounds is not None
+            if formulation is MagnitudeFormulation.AUTO:
                 formulation = (
-                    "taps"
-                    if fractional_bits is not None or bounds is not None
-                    else "autocorrelation"
+                    MagnitudeFormulation.TAPS
+                    if needs_taps
+                    else MagnitudeFormulation.AUTOCORRELATION
                 )
-            if formulation == "autocorrelation" and (
-                fractional_bits is not None or bounds is not None
-            ):
+            elif formulation is MagnitudeFormulation.AUTOCORRELATION and needs_taps:
                 raise ValueError(
                     "autocorrelation formulation requires continuous coefficients without tap bounds"
                 )
@@ -1264,7 +1265,7 @@ class FIRDesigner:
             and include symmetry expansion and fixed-point scaling.
         """
         if self._magnitude is not None:
-            if self._magnitude.formulation == "taps":
+            if self._magnitude.formulation is MagnitudeFormulation.TAPS:
                 if (
                     isinstance(tap, bool)
                     or not isinstance(tap, Integral)
@@ -1294,6 +1295,11 @@ class FIRDesigner:
     def symmetry(self) -> Symmetry:
         """Resolved tap symmetry of the designed filter."""
         return self._symmetry
+
+    @property
+    def magnitude_formulation(self) -> MagnitudeFormulation | None:
+        """Resolved :class:`~fird.magnitude.MagnitudeFormulation`, or :obj:`None` outside magnitude-only design."""
+        return self._magnitude.formulation if self._magnitude is not None else None
 
     @property
     def gain(self) -> float:
