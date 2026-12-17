@@ -4,6 +4,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import Norm
 from fird.bound import FarrowBound, FarrowComplexBound
 from fird.designer import FarrowDesigner
 from fird.farrow import (
@@ -817,13 +818,40 @@ def test_farrow_energy_requires_delay_pair_and_active_band() -> None:
         FarrowStopbandEnergyObjective([0.7, 1], weights=[0])
 
 
+@pytest.mark.parametrize("norm", [Norm.L1, Norm.L2, Norm.NONZERO])
+def test_coefficient_norm_inputs_and_conversions(norm: Norm) -> None:
+    assert not isinstance(norm, str)
+    for mode in (norm, norm.value):
+        objective = FarrowCoefficientObjective(mode)
+        constraint = FarrowCoefficientConstraint(2, mode)
+        assert objective.norm is norm
+        assert constraint.norm is norm
+        assert objective.to_constraint(2).norm is norm
+        assert constraint.to_objective().norm is norm
+
+
+def test_l0_is_nonzero_alias() -> None:
+    assert Norm.L0 is Norm.NONZERO
+    assert Norm.L0.value == "nonzero"
+    objective = FarrowCoefficientObjective(Norm.L0, count_mode="separate")
+    constraint = objective.to_constraint(2)
+    assert constraint.norm is Norm.NONZERO
+    assert constraint.to_objective().norm is Norm.L0
+    assert constraint.count_mode == "separate"
+
+
+def test_default_coefficient_norm() -> None:
+    assert FarrowCoefficientObjective().norm is Norm.L1
+    assert FarrowCoefficientConstraint(2).norm is Norm.L1
+
+
 def test_farrow_tap_norm_and_count_mode_are_compatible() -> None:
     with pytest.raises(ValueError, match="norm must be"):
         FarrowCoefficientObjective("linf")
     with pytest.raises(ValueError, match="separate counting requires norm='nonzero'"):
         FarrowCoefficientObjective("l2", count_mode="separate")
     with pytest.raises(ValueError, match="separate counting requires norm='nonzero'"):
-        FarrowCoefficientConstraint(1, "l2", count_mode="separate")
+        FarrowCoefficientConstraint(1, Norm.L2, count_mode="separate")
 
 
 def test_farrow_requires_delay_origin_for_implicit_target() -> None:
