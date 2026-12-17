@@ -9,6 +9,10 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `Phase` enum, available as `from fird import Phase`. Magnitude-only
+  FIR designs accept `Phase.UNRESTRICTED` and `Phase.MINIMUM` as well as
+  `"unrestricted"` and `"minimum"`. `FIRDesigner.phase` returns the enum member
+  or `None` outside magnitude-only design.
 - Added the `MagnitudeFormulation` enum, available as
   `from fird import MagnitudeFormulation`. The `magnitude_formulation` argument
   accepts `AUTO`, `AUTOCORRELATION`, and `TAPS` or their lowercase strings.

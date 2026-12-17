@@ -30,7 +30,7 @@ from fird.farrow import (
     FarrowDesigner,
     FarrowObjective,
 )
-from fird.magnitude import MagnitudeFormulation, _MagnitudeFormulation
+from fird.magnitude import MagnitudeFormulation, _MagnitudeFormulation, _Phase
 from fird.objective import Objective
 from fird.symmetry import (
     Symmetry,
@@ -1106,9 +1106,9 @@ class BoundSolver(_CoefficientBoundSolver):
         even symmetry for real coefficients and no symmetry for complex coefficients.
         Independent taps use causal order; symmetric taps use center-out order.
     phase : :obj:`None`, optional
-        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Magnitude-only
-        autocorrelation modes do not expose coefficient-bound problems and
-        are rejected.
+        Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility.
+        Bound solvers reject both :class:`~fird.magnitude.Phase` modes, whether
+        specified as enum members or strings.
     magnitude_formulation : :class:`~fird.magnitude.MagnitudeFormulation` or {"auto", "autocorrelation", "taps"}, default: MagnitudeFormulation.AUTO
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Nondefault selections
         require a magnitude phase mode, which bound solvers reject.
@@ -1151,7 +1151,7 @@ class BoundSolver(_CoefficientBoundSolver):
         fractional_bits: int | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
         symmetry: _FIRSymmetry | None = None,
-        phase: Literal["unrestricted", "minimum"] | None = None,
+        phase: _Phase | None = None,
         magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
