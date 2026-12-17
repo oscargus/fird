@@ -1,4 +1,5 @@
 from itertools import pairwise
+from typing import Literal
 
 import numpy as np
 import pyomo.environ as pyo
@@ -22,7 +23,7 @@ from fird.objective import (
     [(0, 2), (0.25, 2), (1, 2), (0.25, 1), (1, 1), (1e-8, 3), (1 / 3, 3)],
 )
 @pytest.mark.parametrize("order", [4, 5])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("period", [1, 3])
 @pytest.mark.parametrize("fractional_bits", [None, 3])
 def test_cosine_matches_independent_quadrature(
@@ -30,7 +31,7 @@ def test_cosine_matches_independent_quadrature(
     rolloff: float,
     sps: int,
     order: int,
-    even_symmetry: bool,
+    symmetry: Literal["even", "odd"],
     period: int,
     fractional_bits: int | None,
 ) -> None:
@@ -38,7 +39,7 @@ def test_cosine_matches_independent_quadrature(
     options = {
         "gain": 2,
         "period": period,
-        "even_symmetry": even_symmetry,
+        "symmetry": symmetry,
         "fractional_bits": fractional_bits,
         "cascade_filter": [0, -1.5, 0],
     }
@@ -55,7 +56,7 @@ def test_cosine_matches_independent_quadrature(
         omega = period * np.pi * frequencies
         response = np.exp(-1j * np.outer(omega, np.arange(order + 1))) @ taps
         response *= np.exp(1j * omega * order / 2)
-        amplitude = (response.real if even_symmetry else -response.imag) * 1.5 / 2
+        amplitude = (response.real if symmetry == "even" else -response.imag) * 1.5 / 2
         if rolloff == 0:
             target = (frequencies <= 1 / sps).astype(float)
         else:

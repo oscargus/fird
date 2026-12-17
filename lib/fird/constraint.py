@@ -54,6 +54,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
+from fird.symmetry import Symmetry, _amplitude_symmetry, _FIRSymmetry
 from fird.util import _plot_mag
 
 if TYPE_CHECKING:
@@ -99,7 +100,7 @@ class Constraint(_FrequencySpec, ABC):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -120,8 +121,8 @@ class Constraint(_FrequencySpec, ABC):
         fractional_bits : :class:`int`, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry : :class:`bool`, default: True
-            If the filter to be designed is of odd or even symmetry.
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, default: "even"
+            Tap symmetry of the designed filter.
         cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
         period : :class:`int`, default: 1
@@ -1148,7 +1149,7 @@ class FlatnessConstraint(Constraint):
         coefficients: pyo.Var,
         *,
         odd_order: bool = True,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         **kwargs: object,
@@ -1164,8 +1165,8 @@ class FlatnessConstraint(Constraint):
             Coefficient variables.
         odd_order : :class:`bool`, default: True
             If the filter order is odd or even.
-        even_symmetry : :class:`bool`, default: True
-            If the filter to be designed is of odd or even symmetry.
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd"}, default: "even"
+            Tap symmetry of the linear-phase filter.
         cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
         period : :class:`int`, default: 1
@@ -1175,6 +1176,7 @@ class FlatnessConstraint(Constraint):
         """
         if cascade_filter is not None:
             raise ValueError("FlatnessConstraint does not support cascade filters")
+        symmetry = _amplitude_symmetry(symmetry)
         indices = np.asarray(list(coefficients), dtype=float)
         positions = indices + 0.5 if odd_order else indices
         largest_position = np.max(positions, initial=0)
@@ -1184,7 +1186,7 @@ class FlatnessConstraint(Constraint):
             # cos(x)^(k) = cos(x + k*pi/2), and likewise for sin.
             # Drop the common (pi * period * largest_position)**k factor.
             cycles = positions * period * self.frequency + derivative / 2
-            if even_symmetry:
+            if symmetry is Symmetry.EVEN:
                 trig = np.cos(np.pi * cycles)
                 structural_zeros = np.remainder(cycles, 1) == 0.5
             else:
@@ -1417,7 +1419,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -1429,7 +1431,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         rows = self._response_rows(
             coefficients,
             odd_order=odd_order,
-            even_symmetry=even_symmetry,
+            symmetry=symmetry,
             period=period,
             gain=gain,
             fractional_bits=fractional_bits,
@@ -1836,7 +1838,7 @@ class MaxNonzeroCoefficientsConstraint(Constraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -1976,7 +1978,7 @@ class L1CoefficientsConstraint(_WholeFilterMetricConstraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -2064,14 +2066,14 @@ class NyquistConstraint(Constraint):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
         Linf_coefficients: pyo.Var | None = None,
         L1_coefficients: pyo.Var | None = None,
     ) -> None:
-        if odd_order or not even_symmetry:
+        if odd_order or _amplitude_symmetry(symmetry) is not Symmetry.EVEN:
             raise ValueError(
                 "NyquistConstraint requires an even filter order and even symmetry"
             )
@@ -2155,7 +2157,7 @@ class NyquistRippleConstraint(Constraint):
         coefficients: pyo.Var,
         *,
         odd_order: bool = True,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         period: int = 1,
         cascade_filter: npt.ArrayLike | None = None,
         fractional_bits: int | None = None,
@@ -2173,8 +2175,8 @@ class NyquistRippleConstraint(Constraint):
             Independent FIR taps in center-out order.
         odd_order : :class:`bool`, optional
             Whether the designed stage has odd order.
-        even_symmetry : :class:`bool`, optional
-            Whether the designed taps have even symmetry (required).
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even"}, default: "even"
+            The designed taps must have even symmetry.
         period : :class:`int`, optional
             Spacing between designed taps.
         cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
@@ -2195,7 +2197,9 @@ class NyquistRippleConstraint(Constraint):
             or not np.all(np.isfinite(cascade))
         ):
             raise ValueError("Cascade taps must be a nonempty finite real vector")
-        if not even_symmetry or not np.array_equal(cascade, cascade[::-1]):
+        if _amplitude_symmetry(symmetry) is not Symmetry.EVEN or not np.array_equal(
+            cascade, cascade[::-1]
+        ):
             raise ValueError("Nyquist ripple requires symmetric FIR stages")
         independent = list(coefficients.values())
         full = (

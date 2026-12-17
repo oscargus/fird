@@ -3,6 +3,8 @@
 import pyomo.environ as pyo
 from pyomo.core.expr.numeric_expr import NumericValue
 
+from fird.symmetry import Symmetry
+
 
 def _fir_coefficient_energy(
     problem: pyo.ConcreteModel,
@@ -17,7 +19,7 @@ def _fir_coefficient_energy(
     if hasattr(problem, "Autocorrelation"):
         # Autocorrelations use gain-normalized taps; lag zero is their energy.
         return gain**2 * problem.Autocorrelation[0]
-    symmetric = getattr(problem, "_fir_symmetry", "even") != "none"
+    symmetric = getattr(problem, "_fir_symmetry", Symmetry.EVEN) is not Symmetry.NONE
     imaginary = getattr(problem, "FilterTapImag", None)
     scale = 2 ** (fractional_bits or 0)
     return pyo.quicksum(
@@ -40,7 +42,9 @@ def _fir_coefficient_l1(
 ) -> NumericValue:
     if magnitudes is None:
         raise ValueError("L1_coefficients must be provided")
-    paired = whole_filter and getattr(problem, "_fir_symmetry", None) != "none"
+    paired = (
+        whole_filter and getattr(problem, "_fir_symmetry", None) is not Symmetry.NONE
+    )
     return pyo.quicksum(
         (2 if paired and (odd_order or i != 0) else 1) * value
         for i, value in magnitudes.items()

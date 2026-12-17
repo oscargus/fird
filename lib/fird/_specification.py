@@ -10,6 +10,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 
 from fird._cascade import _cascade_response
 from fird._frequency import _nyquist, _sample_indices
+from fird.symmetry import _amplitude_symmetry, _FIRSymmetry
 from fird.util import _fir_basis
 
 ResponseFunction = Callable[[float], float | tuple[float, float]]
@@ -78,13 +79,14 @@ class _SampledAmplitudeTarget:
         coefficients: pyo.Var,
         *,
         odd_order: bool,
-        even_symmetry: bool,
+        symmetry: _FIRSymmetry,
         period: int,
         fractional_bits: int | None,
         gain: float,
         cascade_filter: npt.ArrayLike | None,
         selection: slice | np.ndarray = slice(None),
     ) -> Iterator[NumericValue]:
+        symmetry = _amplitude_symmetry(symmetry)
         frequencies = self._frequencies[selection]
         if not frequencies.size:
             return
@@ -102,7 +104,7 @@ class _SampledAmplitudeTarget:
                 indices,
                 freq,
                 odd_order=odd_order,
-                even_symmetry=even_symmetry,
+                symmetry=symmetry,
                 period=period,
             )
             yield (

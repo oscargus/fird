@@ -1,3 +1,4 @@
+from typing import Literal
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -71,23 +72,23 @@ def test_enumeration_limit_checked_before_allocation() -> None:
 
 
 @pytest.mark.parametrize("odd_length", [True, False])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("whole", [True, False])
 def test_scatter_symmetry_and_order(
-    odd_length: bool, even_symmetry: bool, whole: bool
+    odd_length: bool, symmetry: Literal["even", "odd"], whole: bool
 ) -> None:
     bounds = Bound(
         lower=[0, 0.1],
         upper=[0.25, 1],
         odd_length=odd_length,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
     )
     candidates = [[0, 0.25], [0.25, 0.5, 1]]
-    if odd_length and not even_symmetry:
+    if odd_length and symmetry == "odd":
         candidates[0] = [0]
     if whole:
         reflected = candidates[1:] if odd_length else candidates
-        sign = 1 if even_symmetry else -1
+        sign = 1 if symmetry == "even" else -1
         candidates = [
             sorted(sign * v for v in tap) for tap in reflected[::-1]
         ] + candidates
@@ -153,7 +154,7 @@ def test_scatter_scalar_bounds_and_empty_candidates() -> None:
 def test_scatter_complex_components_and_collection() -> None:
     bounds = ComplexBound(
         real=Bound(lower=[-0.5, 0.25], upper=[0.5, 0.5]),
-        imag=Bound(lower=[0, 0.25], upper=[0, 0.5], even_symmetry=False),
+        imag=Bound(lower=[0, 0.25], upper=[0, 0.5], symmetry="odd"),
     )
     fig = Figure()
     FigureCanvasAgg(fig)

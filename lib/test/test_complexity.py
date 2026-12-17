@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -33,16 +35,16 @@ def test_fir_known_folded_hardware_counts(register_weight: float, period: int) -
     assert hasattr(model, "FilterOrder") == bool(register_weight)
 
 
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("order", [3, 4])
 def test_fir_zero_does_not_create_negative_adder_cost(
-    order: int, even_symmetry: bool
+    order: int, symmetry: Literal["even", "odd"]
 ) -> None:
     designer = FIRDesigner(
         order,
         ComplexityObjective(),
         fractional_bits=3,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         bounds=Bound(lower=0, upper=0),
     )
     assert pyo.check_optimal_termination(designer.solve())

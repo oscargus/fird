@@ -23,6 +23,7 @@ from fird.expression import _GraphDisplay
 from fird.joint import FIRCoefficients, FIRTapMap, FIRView, JointFIRDesigner, _Tap
 from fird.multirate import _sampling
 from fird.objective import Objective
+from fird.symmetry import Symmetry, _LinearSymmetry, _real_symmetry, _RealSymmetry
 
 if TYPE_CHECKING:
     from graphviz import Digraph
@@ -469,7 +470,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     def verify(
         self,
         length: int | None = None,
-        symmetry: Literal["even", "odd", "none"] = "none",
+        symmetry: _RealSymmetry = Symmetry.NONE,
     ) -> None:
         """
         Verify the block transfer matrix against causal FIR convolution.
@@ -479,12 +480,11 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         length : :class:`int`, optional
             Prototype length for a length-specific identity. Without a length,
             each coefficient phase is an independent polynomial.
-        symmetry : {"even", "odd", "none"}
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd", "none"}
             Restrict a length-specific check to the given prototype symmetry.
         """
-        if symmetry not in ("even", "odd", "none") or (
-            length is None and symmetry != "none"
-        ):
+        symmetry = _real_symmetry(symmetry)
+        if length is None and symmetry is not Symmetry.NONE:
             raise ValueError(
                 "symmetry-specific verification requires a prototype length"
             )
@@ -599,7 +599,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         }
 
     def _rows(
-        self, length: int, symmetry: str
+        self, length: int, symmetry: Symmetry
     ) -> list[list[dict[int, int | Fraction]]]:
         # Each local tap is a rational linear form in independent FIR variables.
         branches = []
@@ -639,7 +639,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
 
         return tuple(
             tuple(evaluate(row) for row in rows)
-            for rows in self._rows(len(taps), "none")
+            for rows in self._rows(len(taps), Symmetry.NONE)
         )
 
     def phase_design(
@@ -647,7 +647,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         prototype: FIRCoefficients,
         *,
         independent_quotients: bool = True,
-        response_symmetry: Literal["even", "odd"] | None = None,
+        response_symmetry: _LinearSymmetry | None = None,
         branch_banks: Mapping[int, FIRTapMap] | None = None,
     ) -> FastFIRDesign:
         """
@@ -661,7 +661,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             Give each branch with nonintegral coefficient-phase weights its
             own taps at the prototype precision, retaining structural zeros
             and symmetry. False retains the exact algebraic quotients.
-        response_symmetry : {"even", "odd"}, optional
+        response_symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd"}, optional
             Require the specified symmetry of every serial kernel on its common
             lag axis using linear equalities. This allows signed linear-phase
             masks independently of the branch grids and quotient setting.
@@ -688,7 +688,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         if any(b not in range(len(self.branches)) for b in overrides):
             raise ValueError("branch bank index outside the algorithm")
         self.verify(len(prototype), prototype.symmetry)
-        rows = self._rows(len(prototype), "none")
+        rows = self._rows(len(prototype), Symmetry.NONE)
         folded = self._rows(len(prototype), prototype.symmetry)
         branches = []
         for b, (_, expression) in enumerate(self.branches):
@@ -755,7 +755,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
     def multiplier_groups(
         self,
         length: int,
-        symmetry: Literal["even", "odd", "none"] = "even",
+        symmetry: _RealSymmetry = Symmetry.EVEN,
         *,
         form: Literal["direct", "transposed"] = "direct",
         fold: bool = True,
@@ -767,7 +767,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         ----------
         length : :class:`int`
             Prototype length.
-        symmetry : {"even", "odd", "none"}
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd", "none"}
             Prototype tap symmetry.
         form : {"direct", "transposed"}
             Direct form delays the input; transposed form delays partial sums.
@@ -783,12 +783,14 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         """
         if form not in ("direct", "transposed"):
             raise ValueError("unknown subfilter form")
-        kinds = self.branch_symmetries(length, symmetry)
+        symmetry = _real_symmetry(symmetry)
+        if length < 1:
+            raise ValueError("invalid prototype length")
         groups = {}
         for b, rows in enumerate(self._rows(length, symmetry)):
             signal = _expand(self.branches[b][0], len(self.input_phases))
-            lo, hi, _ = _shape(rows)
-            folded = fold and kinds[b] in ("even", "odd")
+            lo, hi, kind = _shape(rows)
+            folded = fold and kind in (Symmetry.EVEN, Symmetry.ODD)
             for k in range(lo, (lo + hi + 1) // 2 if folded else hi):
                 if not rows[k]:
                     continue
@@ -797,15 +799,15 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
                 for (i, d), w in signal.items():
                     key[i, d + (k if form == "direct" else 0)] += w
                     if form == "direct" and folded and mirror != k:
-                        key[i, d + mirror] += w if kinds[b] == "even" else -w
+                        key[i, d + mirror] += w if kind is Symmetry.EVEN else -w
                 groups.setdefault(
                     tuple(sorted((i, v) for i, v in key.items() if v)), []
                 ).append((b, k))
         return tuple(tuple(sites) for sites in groups.values())
 
     def branch_symmetries(
-        self, length: int, symmetry: Literal["even", "odd", "none"] = "even"
-    ) -> tuple[str, ...]:
+        self, length: int, symmetry: _RealSymmetry = Symmetry.EVEN
+    ) -> tuple[Symmetry, ...]:
         """
         Identify guaranteed symmetry after removing structural end zeros.
 
@@ -813,17 +815,19 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
         ----------
         length : :class:`int`
             Number of causal prototype taps.
-        symmetry : {"even", "odd", "none"}
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd", "none"}
             Prototype tap symmetry.
 
         Returns
         -------
         :class:`tuple`
-            One classification per branch, including identically zero branches.
+            One :class:`~fird.symmetry.Symmetry` member per branch, including identically zero branches.
         """
-        if length < 1 or symmetry not in ("even", "odd", "none"):
+        if length < 1:
             raise ValueError("invalid prototype length or symmetry")
-        return tuple(_shape(rows)[2] for rows in self._rows(length, symmetry))
+        return tuple(
+            _shape(rows)[2] for rows in self._rows(length, _real_symmetry(symmetry))
+        )
 
 
 def _weighted_tap(terms: Iterable[tuple[int | Fraction, _Tap]]) -> _Tap:
@@ -844,7 +848,7 @@ def _weighted_tap(terms: Iterable[tuple[int | Fraction, _Tap]]) -> _Tap:
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class FastFIRAnalysis:  # numpydoc ignore=PR02
     """
     Classify the solved serial responses, independently of design permissions.
@@ -853,13 +857,24 @@ class FastFIRAnalysis:  # numpydoc ignore=PR02
     ----------
     phase_groups : :class:`tuple` of :class:`tuple`
         Output phases with identical kernels on the common serial lag axis.
-    symmetries : :class:`tuple` of :class:`str`
+    symmetries : :class:`tuple` of :class:`~fird.symmetry.Symmetry`
         One of {"even", "odd", "none", "zero"} per output phase, after
         removing end zeros.
     """
 
     phase_groups: tuple[tuple[int, ...], ...]
-    symmetries: tuple[str, ...]
+    symmetries: tuple[Symmetry, ...]
+
+    def __init__(
+        self,
+        phase_groups: tuple[tuple[int, ...], ...],
+        symmetries: tuple[_RealSymmetry | Literal["zero"], ...],
+    ) -> None:
+        kinds = tuple(Symmetry(kind) for kind in symmetries)
+        if any(kind in (Symmetry.ALTERNATING, Symmetry.CONJUGATE) for kind in kinds):
+            raise ValueError("invalid fast FIR phase symmetry")
+        object.__setattr__(self, "phase_groups", phase_groups)
+        object.__setattr__(self, "symmetries", kinds)
 
     @property
     def is_time_invariant(self) -> bool:
@@ -991,40 +1006,40 @@ class FastFIRDesign:  # numpydoc ignore=PR02
             kernels.append(taps)
             active = [k for k, tap in enumerate(taps) if abs(tap) > atol]
             if not active:
-                symmetries.append("zero")
+                symmetries.append(Symmetry.ZERO)
                 continue
             support = taps[active[0] : active[-1] + 1]
             pairs = list(zip(support, reversed(support), strict=True))
             if all(abs(a - b) <= atol for a, b in pairs):
-                symmetries.append("even")
+                symmetries.append(Symmetry.EVEN)
             elif all(abs(a + b) <= atol for a, b in pairs):
-                symmetries.append("odd")
+                symmetries.append(Symmetry.ODD)
             else:
-                symmetries.append("none")
+                symmetries.append(Symmetry.NONE)
         return FastFIRAnalysis(
             tuple(tuple(group) for group in groups), tuple(symmetries)
         )
 
 
-def _independent(n: int, length: int, symmetry: str) -> tuple[int, int]:
-    if symmetry == "none":
+def _independent(n: int, length: int, symmetry: Symmetry) -> tuple[int, int]:
+    if symmetry is Symmetry.NONE:
         return n, 1
     offset = 2 * n - length + 1
-    sign = (offset > 0) - (offset < 0) if symmetry == "odd" else 1
+    sign = (offset > 0) - (offset < 0) if symmetry is Symmetry.ODD else 1
     return abs(offset) // 2, sign
 
 
-def _shape(rows: list[dict[int, int | Fraction]]) -> tuple[int, int, str]:
+def _shape(rows: list[dict[int, int | Fraction]]) -> tuple[int, int, Symmetry]:
     active = [k for k, row in enumerate(rows) if row]
     if not active:
-        return 0, 0, "zero"
+        return 0, 0, Symmetry.ZERO
     lo, hi = active[0], active[-1] + 1
     support = rows[lo:hi]
     if support == support[::-1]:
-        return lo, hi, "even"
+        return lo, hi, Symmetry.EVEN
     if support == [{i: -v for i, v in row.items()} for row in reversed(support)]:
-        return lo, hi, "odd"
-    return lo, hi, "none"
+        return lo, hi, Symmetry.ODD
+    return lo, hi, Symmetry.NONE
 
 
 def _integer_row(row: dict[int, int | Fraction]) -> tuple[dict[int, int], int]:
@@ -1286,7 +1301,7 @@ class FastFIRObjective(Objective):
             self.algorithm._rows(len(problem._fir_response[0]), problem._fir_symmetry)
         ):
             lo, hi, kind = _shape(rows)
-            if self.fold and kind in ("even", "odd"):
+            if self.fold and kind in (Symmetry.EVEN, Symmetry.ODD):
                 hi = (lo + hi + 1) // 2
             for k in range(lo, hi):
                 if not rows[k]:

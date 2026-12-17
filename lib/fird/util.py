@@ -7,6 +7,8 @@ from typing import TypedDict
 import numpy as np
 import numpy.typing as npt
 
+from fird.symmetry import Symmetry
+
 
 def _integer(value: int, name: str, minimum: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
@@ -19,7 +21,7 @@ def _fir_basis(
     frequency: float,
     *,
     odd_order: bool,
-    even_symmetry: bool,
+    symmetry: Symmetry,
     period: int,
 ) -> npt.NDArray[np.float64]:
     """
@@ -34,17 +36,17 @@ def _fir_basis(
     odd_order : :class:`bool`
         Whether the filter order is odd, giving half-sample tap offsets
         relative to the symmetry center.
-    even_symmetry : :class:`bool`
-        Select the cosine basis for symmetric taps when True, or the sine
-        basis for antisymmetric taps when False.
+    symmetry : :class:`~fird.symmetry.Symmetry`
+        Select the cosine basis for symmetric taps or the sine basis for
+        antisymmetric taps.
     period : :class:`int`
         Spacing of designed tap positions in samples.
     """
     indices = np.asarray(indices)
     positions = indices + 0.5 if odd_order else indices
     angles = positions * frequency * period * np.pi
-    basis = 2 * (np.cos(angles) if even_symmetry else np.sin(angles))
-    if not odd_order and even_symmetry:
+    basis = 2 * (np.cos(angles) if symmetry is Symmetry.EVEN else np.sin(angles))
+    if not odd_order and symmetry is Symmetry.EVEN:
         basis = np.where(indices == 0, 1, basis)
     return basis
 

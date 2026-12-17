@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.signal import freqz, upfirdn
 
+from fird import Symmetry
 from fird.constraint import NyquistRippleConstraint
 from fird.joint import FIRCoefficients, FIRView, JointFIRDesigner
 from fird.multirate import MultirateSignal
@@ -71,10 +72,13 @@ split = first[2].shape[1]
 banks = {}
 references = []
 for stage, order, degree in [(1, 7, 2), (2, 3, 1)]:
-    branches = [(f"phase{stage}", order + 1, True)]
-    branches.extend((f"F{stage}{k}", order, k % 2 == 0) for k in range(degree + 1))
-    for name, branch_order, even in branches:
-        bank = FIRCoefficients(branch_order, even_symmetry=even)
+    branches = [(f"phase{stage}", order + 1, Symmetry.EVEN)]
+    branches.extend(
+        (f"F{stage}{k}", order, Symmetry.EVEN if k % 2 == 0 else Symmetry.ODD)
+        for k in range(degree + 1)
+    )
+    for name, branch_order, symmetry in branches:
+        bank = FIRCoefficients(branch_order, symmetry=symmetry)
         banks[name] = bank
         references.extend(bank[: branch_order // 2 + 1])
 
@@ -127,7 +131,8 @@ def independent_taps(design: JointFIRDesigner) -> np.ndarray:
     """Return left-half coefficients in the basis-column order."""
     return np.concatenate(
         [
-            design.get_coefficients(bank)[::-1] * (1 if bank.even_symmetry else -1)
+            design.get_coefficients(bank)[::-1]
+            * (1 if bank.symmetry is Symmetry.EVEN else -1)
             for bank in banks.values()
         ]
     )
@@ -182,7 +187,10 @@ def joint_residual(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 x = np.concatenate(
-    [separate[b][::-1] * (1 if b.even_symmetry else -1) for b in banks.values()]
+    [
+        separate[b][::-1] * (1 if b.symmetry is Symmetry.EVEN else -1)
+        for b in banks.values()
+    ]
 )
 damping = 1e-3
 for _ in range(250):
@@ -202,7 +210,9 @@ seeds = {}
 offset = 0
 for bank in banks.values():
     size = len(separate[bank])
-    seeds[bank] = x[offset : offset + size][::-1] * (1 if bank.even_symmetry else -1)
+    seeds[bank] = x[offset : offset + size][::-1] * (
+        1 if bank.symmetry is Symmetry.EVEN else -1
+    )
     offset += size
 
 design = JointFIRDesigner(stages, ripple, nyquist)

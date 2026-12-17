@@ -60,6 +60,7 @@ from fird.constraint import (
 )
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.objective import Objective
+from fird.symmetry import Symmetry, _fir_symmetry, _FIRSymmetry
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -138,13 +139,10 @@ class FIRDesigner:
         For complex coefficients, the same precision applies separately to
         both real and imaginary components.
         If not provided, continuous (floating-point) coefficients are used.
-    even_symmetry : :class:`bool`, optional
-        Legacy symmetry selector for real designs. Cannot be combined with
-        ``symmetry``. Omitted values retain even symmetry for real coefficients.
     coefficient_domain : {"real", "complex"}, default: "real"
         Complex coefficients use two real component variables per independent
         tap, or two integer grid indices when fractional_bits is supplied.
-    symmetry : {"none", "even", "odd", "conjugate"}, optional
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
         Tap symmetry, independent of coefficient domain. Defaults to even for
         real coefficients and none for complex coefficients. Even and odd
         symmetry apply to both components. Conjugate symmetry uses even real
@@ -226,7 +224,6 @@ class FIRDesigner:
         "_designed_error_specs",
         "_designed_fs",
         "_error_specs",
-        "_even_symmetry",
         "_fractional_bits",
         "_gain",
         "_imag_coefficients",
@@ -249,9 +246,8 @@ class FIRDesigner:
         total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        even_symmetry: bool | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
-        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
+        symmetry: _FIRSymmetry | None = None,
         phase: Literal["unrestricted", "minimum"] | None = None,
         magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
         minimum_phase_radius: float = 0.999999,
@@ -321,6 +317,8 @@ class FIRDesigner:
                     else "fractional_bits must be a nonnegative integer or None"
                 )
             fractional_bits = int(fractional_bits)
+        if symmetry is not None:
+            symmetry = _fir_symmetry(symmetry)
         if phase is not None:
             if (
                 isinstance(filter_order, bool)
@@ -330,8 +328,7 @@ class FIRDesigner:
                 raise ValueError("filter_order must be a nonnegative integer")
             if (
                 coefficient_domain not in ("real", "complex")
-                or symmetry != "none"
-                or even_symmetry is not None
+                or symmetry is not Symmetry.NONE
                 or unity_gain is not True
                 or isinstance(period, bool)
                 or not isinstance(period, Integral)
@@ -381,7 +378,7 @@ class FIRDesigner:
             )
             self._problem = self._magnitude.model
             self._coefficient_domain = coefficient_domain
-            self._symmetry = "none"
+            self._symmetry = Symmetry.NONE
             self._gain = gain
             self._period = period
             self._cascade_filter = None
@@ -393,24 +390,15 @@ class FIRDesigner:
             raise ValueError("coefficient_domain must be 'real' or 'complex'")
         if isinstance(period, bool) or not isinstance(period, Integral) or period < 1:
             raise ValueError("period must be a positive integer")
-        if symmetry not in (None, "none", "even", "odd", "conjugate"):
-            raise ValueError("symmetry must be 'none', 'even', 'odd', or 'conjugate'")
-        if even_symmetry is not None and not isinstance(even_symmetry, bool):
-            raise TypeError("even_symmetry must be a bool")
-        if symmetry is not None and even_symmetry is not None:
-            raise ValueError("specify symmetry or even_symmetry, not both")
         if symmetry is None:
             symmetry = (
-                ("even" if even_symmetry else "odd")
-                if even_symmetry is not None
-                else ("none" if coefficient_domain == "complex" else "even")
+                Symmetry.NONE if coefficient_domain == "complex" else Symmetry.EVEN
             )
         self._symmetry = symmetry
         self._coefficient_domain = coefficient_domain
-        even_symmetry = symmetry != "odd"
         if not isinstance(objective, Objective):
             raise TypeError("objective must be an Objective")
-        if coefficient_domain == "complex" or symmetry == "none":
+        if coefficient_domain == "complex" or symmetry is Symmetry.NONE:
             if (
                 isinstance(filter_order, bool)
                 or not isinstance(filter_order, Integral)
@@ -459,7 +447,7 @@ class FIRDesigner:
 
         # Create variables
         coefficient_count = (
-            filter_order + 1 if symmetry == "none" else filter_order // 2 + 1
+            filter_order + 1 if symmetry is Symmetry.NONE else filter_order // 2 + 1
         )
         self._problem.FilterTap = pyo.Var(
             range(coefficient_count),
@@ -473,12 +461,12 @@ class FIRDesigner:
                 domain=pyo.Reals if fractional_bits is None else pyo.Integers,
             )
             self._imag_coefficients = self._problem.FilterTapImag
-        if not even_symmetry and not self._odd_order:
+        if symmetry is Symmetry.ODD and not self._odd_order:
             self._coefficients[0].fix(0)
             if self._imag_coefficients is not None:
                 self._imag_coefficients[0].fix(0)
         if (
-            symmetry == "conjugate"
+            symmetry is Symmetry.CONJUGATE
             and not self._odd_order
             and self._imag_coefficients is not None
         ):
@@ -498,18 +486,17 @@ class FIRDesigner:
                 if isinstance(bounds, ComplexBound):
                     raise ValueError("ComplexBound requires complex coefficients")
                 bounds.apply_to(self._coefficients, fractional_bits)
-        self._even_symmetry = even_symmetry
         self._cascade_filter = cascade
         self._period = period
         components = [
             (c, 0 if self._imag_coefficients is None else self._imag_coefficients[i])
             for i, c in self._coefficients.items()
         ]
-        if symmetry != "none":
+        if symmetry is not Symmetry.NONE:
             left = list(reversed(components if self._odd_order else components[1:]))
-            if not even_symmetry:
+            if symmetry is Symmetry.ODD:
                 left = [(-real, -imag) for real, imag in left]
-            elif symmetry == "conjugate":
+            elif symmetry is Symmetry.CONJUGATE:
                 left = [(real, -imag) for real, imag in left]
             components = left + components
         scale = 1 if fractional_bits is None else 2**fractional_bits
@@ -520,14 +507,14 @@ class FIRDesigner:
             cascade,
             gain,
         )
-        if symmetry in ("even", "odd"):
+        if symmetry in (Symmetry.EVEN, Symmetry.ODD):
             indices = np.arange(coefficient_count)
             left = np.flip(indices if self._odd_order else indices[1:])
             signs = np.r_[
-                np.full(len(left), 1 if even_symmetry else -1),
+                np.full(len(left), 1 if symmetry is Symmetry.EVEN else -1),
                 np.ones(coefficient_count),
             ]
-            if not even_symmetry and not self._odd_order:
+            if symmetry is Symmetry.ODD and not self._odd_order:
                 signs[filter_order // 2] = 0
             self._problem._fir_response_reduction = (
                 [
@@ -559,7 +546,10 @@ class FIRDesigner:
         settings = {
             "odd_order": self._odd_order,
             "fractional_bits": fractional_bits,
-            "even_symmetry": even_symmetry,
+            # For real taps conjugate reflection is ordinary even symmetry.
+            "symmetry": Symmetry.EVEN
+            if coefficient_domain == "real" and symmetry is Symmetry.CONJUGATE
+            else symmetry,
             "cascade_filter": cascade,
             "period": period,
             "gain": gain,
@@ -614,7 +604,7 @@ class FIRDesigner:
             self._coefficients.index_set(), domain=pyo.Binary
         )
         self._Linf_coefficients = self._problem.FilterTapNZ
-        if not self._even_symmetry and not self._odd_order:
+        if self._symmetry is Symmetry.ODD and not self._odd_order:
             self._Linf_coefficients[0].fix(0)
 
     def _link_nonzero_indicators(self) -> None:
@@ -652,7 +642,7 @@ class FIRDesigner:
                 "Total tap constraints require a finite real cascade vector"
             )
         kernel = kernel.astype(float, copy=False)
-        even = self._even_symmetry
+        even = self._symmetry is not Symmetry.ODD
         if not np.array_equal(kernel, kernel[::-1]):
             if not np.array_equal(kernel, -kernel[::-1]):
                 raise ValueError("Total tap constraints require a linear-phase cascade")
@@ -681,7 +671,7 @@ class FIRDesigner:
                 self._problem,
                 self._problem.ProductTap,
                 odd_order=bool(order % 2),
-                even_symmetry=even,
+                symmetry=Symmetry.EVEN if even else Symmetry.ODD,
                 gain=gain,
             )
 
@@ -832,11 +822,11 @@ class FIRDesigner:
             len(self._problem._fir_response[0]),
             complex_taps=self._imag_coefficients is not None,
         )
-        if self._symmetry != "none":
+        if self._symmetry is not Symmetry.NONE:
             mirror = taps[::-1]
-            if self._symmetry == "conjugate":
+            if self._symmetry is Symmetry.CONJUGATE:
                 mirror = mirror.conj()
-            elif self._symmetry == "odd":
+            elif self._symmetry is Symmetry.ODD:
                 mirror = -mirror
             taps = (0.5 * taps + 0.5 * mirror)[len(taps) // 2 :]
         _seed_component(self._coefficients, taps.real, self._fractional_bits)
@@ -894,13 +884,13 @@ class FIRDesigner:
             coeffs = coeffs + 1j * np.asarray(
                 [_solution_value(c) for c in self._imag_coefficients.values()]
             )
-        if self._symmetry == "none":
+        if self._symmetry is Symmetry.NONE:
             impulse_response = coeffs
         else:
             left = np.flip(coeffs if self._odd_order else coeffs[1:])
-            if not self._even_symmetry:
+            if self._symmetry is Symmetry.ODD:
                 left = -left
-            elif self._symmetry == "conjugate":
+            elif self._symmetry is Symmetry.CONJUGATE:
                 left = np.conj(left)
             impulse_response = np.hstack((left, coeffs))
         if apytypes:
@@ -937,7 +927,7 @@ class FIRDesigner:
                 raise ValueError("Hardware costs are not defined for complex taps")
             taps = self.get_impulse_response()
             return _direct_costs(
-                costs, [(taps, self._symmetry != "none")], self._period
+                costs, [(taps, self._symmetry is not Symmetry.NONE)], self._period
             )
         return costs
 
@@ -966,7 +956,7 @@ class FIRDesigner:
                 f,
                 taps,
                 period=self._period,
-                even=self._even_symmetry,
+                even=self._symmetry is not Symmetry.ODD,
                 gain=self.gain,
                 cascade=self._cascade_filter if scope == "total" else None,
             ),
@@ -1299,6 +1289,11 @@ class FIRDesigner:
         ):
             raise IndexError("tap index out of range")
         return components[tap]
+
+    @property
+    def symmetry(self) -> Symmetry:
+        """Resolved tap symmetry of the designed filter."""
+        return self._symmetry
 
     @property
     def gain(self) -> float:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 from fird.constraint import Constraint
 from fird.objective import Objective
+from fird.symmetry import Symmetry
 from fird.util import _integer
 
 if TYPE_CHECKING:
@@ -55,7 +56,7 @@ class FIRExpression(_GraphDisplay):
     gain by the scalar's magnitude (zero retains the input gain).
     """
 
-    def _layout(self) -> tuple[int, int, bool, float]:
+    def _layout(self) -> tuple[int, int, Symmetry, float]:
         raise NotImplementedError
 
     def to_graphviz(self, *, fanout_nodes: bool = True) -> "Digraph":
@@ -237,15 +238,15 @@ class _Operation(FIRExpression):
     kind: Literal["cascade", "add", "subtract", "upsample", "delay", "scale"]
     inputs: tuple[FIRExpression, ...]
     argument: float | int = 0
-    _cached_layout: tuple[int, int, bool, float] = field(init=False, repr=False)
+    _cached_layout: tuple[int, int, Symmetry, float] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_cached_layout", self._compute_layout())
 
-    def _layout(self) -> tuple[int, int, bool, float]:
+    def _layout(self) -> tuple[int, int, Symmetry, float]:
         return self._cached_layout
 
-    def _compute_layout(self) -> tuple[int, int, bool, float]:
+    def _compute_layout(self) -> tuple[int, int, Symmetry, float]:
         length, offset, symmetry, gain = self.inputs[0]._layout()
         if self.kind == "cascade":
             n, d, s, g = self.inputs[1]._layout()
@@ -254,7 +255,12 @@ class _Operation(FIRExpression):
                 raise ValueError(
                     "combined normalization gain must be finite and positive"
                 )
-            return length + n - 1, offset + d, symmetry == s, gain
+            return (
+                length + n - 1,
+                offset + d,
+                Symmetry.EVEN if symmetry is s else Symmetry.ODD,
+                gain,
+            )
         if self.kind in ("add", "subtract"):
             n, d, s, g = self.inputs[1]._layout()
             if length - 1 + 2 * offset != n - 1 + 2 * d:
@@ -300,8 +306,8 @@ class FIRDelay(FIRExpression):
         object.__setattr__(self, "samples", samples)
         object.__setattr__(self, "gain", float(gain))
 
-    def _layout(self) -> tuple[int, int, bool, float]:
-        return 1, self.samples, True, self.gain
+    def _layout(self) -> tuple[int, int, Symmetry, float]:
+        return 1, self.samples, Symmetry.EVEN, self.gain
 
 
 @dataclass(frozen=True, eq=False)
@@ -316,8 +322,9 @@ class _FixedFIR(FIRExpression):
         ):
             raise ValueError("fixed taps must be symmetric or antisymmetric")
 
-    def _layout(self) -> tuple[int, int, bool, float]:
-        return len(self.taps), 0, self.taps == self.taps[::-1], 1.0
+    def _layout(self) -> tuple[int, int, Symmetry, float]:
+        symmetry = Symmetry.EVEN if self.taps == self.taps[::-1] else Symmetry.ODD
+        return len(self.taps), 0, symmetry, 1.0
 
 
 def _nodes(roots: tuple[FIRExpression, ...]) -> tuple[FIRExpression, ...]:

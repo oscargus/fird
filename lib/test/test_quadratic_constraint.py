@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -36,10 +38,10 @@ def test_fir_integrated_error_limits_l1_optimum(
     assert len(list(designer._problem.component_data_objects(pyo.Objective))) == 1
 
 
-@pytest.mark.parametrize("even_symmetry", [False, True])
+@pytest.mark.parametrize("symmetry", ["odd", "even"])
 @pytest.mark.parametrize("fractional_bits", [None, 2])
 def test_fir_constraint_preserves_objective_specification(
-    even_symmetry: bool, fractional_bits: int | None
+    symmetry: Literal["even", "odd"], fractional_bits: int | None
 ) -> None:
     objective = PiecewiseQuadraticObjective(
         [0.1, 0.3, 0.6, 0.9], [0, 1, 0.2, 0.1], [1, 3]
@@ -49,7 +51,7 @@ def test_fir_constraint_preserves_objective_specification(
         "gain": 3,
         "period": 2,
         "cascade_filter": [0, 2],
-        "even_symmetry": even_symmetry,
+        "symmetry": symmetry,
         "fractional_bits": fractional_bits,
     }
     designer = FIRDesigner(5, L1CoefficientsObjective(), constraint, **options)

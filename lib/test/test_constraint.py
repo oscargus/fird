@@ -1,3 +1,4 @@
+from typing import Literal
 from unittest.mock import Mock
 
 import numpy as np
@@ -254,14 +255,16 @@ def test_nyquist_invalid_factor(m: int | float) -> None:
         NyquistConstraint(m)
 
 
-@pytest.mark.parametrize(("order", "even_symmetry"), [(3, True), (2, False)])
-def test_nyquist_requires_integer_center(order: int, even_symmetry: bool) -> None:
+@pytest.mark.parametrize(("order", "symmetry"), [(3, "even"), (2, "odd")])
+def test_nyquist_requires_integer_center(
+    order: int, symmetry: Literal["even", "odd"]
+) -> None:
     with pytest.raises(ValueError, match="even filter order and even symmetry"):
         FIRDesigner(
             order,
             LinearObjective([0], [1], [1]),
             NyquistConstraint(2),
-            even_symmetry=even_symmetry,
+            symmetry=symmetry,
         )
 
 

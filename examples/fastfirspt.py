@@ -149,7 +149,7 @@ for (order, variant), (algorithm, _, designer) in designs.items():
     branches = algorithm.branch_coefficients(taps)
     groups = algorithm.multiplier_groups(len(taps), fold=True)
     nonzeros = sum(branches[b][k] != 0 for group in groups for b, k in group)
-    symmetry = "/".join(algorithm.branch_symmetries(len(taps)))
+    symmetry = "/".join(kind.value for kind in algorithm.branch_symmetries(len(taps)))
     counts = algorithm.processing_counts(taps=taps)
     add, sub, reg = (
         counts["pre"][key] + counts["post"][key]

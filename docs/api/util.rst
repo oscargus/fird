@@ -42,5 +42,5 @@ API
 
 .. automodule:: fird.util
    :members:
-   :exclude-members: TypedDict, ceil, floor, lru_cache, Integral
+   :exclude-members: TypedDict, ceil, floor, lru_cache, Integral, Symmetry
    :undoc-members:

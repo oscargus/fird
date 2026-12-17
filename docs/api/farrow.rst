@@ -85,6 +85,10 @@ default ``base_delay`` is half the largest occupied tap index. Thus the delay
 grid supplies the variable part, not the complete filter delay. Symmetry is
 optional; ``symmetry="alternating"`` imposes even/odd symmetry on even/odd
 polynomial branches, respectively. Symmetry is local to each branch.
+You can also pass :class:`~fird.symmetry.Symmetry` members, including
+``Symmetry.ALTERNATING``, or mix members and strings in a branch sequence.
+The designer stores a tuple of resolved members, using ``Symmetry.NONE``
+for branches with no imposed symmetry.
 
 Uniform sampled grids can be specified directly with
 :class:`~fird.farrow.FarrowUniformMinimaxObjective` and

@@ -889,6 +889,6 @@ API
 
 .. automodule:: fird.objective
    :members:
-   :exclude-members: ABC, abstractmethod, magnitude_response, pairwise, deepcopy
+   :exclude-members: ABC, abstractmethod, magnitude_response, pairwise, deepcopy, Symmetry
    :undoc-members:
    :show-inheritance:

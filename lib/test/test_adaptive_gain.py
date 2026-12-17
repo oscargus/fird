@@ -1,5 +1,7 @@
 """Adaptive gain preserves normalized specifications and physical hardware."""
 
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -104,11 +106,13 @@ def test_stopband_deviation_is_relative(
         assert result.solver.termination_condition == TerminationCondition.infeasible
 
 
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("period", [1, 3])
-def test_cascade_period_and_symmetry(even_symmetry: bool, period: int) -> None:
+def test_cascade_period_and_symmetry(
+    symmetry: Literal["even", "odd"], period: int
+) -> None:
     # Order-one amplitude is 2*c*cos(pi*period*f/2) or 2*c*sin(...).
-    frequency = 0 if even_symmetry else 1 / period
+    frequency = 0 if symmetry == "even" else 1 / period
     designer = FIRDesigner(
         1,
         SPTTermObjective(),
@@ -117,7 +121,7 @@ def test_cascade_period_and_symmetry(even_symmetry: bool, period: int) -> None:
         fractional_bits=1,
         cascade_filter=[0, 2],
         period=period,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         gain=3,
         unity_gain=False,
     )
@@ -189,9 +193,9 @@ def test_bounds_and_csd_statistics_cover_adaptive_range(unity_gain: bool) -> Non
 
 
 @pytest.mark.parametrize("gain_scale", [2 / 3, 1, 4 / 3])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 def test_quadratic_limit_matches_normalized_quadrature(
-    gain_scale: float, even_symmetry: bool
+    gain_scale: float, symmetry: Literal["even", "odd"]
 ) -> None:
     constraint = PiecewiseQuadraticConstraint([0.1, 0.8], [0.2, 0.9], 0.7, [1, 3])
     designer = FIRDesigner(
@@ -201,7 +205,7 @@ def test_quadratic_limit_matches_normalized_quadrature(
         fractional_bits=3,
         gain=2,
         unity_gain=False,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         cascade_filter=[0, 2],
         period=2,
     )
@@ -214,7 +218,7 @@ def test_quadratic_limit_matches_normalized_quadrature(
     omega = 2 * np.pi * frequencies
     response = np.exp(-1j * np.outer(omega, np.arange(len(taps)))) @ taps
     response *= np.exp(1j * omega * 1.5)
-    amplitude = response.real if even_symmetry else -response.imag
+    amplitude = response.real if symmetry == "even" else -response.imag
     amplitude *= 2 / designer.gain
     desired = np.interp(frequencies, [0.1, 0.8], [0.2, 0.9])
     band_weights = np.interp(frequencies, [0.1, 0.8], [1, 3])

@@ -151,7 +151,7 @@ def test_parallel_branches_reject_misalignment(operator: str) -> None:
     with pytest.raises(ValueError, match="normalization gains"):
         combine(2 * a)
     with pytest.raises(ValueError, match="matching symmetry"):
-        combine(FIRView(FIRCoefficients(2, even_symmetry=False)))
+        combine(FIRView(FIRCoefficients(2, symmetry="odd")))
     with pytest.raises(ValueError, match="group delays"):
         combine(FIRView(FIRCoefficients(3)))
 
@@ -269,10 +269,8 @@ def test_fixed_point_cascade_preserves_both_bank_grids() -> None:
 
 
 def test_cascade_least_squares_matches_equivalent_impulse_energy() -> None:
-    a = FIRCoefficients(
-        2, even_symmetry=False, bounds=Bound(lower=[0, 0.5], upper=[0, 0.5])
-    )
-    b = FIRCoefficients(1, even_symmetry=False, bounds=Bound(lower=0.25, upper=0.25))
+    a = FIRCoefficients(2, symmetry="odd", bounds=Bound(lower=[0, 0.5], upper=[0, 0.5]))
+    b = FIRCoefficients(1, symmetry="odd", bounds=Bound(lower=0.25, upper=0.25))
     total = FIRView(a) * FIRView(b)
     designer = JointFIRDesigner(
         {"total": total}, total.objective(PiecewiseQuadraticObjective([0, 1], [0]))

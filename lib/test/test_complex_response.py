@@ -382,7 +382,6 @@ def test_dispersion_constrained_design_and_conversion() -> None:
         {"bounds": Bound(lower=-1, upper=1)},
         {"symmetry": "unknown"},
         {"coefficient_domain": "bad"},
-        {"symmetry": "none", "even_symmetry": True},
         {"period": 0},
     ],
 )

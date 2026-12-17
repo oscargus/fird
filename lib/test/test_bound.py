@@ -1,4 +1,5 @@
 import inspect
+from typing import Literal
 from unittest.mock import Mock
 
 import numpy as np
@@ -6,6 +7,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults, SolverStatus, TerminationCondition
 
+from fird import Symmetry
 from fird.bound import (
     Bound,
     BoundSolver,
@@ -28,7 +30,42 @@ from fird.farrow import (
     FarrowLeastSquaresObjective,
     FarrowMinimaxConstraint,
 )
+from fird.joint import FIRCoefficients, FIRView
 from fird.objective import L1CoefficientsObjective, MaxNonzeroCoefficientsObjective
+
+
+@pytest.mark.parametrize("mode", ["odd", Symmetry.ODD])
+def test_symmetry_inputs_resolve_to_enum(mode: Literal["odd"] | Symmetry) -> None:
+    designer = FIRDesigner(4, L1CoefficientsObjective(), symmetry=mode)
+    solver = BoundSolver(4, symmetry=mode)
+    bank = FIRCoefficients(4, symmetry=mode)
+    assert designer.symmetry is Symmetry.ODD
+    assert designer._problem._fir_symmetry is Symmetry.ODD
+    assert solver.symmetry is Symmetry.ODD
+    assert Bound(symmetry=mode).symmetry is Symmetry.ODD
+    assert bank.symmetry is Symmetry.ODD
+    assert FIRView(bank).symmetry is Symmetry.ODD
+    assert not isinstance(designer.symmetry, str)
+    assert designer.symmetry.value == "odd"
+
+
+def test_symmetry_defaults_and_branch_modes() -> None:
+    assert BoundSolver(2).symmetry is Symmetry.EVEN
+    assert BoundSolver(2, coefficient_domain="complex").symmetry is Symmetry.NONE
+    assert FarrowBoundSolver([3, 2], symmetry=Symmetry.ALTERNATING).symmetry == (
+        Symmetry.EVEN,
+        Symmetry.ODD,
+    )
+    designer = FarrowDesigner(
+        [3, 3, 2], FarrowCoefficientObjective(), symmetry=[None, "even", Symmetry.ODD]
+    )
+    assert designer.symmetry == (Symmetry.NONE, Symmetry.EVEN, Symmetry.ODD)
+
+
+@pytest.mark.parametrize("mode", [Symmetry.ZERO, Symmetry.ALTERNATING])
+def test_non_tap_modes_rejected_for_fir(mode: Symmetry) -> None:
+    with pytest.raises(ValueError, match="symmetry must be"):
+        BoundSolver(2, symmetry=mode)
 
 
 def test_constructor_arguments_match_designers() -> None:
@@ -42,10 +79,12 @@ def test_constructor_arguments_match_designers() -> None:
 
 
 @pytest.mark.parametrize("symmetry", ["even", "odd"])
-def test_explicit_fir_symmetry_preserved_in_export(symmetry: str) -> None:
+def test_explicit_fir_symmetry_preserved_in_export(
+    symmetry: Literal["even", "odd"],
+) -> None:
     solver = BoundSolver(2, bounds=Bound(lower=-1, upper=1), symmetry=symmetry)
     solver.solve()
-    assert solver.to_bound().even_symmetry == (symmetry == "even")
+    assert solver.to_bound().symmetry is Symmetry(symmetry)
 
 
 def test_complex_native_bound_exports_require_completed_solve() -> None:
@@ -98,16 +137,18 @@ def test_coupled_coefficients_are_not_fixed_between_solves() -> None:
     assert len(bound_solver.problem.constraints) == 5
 
 
-@pytest.mark.parametrize("even_symmetry", [True, False])
-def test_frequency_constraints_gain_cascade_period(even_symmetry: bool) -> None:
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
+def test_frequency_constraints_gain_cascade_period(
+    symmetry: Literal["even", "odd"],
+) -> None:
     # For order one there is one independent coefficient. A constant cascade
     # and period two yield amplitude 4*c*cos(pi*f) or 4*c*sin(pi*f).
     f = 0.25
-    basis = 4 * (np.cos(np.pi * f) if even_symmetry else np.sin(np.pi * f))
+    basis = 4 * (np.cos(np.pi * f) if symmetry == "even" else np.sin(np.pi * f))
     bound_solver = BoundSolver(
         1,
         LinearConstraint([f], [0.4], [0.1]),
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         cascade_filter=[2],
         period=2,
         gain=3,
@@ -122,7 +163,7 @@ def test_antisymmetric_fixed_center_and_sparsity() -> None:
     bound_solver = BoundSolver(
         2,
         [MaxNonzeroCoefficientsConstraint(1)],
-        even_symmetry=False,
+        symmetry="odd",
         bigM=2,
         bounds=Bound(lower=-1, upper=1),
     )
@@ -398,7 +439,7 @@ def test_grid_rounding_can_force_zero_and_antisymmetric_center() -> None:
         MaxNonzeroCoefficientsConstraint(0),
         bounds=Bound(lower=-0.1, upper=0.1),
         fractional_bits=2,
-        even_symmetry=False,
+        symmetry="odd",
     )
     assert all(
         v.fixed and pyo.value(v) == 0 for v in designer._Linf_coefficients.values()
@@ -475,9 +516,7 @@ def test_native_bounds_reject_incompatible_shape() -> None:
 
 def test_bounds_cannot_exclude_fixed_antisymmetric_center() -> None:
     with pytest.raises(ValueError, match="exclude fixed coefficient"):
-        FIRDesigner(
-            2, L1CoefficientsObjective(), bounds=Bound(lower=1), even_symmetry=False
-        )
+        FIRDesigner(2, L1CoefficientsObjective(), bounds=Bound(lower=1), symmetry="odd")
 
 
 @pytest.mark.parametrize("bits", [None, [2, None]])
@@ -531,14 +570,20 @@ def test_farrow_bounds_validate_branch_selection(subfilters: list) -> None:
 
 
 @pytest.mark.parametrize(
-    ("odd_length", "even_symmetry", "expected_lower", "expected_upper"),
+    ("odd_length", "symmetry", "expected_lower", "expected_upper"),
     [
-        (True, True, [0.3, 0.1, -0.2, 0.1, 0.3], [0.7, 0.5, 0.4, 0.5, 0.7]),
-        (True, False, [-0.7, -0.5, 0, 0.1, 0.3], [-0.3, -0.1, 0, 0.5, 0.7]),
-        (False, True, [0.3, 0.1, -0.2, -0.2, 0.1, 0.3], [0.7, 0.5, 0.4, 0.4, 0.5, 0.7]),
+        (True, "none", [-0.2, 0.1, 0.3], [0.4, 0.5, 0.7]),
+        (True, "even", [0.3, 0.1, -0.2, 0.1, 0.3], [0.7, 0.5, 0.4, 0.5, 0.7]),
+        (True, "odd", [-0.7, -0.5, 0, 0.1, 0.3], [-0.3, -0.1, 0, 0.5, 0.7]),
         (
             False,
+            "even",
+            [0.3, 0.1, -0.2, -0.2, 0.1, 0.3],
+            [0.7, 0.5, 0.4, 0.4, 0.5, 0.7],
+        ),
+        (
             False,
+            "odd",
             [-0.7, -0.5, -0.4, -0.2, 0.1, 0.3],
             [-0.3, -0.1, 0.2, 0.4, 0.5, 0.7],
         ),
@@ -546,7 +591,7 @@ def test_farrow_bounds_validate_branch_selection(subfilters: list) -> None:
 )
 def test_bound_plot_whole_response(
     odd_length: bool,
-    even_symmetry: bool,
+    symmetry: Literal["none", "even", "odd"],
     expected_lower: list,
     expected_upper: list,
 ) -> None:
@@ -554,7 +599,7 @@ def test_bound_plot_whole_response(
         lower=[-0.2, 0.1, 0.3],
         upper=[0.4, 0.5, 0.7],
         odd_length=odd_length,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
     )
     axes = Mock()
     bounds.plot(axes, label="Bounds", linewidth=3)
@@ -568,22 +613,22 @@ def test_bound_plot_whole_response(
     np.testing.assert_array_equal(bounds._upper, [0.4, 0.5, 0.7])
 
 
-@pytest.mark.parametrize("even_symmetry", [True, False])
-def test_bound_plot_independent_coefficients(even_symmetry: bool) -> None:
-    bounds = Bound(lower=[-0.2, 0.1], upper=[0.4, 0.5], even_symmetry=even_symmetry)
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
+def test_bound_plot_independent_coefficients(symmetry: Literal["even", "odd"]) -> None:
+    bounds = Bound(lower=[-0.2, 0.1], upper=[0.4, 0.5], symmetry=symmetry)
     axes = Mock()
     bounds.plot(axes, whole=False)
     indices, lower, upper = axes.vlines.call_args.args
     np.testing.assert_array_equal(indices, [0, 1])
-    np.testing.assert_allclose(lower, [-0.2 if even_symmetry else 0, 0.1])
-    np.testing.assert_allclose(upper, [0.4 if even_symmetry else 0, 0.5])
+    np.testing.assert_allclose(lower, [-0.2 if symmetry == "even" else 0, 0.1])
+    np.testing.assert_allclose(upper, [0.4 if symmetry == "even" else 0, 0.5])
 
 
 def test_bound_plot_scalar_and_one_sided_endpoints() -> None:
     axes = Mock()
     bounds = Bound(lower=-1, upper=2)
     assert bounds.odd_length
-    assert bounds.even_symmetry
+    assert bounds.symmetry is Symmetry.EVEN
     with pytest.raises(ValueError, match="num_coefficients"):
         bounds.plot(axes)
     bounds.plot(axes, num_coefficients=2)
@@ -591,7 +636,7 @@ def test_bound_plot_scalar_and_one_sided_endpoints() -> None:
     np.testing.assert_array_equal(axes.vlines.call_args.args[2], [2, 2, 2])
     axes.reset_mock()
     Bound(
-        lower=[np.nan, 0.1], upper=[1, np.inf], even_symmetry=False, odd_length=False
+        lower=[np.nan, 0.1], upper=[1, np.inf], symmetry="odd", odd_length=False
     ).plot(axes)
     assert len(axes.vlines.call_args.args[0]) == 0
     np.testing.assert_array_equal(axes.plot.call_args_list[0].args[0], [1, 3])
@@ -607,10 +652,12 @@ def test_bound_plot_invalid_count(count: object) -> None:
 
 
 def test_bound_plot_invalid_intervals() -> None:
+    with pytest.raises(ValueError, match="symmetry must be"):
+        Bound(symmetry=True)
     with pytest.raises(ValueError, match="lower <= upper"):
         Bound(lower=[1], upper=[0]).plot(Mock())
     with pytest.raises(ValueError, match="zero antisymmetric center"):
-        Bound(lower=[1], upper=[2], even_symmetry=False).plot(Mock())
+        Bound(lower=[1], upper=[2], symmetry="odd").plot(Mock())
     with pytest.raises(ValueError, match="finite bound"):
         Bound(lower=[np.nan], upper=[np.inf]).plot(Mock())
     with pytest.raises(ValueError, match="broadcast"):
@@ -618,17 +665,17 @@ def test_bound_plot_invalid_intervals() -> None:
 
 
 @pytest.mark.parametrize("filter_order", [2, 3])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 def test_exported_bounds_preserve_plot_metadata(
-    filter_order: int, even_symmetry: bool
+    filter_order: int, symmetry: Literal["even", "odd"]
 ) -> None:
     solver = BoundSolver(
-        filter_order, bounds=Bound(lower=-1, upper=1), even_symmetry=even_symmetry
+        filter_order, bounds=Bound(lower=-1, upper=1), symmetry=symmetry
     )
     solver.solve()
     bounds = solver.to_bound()
     assert bounds.odd_length == (filter_order % 2 == 0)
-    assert bounds.even_symmetry == even_symmetry
+    assert bounds.symmetry is Symmetry(symmetry)
     axes = Mock()
     bounds.plot(axes)
     assert len(axes.vlines.call_args.args[0]) == filter_order + 1

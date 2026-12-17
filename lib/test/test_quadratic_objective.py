@@ -1,3 +1,4 @@
+from typing import Literal
 from unittest.mock import Mock
 
 import numpy as np
@@ -34,14 +35,14 @@ def test_quadratic_linear_target_and_weight() -> None:
 
 
 @pytest.mark.parametrize("filter_order", [4, 5])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("fractional_bits", [None, 2])
 @pytest.mark.parametrize("period", [1, 3])
 @pytest.mark.parametrize("linear_values", [False, True])
 @pytest.mark.parametrize("linear_weights", [False, True])
 def test_quadratic_matches_independent_quadrature(
     filter_order: int,
-    even_symmetry: bool,
+    symmetry: Literal["even", "odd"],
     fractional_bits: int | None,
     period: int,
     linear_values: bool,
@@ -55,7 +56,7 @@ def test_quadratic_matches_independent_quadrature(
     designer = FIRDesigner(
         filter_order,
         objective,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         fractional_bits=fractional_bits,
         gain=gain,
         period=period,
@@ -72,7 +73,7 @@ def test_quadratic_matches_independent_quadrature(
         omega = period * np.pi * frequencies
         dtft = np.exp(-1j * np.outer(omega, np.arange(len(taps)))) @ taps
         zero_phase = dtft * np.exp(1j * omega * filter_order / 2)
-        response = (zero_phase.real if even_symmetry else -zero_phase.imag) / gain
+        response = (zero_phase.real if symmetry == "even" else -zero_phase.imag) / gain
         if linear_values:
             target = np.interp(frequencies, [lo, hi], desired[2 * band : 2 * band + 2])
         else:

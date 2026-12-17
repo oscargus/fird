@@ -16,6 +16,7 @@ even-symmetric kernels without an equality constraint between phases.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import Symmetry
 from fird.bound import Bound
 from fird.fastfir import cook_toom3
 from fird.joint import FIRCoefficients
@@ -79,7 +80,7 @@ for case_layout, invariant, label in (
     if invariant:
         assert analysis.is_time_invariant
     if case_layout is symmetric_layout:
-        assert all(kind == "even" for kind in analysis.symmetries)
+        assert all(kind is Symmetry.EVEN for kind in analysis.symmetries)
     designs[label] = design, analysis.phase_groups, case_layout.delay
     print(
         f"{label}: sampled polygon error bound {design.objective_value:.6f}, "

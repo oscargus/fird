@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -26,9 +28,11 @@ def test_no_objective_conversion() -> None:
 
 
 @pytest.mark.parametrize("filter_order", [5, 6])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("period", [1, 3])
-def test_derivative_rows(filter_order: int, even_symmetry: bool, period: int) -> None:
+def test_derivative_rows(
+    filter_order: int, symmetry: Literal["even", "odd"], period: int
+) -> None:
     model = pyo.ConcreteModel()
     model.c = pyo.Var(range(filter_order // 2 + 1))
     model.constraints = pyo.ConstraintList()
@@ -37,7 +41,7 @@ def test_derivative_rows(filter_order: int, even_symmetry: bool, period: int) ->
         model,
         model.c,
         odd_order=bool(filter_order % 2),
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         period=period,
     )
     # Independent reference: differentiate the full complex FIR response
@@ -53,10 +57,10 @@ def test_derivative_rows(filter_order: int, even_symmetry: bool, period: int) ->
             right = np.flatnonzero(positions == offset)[0]
             left = np.flatnonzero(positions == -offset)[0]
             if left == right:
-                value = full[right] if even_symmetry else 0j
+                value = full[right] if symmetry == "even" else 0j
             else:
-                value = full[right] + (1 if even_symmetry else -1) * full[left]
-            expected.append(value.real if even_symmetry else value.imag)
+                value = full[right] + (1 if symmetry == "even" else -1) * full[left]
+            expected.append(value.real if symmetry == "even" else value.imag)
         repn = generate_standard_repn(row.body)
         actual = np.zeros(len(model.c))
         for var, value in zip(repn.linear_vars, repn.linear_coefs, strict=True):

@@ -1,3 +1,4 @@
+from typing import Literal
 from unittest.mock import Mock
 
 import numpy as np
@@ -104,10 +105,10 @@ def test_cosine_plot_preserves_curved_target(cls: type, rolloff: float) -> None:
     assert ax.axvspan.call_count == ax.plot.call_count
 
 
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 @pytest.mark.parametrize("fractional_bits", [None, 3])
 def test_function_quadratic_matches_independent_quadrature(
-    even_symmetry: bool, fractional_bits: int | None
+    symmetry: Literal["even", "odd"], fractional_bits: int | None
 ) -> None:
     objective = FunctionQuadraticObjective(
         [0.1, 0.4, 0.7, 0.95],
@@ -117,7 +118,7 @@ def test_function_quadratic_matches_independent_quadrature(
     designer = FIRDesigner(
         5,
         objective,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         fractional_bits=fractional_bits,
         gain=2,
         period=3,
@@ -132,7 +133,7 @@ def test_function_quadratic_matches_independent_quadrature(
         omega = 3 * np.pi * f
         response = np.exp(-1j * np.outer(omega, np.arange(6))) @ taps
         response *= np.exp(1j * omega * 2.5)
-        amplitude = (response.real if even_symmetry else -response.imag) / 2
+        amplitude = (response.real if symmetry == "even" else -response.imag) / 2
         desired = f**2 if lo == 0.1 else np.cos(f)
         w = 1 + f if lo == 0.1 else 2
         expected += (hi - lo) / 2 * np.dot(weights, w * (amplitude - desired) ** 2)
@@ -144,7 +145,7 @@ def test_function_quadratic_matches_independent_quadrature(
         limit.to_objective().expression(
             designer._problem,
             designer._coefficients,
-            even_symmetry=even_symmetry,
+            symmetry=symmetry,
             fractional_bits=fractional_bits,
             gain=2,
             period=3,

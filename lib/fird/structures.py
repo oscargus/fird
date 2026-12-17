@@ -11,6 +11,7 @@ import numpy.typing as npt
 
 from fird.expression import FIRDelay, FIRExpression, _FixedFIR
 from fird.joint import FIRCoefficients, FIRView
+from fird.symmetry import Symmetry
 from fird.util import _integer
 
 Stage = int | FIRCoefficients | FIRExpression | npt.ArrayLike
@@ -249,7 +250,7 @@ def sharpened_fir(
     n = _integer(stopband_order, "stopband_order")
     parts = _Parts()
     stage = parts.stage("prototype", prototype)
-    if not stage._layout()[2]:
+    if stage._layout()[2] is not Symmetry.EVEN:
         raise ValueError("sharpening requires a symmetric prototype")
     total = stage
     for _ in range(n):

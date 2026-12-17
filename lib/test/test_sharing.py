@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -43,13 +45,13 @@ def test_shared_pattern_signs_and_shifts(
     )
 
 
-@pytest.mark.parametrize("even_symmetry", [False, True])
-def test_odd_order_structural_cost(even_symmetry: bool) -> None:
+@pytest.mark.parametrize("symmetry", ["odd", "even"])
+def test_odd_order_structural_cost(symmetry: Literal["even", "odd"]) -> None:
     designer = FIRDesigner(
         5,
         SharingObjective(config=CSD),
         fractional_bits=0,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         bounds=Bound(lower=[3, 13, 25], upper=[3, 13, 25]),
     )
     assert pyo.check_optimal_termination(designer.solve())
