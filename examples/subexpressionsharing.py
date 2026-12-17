@@ -14,6 +14,7 @@ All methods count multiplier and structural adders; signs and shifts are free.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import SharingApproach
 from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
 from fird.designer import FIRDesigner
@@ -43,7 +44,9 @@ plt.show()
 designer = FIRDesigner(
     7,
     SharingObjective(
-        config=SharingConfig(approach="ordered", max_adders=8, max_depth=3)
+        config=SharingConfig(
+            approach=SharingApproach.ORDERED, max_adders=8, max_depth=3
+        )
     ),
     specification,
     fractional_bits=4,
@@ -70,7 +73,7 @@ print(f"Total adders without sharing: {independent.objective_value:g}")
 
 # %%
 # Compare the two remaining sharing models under the same graph limits.
-for approach in ("csd", "hypergraph"):
+for approach in (SharingApproach.CSD, SharingApproach.HYPERGRAPH):
     realization = FIRDesigner(
         7,
         SharingObjective(
@@ -81,7 +84,7 @@ for approach in ("csd", "hypergraph"):
         bounds=coefficient_bounds,
     )
     realization.solve(assert_optimal=True)
-    print(f"Total adders ({approach}): {realization.objective_value:g}")
+    print(f"Total adders ({approach.value}): {realization.objective_value:g}")
 
 # %%
 # A total-complexity objective can also price the effective delay-line length:

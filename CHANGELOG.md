@@ -9,6 +9,11 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `SharingApproach` enum, available as `from fird import SharingApproach`.
+  `SharingConfig` accepts `SharingApproach.CSD`, `SharingApproach.ORDERED`
+  (default), and `SharingApproach.HYPERGRAPH` or their lowercase strings.
+  `config.approach` now returns the enum member. Use `config.approach.value`
+  for the string. The named sharing configurations remain available.
 - Added the `CoefficientDomain` enum, available as `from fird import CoefficientDomain`.
   The `coefficient_domain` argument accepts `CoefficientDomain.REAL` (default)
   and `CoefficientDomain.COMPLEX` as well as `"real"` and `"complex"`.

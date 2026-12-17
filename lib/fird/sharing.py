@@ -2,11 +2,21 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from numbers import Integral
 from types import MappingProxyType
 from typing import Final, Literal
 
-from fird._spt import _csd_digits
+
+class SharingApproach(Enum):
+    """Search method for sharing shift-add expressions across FIR coefficients."""
+
+    #: Share canonical signed-digit patterns.
+    CSD = "csd"
+    #: Connect each adder slot to inputs or earlier slots.
+    ORDERED = "ordered"
+    #: Select an acyclic realization from a directed hypergraph.
+    HYPERGRAPH = "hypergraph"
 
 
 class SharingBoundsWarning(UserWarning):
@@ -38,9 +48,10 @@ class SharingConfig:  # numpydoc ignore=PR02
 
     Parameters
     ----------
-    approach : {"csd", "ordered", "hypergraph"}, default: "ordered"
+    approach : :class:`~fird.sharing.SharingApproach` or {"csd", "ordered", "hypergraph"}, default: SharingApproach.ORDERED
         CSD digit partitions, topologically ordered adder slots (Kumm), or unordered
-        directed hypergraphs with acyclic selected dependencies.
+        directed hypergraphs with acyclic selected dependencies. Stored as a
+        :class:`~fird.sharing.SharingApproach` member even when passed as a string.
     max_adders : :class:`int`, optional
         Maximum multiplier adders, excluding structural FIR additions. Also
         limits the number of adder slots in the ordered formulation. None
@@ -86,7 +97,9 @@ class SharingConfig:  # numpydoc ignore=PR02
     continue to describe actual coefficient integers, independently of graphs.
     """
 
-    approach: Literal["csd", "ordered", "hypergraph"] = "ordered"
+    approach: SharingApproach | Literal["csd", "ordered", "hypergraph"] = (
+        SharingApproach.ORDERED
+    )
     max_adders: int | None = None
     max_depth: int | None = None
     max_subexpression_value: int | None = None
@@ -101,8 +114,13 @@ class SharingConfig:  # numpydoc ignore=PR02
 
     def __post_init__(self) -> None:
         """Validate settings and snapshot caller-owned iterables."""
-        if self.approach not in ("csd", "ordered", "hypergraph"):
-            raise ValueError("approach must be 'csd', 'ordered', or 'hypergraph'")
+        try:
+            approach = SharingApproach(self.approach)
+        except ValueError as error:
+            raise ValueError(
+                "approach must be 'csd', 'ordered', or 'hypergraph'"
+            ) from error
+        object.__setattr__(self, "approach", approach)
         if not isinstance(self.warn_missing_bounds, bool):
             raise TypeError("warn_missing_bounds must be a bool")
         for name, minimum in (
@@ -144,6 +162,8 @@ class SharingConfig:  # numpydoc ignore=PR02
         object.__setattr__(self, "_coefficient_key", key)
 
     def _allows(self, value: int) -> bool:
+        from fird._spt import _csd_digits  # noqa: PLC0415 -- keep enum imports independent of Pyomo
+
         return value == 1 or (
             (
                 self.max_subexpression_value is None
@@ -165,10 +185,10 @@ class SharingConfig:  # numpydoc ignore=PR02
 
 
 #: CSD pattern sharing with unrestricted depth and default candidate limits.
-CSD: Final = SharingConfig(approach="csd")
+CSD: Final = SharingConfig(approach=SharingApproach.CSD)
 
 #: Topologically ordered adder slots with default search settings.
-ORDERED: Final = SharingConfig(approach="ordered")
+ORDERED: Final = SharingConfig(approach=SharingApproach.ORDERED)
 
 #: Unordered directed-hypergraph sharing with default search settings.
-HYPERGRAPH: Final = SharingConfig(approach="hypergraph")
+HYPERGRAPH: Final = SharingConfig(approach=SharingApproach.HYPERGRAPH)
