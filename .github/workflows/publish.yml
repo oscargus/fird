@@ -42,3 +42,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+
+  readthedocs:
+    needs: checks
+    uses: ./.github/workflows/readthedocs.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      READTHEDOCS_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}

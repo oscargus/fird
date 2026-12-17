@@ -1,0 +1,49 @@
+name: Upload documentation to Read the Docs
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, or empty for the development documentation
+        type: string
+      commit:
+        description: Checked-out tag commit for a manual build
+        type: string
+    secrets:
+      READTHEDOCS_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: readthedocs-${{ inputs.tag || 'latest' }}
+      cancel-in-progress: false
+    env:
+      RTD_ENABLED: ${{ secrets.READTHEDOCS_TOKEN != '' }}
+    steps:
+      - if: env.RTD_ENABLED != 'true'
+        run: echo "::notice::Skipping Read the Docs upload because READTHEDOCS_TOKEN is not configured."
+      - if: env.RTD_ENABLED == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+      - name: Extract the validated GitHub Pages site
+        if: env.RTD_ENABLED == 'true'
+        run: |
+          mkdir public
+          tar -xf artifact.tar -C public
+          test -s public/index.html
+      - name: Upload to Read the Docs
+        if: env.RTD_ENABLED == 'true'
+        uses: readthedocs/upload-action@80f3c6547919b97858e61ffbe3a4990a25959f9a # v1
+        with:
+          token: ${{ secrets.READTHEDOCS_TOKEN }}
+          project-slug: fird
+          html: public
+          version-name: ${{ inputs.tag || 'latest' }}
+          version-type: ${{ inputs.tag && 'tag' || 'branch' }}
+          commit: ${{ inputs.commit || github.sha }}
