@@ -9,6 +9,11 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `Norm` enum, available as `from fird import Norm`. Farrow coefficient
+  objectives and constraints accept `Norm.L1` (default), `Norm.L2`, and
+  `Norm.NONZERO` or their lowercase strings. `Norm.L0` is an alias for
+  `Norm.NONZERO`. The `norm` attribute now stores the enum member.
+  Use `.norm.value` for the string.
 - Added the `SharingApproach` enum, available as `from fird import SharingApproach`.
   `SharingConfig` accepts `SharingApproach.CSD`, `SharingApproach.ORDERED`
   (default), and `SharingApproach.HYPERGRAPH` or their lowercase strings.

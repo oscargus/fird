@@ -6,6 +6,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import Norm
 from fird.bound import Bound
 from fird.constraint import (
     L2CoefficientsConstraint,
@@ -166,7 +167,7 @@ def test_farrow_selected_mixed_precision_energy(
     expected = sum(np.sum(abs(branches[p]) ** 2) for p in [0, 2])
     assert designer.objective_value == pytest.approx(expected, abs=1e-7)
     constraint = objective.to_constraint(np.sqrt(expected))
-    assert constraint.norm == "l2"
+    assert constraint.norm is Norm.L2
     assert constraint.to_objective().subfilters == [0, 2]
 
 

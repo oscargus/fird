@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.signal import group_delay
 
+from fird import Norm
 from fird.bound import FarrowBound, FarrowBoundSolver
 from fird.designer import FarrowDesigner
 from fird.farrow import (
@@ -74,7 +75,7 @@ plt.show()
 # taps when active. This counts taps rather than hardware multipliers.
 sparse = FarrowDesigner(
     lengths,
-    FarrowCoefficientObjective("nonzero"),
+    FarrowCoefficientObjective(Norm.NONZERO),
     constraints,
     bounds=tap_bounds,
     symmetry="alternating",

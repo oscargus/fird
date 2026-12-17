@@ -150,8 +150,8 @@ expressions in actual coefficient units. For complex designs use that method
 instead of ``coefficient(...)``. Ordinary even/odd branch symmetry applies to
 both components. Analytic energy specifications, DC/fixed-tap helper constraints, and hardware
 costs are not yet supported in this mode.
-L2 tap-energy objectives and radius constraints are supported through
-``FarrowCoefficientObjective("l2")`` and ``FarrowCoefficientConstraint(bound, "l2")``.
+Use ``Norm.L2`` with :class:`~fird.farrow.FarrowCoefficientObjective` for tap
+energy or :class:`~fird.farrow.FarrowCoefficientConstraint` for a radius bound.
 Native component bounds use :class:`~fird.bound.FarrowComplexBound`.
 SPT digit objectives and budgets support real and imaginary components separately.
 The :class:`~fird.bound.FarrowBoundSolver` can compute separate real and imaginary
@@ -286,8 +286,26 @@ polynomial coefficient identities; its optional gain changes that target.
 Use :doc:`FarrowBoundSolver <bound>` to compute individual feasible coefficient
 ranges and export them with ``to_bound()`` as reusable per-tap bounds.
 
-:class:`FarrowCoefficientObjective("l1") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|` over selected branches.
-:class:`FarrowCoefficientObjective("nonzero") <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\mathbf{1}_{c_{p,n}\ne0}` using
+.. py:class:: fird.norm.Norm
+
+   Select the coefficient measure for :class:`~fird.farrow.FarrowCoefficientObjective`
+   and :class:`~fird.farrow.FarrowCoefficientConstraint`. The members are
+   ``L1`` (``"l1"``, the default), ``L2`` (``"l2"``), and ``NONZERO`` (``"nonzero"``).
+   ``Norm.L0`` is an alias for ``Norm.NONZERO``; both have the value ``"nonzero"``.
+
+Pass a :class:`~fird.norm.Norm` member or its lowercase string value. Both
+classes store the enum member and preserve it when converting between
+objectives and constraints::
+
+    from fird import Norm
+    from fird.farrow import FarrowCoefficientObjective
+
+    objective = FarrowCoefficientObjective("l2", subfilters=[0, 2])
+    assert objective.norm is Norm.L2
+    assert objective.to_constraint(2).norm is Norm.L2
+
+:class:`FarrowCoefficientObjective(Norm.L1) <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|` over selected branches.
+:class:`FarrowCoefficientObjective(Norm.NONZERO) <fird.farrow.FarrowCoefficientObjective>` minimizes :math:`\sum_{p,n}\mathbf{1}_{c_{p,n}\ne0}` using
 binary indicators. A selected tap needs finite bounds only if it can be either
 zero or nonzero. A fixed tap or an interval excluding zero determines the
 indicator without a fallback. A mirrored pair shares one indicator but contributes two taps when
@@ -304,14 +322,14 @@ components. For example, a conjugate pair with both components nonzero
 costs two units combined and four separately. Neither mode charges for the
 zero imaginary component of a conjugate-symmetric center tap.
 
-:class:`FarrowCoefficientObjective("l2") <fird.farrow.FarrowCoefficientObjective>`
+:class:`FarrowCoefficientObjective(Norm.L2) <fird.farrow.FarrowCoefficientObjective>`
 minimizes :math:`\sum_{p,n}\left|c_{p,n}\right|^2` over selected branches.
 This is squared L2 energy of actual physical taps, including gain, both complex
 components, and every symmetry copy. Branch offsets and zero padding do not
 change the sum. Continuous, fixed-point, and mixed-precision branches are
 supported. ``subfilters=[...]`` selects branches for one combined energy sum.
 The matching :class:`~fird.farrow.FarrowCoefficientConstraint` uses an L2 radius:
-``FarrowCoefficientConstraint(2, "l2")`` caps energy at :math:`4`.
+``FarrowCoefficientConstraint(2, Norm.L2)`` caps energy at :math:`4`.
 ``objective.to_constraint(radius)`` and ``constraint.to_objective()`` preserve
 the norm and selected branches. As for :ref:`FIR L2 norms <coefficient-l2>`,
 the objective reports energy and the constraint accepts its square root.

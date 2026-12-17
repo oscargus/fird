@@ -70,6 +70,7 @@ from fird._spt import (
     _term_limit,
 )
 from fird.domain import CoefficientDomain, _CoefficientDomain, _parse_coefficient_domain
+from fird.norm import Norm, _Norm
 from fird.symmetry import Symmetry, _farrow_symmetries, _FarrowSymmetry
 from fird.util import _integer
 
@@ -1200,20 +1201,20 @@ def _tap_interval(
 
 def _complexity_terms(
     designer: "FarrowDesigner",
-    norm: Literal["l1", "l2", "nonzero"],
+    norm: Norm,
     subfilters: Sequence[int] | None,
     count_mode: _CountMode = "combined",
 ) -> list:
     selected = _branches(designer, subfilters)
     model = designer.problem
-    if norm == "l2":
+    if norm is Norm.L2:
         return [
             real**2 + imag**2
             for p in selected
             for n in range(designer.lengths[p])
             for real, imag in [designer.coefficient_components(p, n)]
         ]
-    if norm == "l1":
+    if norm is Norm.L1:
         if not hasattr(model, "absolute_coefficients"):
             model.absolute_coefficients = pyo.Var(
                 model.coefficients.index_set(), domain=pyo.NonNegativeReals
@@ -1281,14 +1282,15 @@ def _farrow_nonzero_terms(
     return terms
 
 
-def _validate_coefficient_norm(
-    norm: Literal["l1", "l2", "nonzero"], count_mode: _CountMode
-) -> None:
-    if norm not in ("l1", "l2", "nonzero"):
-        raise ValueError("norm must be 'l1', 'l2', or 'nonzero'")
+def _parse_coefficient_norm(norm: _Norm, count_mode: _CountMode) -> Norm:
+    try:
+        norm = Norm(norm)
+    except ValueError as error:
+        raise ValueError("norm must be 'l1', 'l2', or 'nonzero'") from error
     _validate_count_mode(count_mode)
-    if norm != "nonzero" and count_mode != "combined":
+    if norm is not Norm.NONZERO and count_mode != "combined":
         raise ValueError("separate counting requires norm='nonzero'")
+    return norm
 
 
 class FarrowCoefficientObjective(FarrowObjective):
@@ -1305,7 +1307,7 @@ class FarrowCoefficientObjective(FarrowObjective):
 
     Parameters
     ----------
-    norm : {"l1", "l2", "nonzero"}, default: "l1"
+    norm : :class:`~fird.norm.Norm` or {"l1", "l2", "nonzero"}, default: Norm.L1
         Absolute-value sum, squared L2 norm, or nonzero tap count.
         L2 energy sums squared magnitudes of physical taps, including gain,
         and supports real or complex taps on continuous or fixed-point grids.
@@ -1321,13 +1323,13 @@ class FarrowCoefficientObjective(FarrowObjective):
 
     def __init__(
         self,
-        norm: Literal["l1", "l2", "nonzero"] = "l1",
+        norm: _Norm = Norm.L1,
         *,
         subfilters: Sequence[int] | None = None,
         count_mode: _CountMode = "combined",
     ) -> None:
-        _validate_coefficient_norm(norm, count_mode)
-        self.norm, self.subfilters = norm, subfilters
+        self.norm = _parse_coefficient_norm(norm, count_mode)
+        self.subfilters = subfilters
         self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -1364,7 +1366,7 @@ def _filter_orders(
     designer: "FarrowDesigner", subfilters: Sequence[int] | None
 ) -> list:
     selected = _branches(designer, subfilters)
-    _complexity_terms(designer, "nonzero", selected)
+    _complexity_terms(designer, Norm.NONZERO, selected)
     model = designer.problem
     if not hasattr(model, "subfilter_orders"):
         model.subfilter_orders = pyo.Var(
@@ -1508,7 +1510,7 @@ class FarrowCoefficientConstraint(FarrowConstraint):
     bound : :class:`float`
         Finite nonnegative upper bound on the norm or tap count. For L2 this
         is a radius: the squared energy is bounded by its square.
-    norm : {"l1", "l2", "nonzero"}, default: "l1"
+    norm : :class:`~fird.norm.Norm` or {"l1", "l2", "nonzero"}, default: Norm.L1
         Absolute-value sum, L2 norm, or nonzero tap count. L1 and L2 include gain
         and count all selected local taps, using magnitudes for complex taps.
     subfilters : :class:`~collections.abc.Sequence` of :class:`int`, optional
@@ -1527,17 +1529,17 @@ class FarrowCoefficientConstraint(FarrowConstraint):
     def __init__(
         self,
         bound: float,
-        norm: Literal["l1", "l2", "nonzero"] = "l1",
+        norm: _Norm = Norm.L1,
         *,
         subfilters: Sequence[int] | None = None,
         count_mode: _CountMode = "combined",
     ) -> None:
         if not np.isfinite(bound) or bound < 0:
             raise ValueError("bound must be finite and nonnegative")
-        _validate_coefficient_norm(norm, count_mode)
-        if norm == "l2" and bound > np.sqrt(np.finfo(float).max):
+        self.norm = _parse_coefficient_norm(norm, count_mode)
+        if self.norm is Norm.L2 and bound > np.sqrt(np.finfo(float).max):
             raise ValueError("squared bound must be finite")
-        self.bound, self.norm, self.subfilters = float(bound), norm, subfilters
+        self.bound, self.subfilters = float(bound), subfilters
         self.count_mode = count_mode
 
     def add_to_problem(self, designer: "FarrowDesigner") -> None:
@@ -1553,7 +1555,7 @@ class FarrowCoefficientConstraint(FarrowConstraint):
             pyo.quicksum(
                 _complexity_terms(designer, self.norm, self.subfilters, self.count_mode)
             )
-            <= (self.bound**2 if self.norm == "l2" else self.bound)
+            <= (self.bound**2 if self.norm is Norm.L2 else self.bound)
         )
 
     def to_objective(self) -> FarrowCoefficientObjective:
@@ -2400,7 +2402,7 @@ def _farrow_complexity(
     model = designer.problem
     cost = 0
     if adder_weight:
-        _complexity_terms(designer, "nonzero", selected)
+        _complexity_terms(designer, Norm.NONZERO, selected)
         for p in selected:
             length = designer.lengths[p]
             symmetric = designer.symmetry[p] is not Symmetry.NONE
