@@ -15,6 +15,7 @@ See :ref:`ref-spt2001` and :ref:`complex-spt` for the counting conventions.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import CoefficientDomain
 from fird.bound import BoundSolver
 from fird.constraint import (
     FractionalDelayConstraint,
@@ -40,7 +41,11 @@ pass_spec = FractionalDelayConstraint(
 )
 passband = pass_spec.frequencies
 stop_spec = ResponseErrorConstraint(stopband, 0, stop_limit, method="linear")
-settings = {"coefficient_domain": "complex", "symmetry": "none", "fractional_bits": 4}
+settings = {
+    "coefficient_domain": CoefficientDomain.COMPLEX,
+    "symmetry": "none",
+    "fractional_bits": 4,
+}
 
 bounder = BoundSolver(filter_order, [pass_spec, stop_spec], **settings)
 bounder.solve()  # Raises unless every endpoint is solved to optimality.

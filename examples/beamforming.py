@@ -17,6 +17,7 @@ constraint throughout the band, without frequency-dependent steering.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import CoefficientDomain
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
 from fird.objective import ResponseMinimaxObjective
@@ -31,7 +32,11 @@ samples = np.unique(np.outer(ratios, np.sin(np.deg2rad(sector_angles))))
 objective = ResponseMinimaxObjective(samples, 0, method="linear")
 broadside = ResponseErrorConstraint([0], 1, 0, method="linear")
 designer = FIRDesigner(
-    elements - 1, objective, broadside, coefficient_domain="complex", symmetry="none"
+    elements - 1,
+    objective,
+    broadside,
+    coefficient_domain=CoefficientDomain.COMPLEX,
+    symmetry="none",
 )
 designer.solve(assert_optimal=True)
 weights = designer.get_impulse_response()

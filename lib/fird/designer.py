@@ -58,6 +58,7 @@ from fird.constraint import (
     ResponseLeastSquaresConstraint,
     StepResponseConstraint,
 )
+from fird.domain import CoefficientDomain, _CoefficientDomain, _parse_coefficient_domain
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
 from fird.magnitude import MagnitudeFormulation, Phase, _MagnitudeFormulation, _Phase
 from fird.objective import Objective
@@ -140,7 +141,7 @@ class FIRDesigner:
         For complex coefficients, the same precision applies separately to
         both real and imaginary components.
         If not provided, continuous (floating-point) coefficients are used.
-    coefficient_domain : {"real", "complex"}, default: "real"
+    coefficient_domain : :class:`~fird.domain.CoefficientDomain` or {"real", "complex"}, default: CoefficientDomain.REAL
         Complex coefficients use two real component variables per independent
         tap, or two integer grid indices when fractional_bits is supplied.
     symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
@@ -247,7 +248,7 @@ class FIRDesigner:
         total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        coefficient_domain: Literal["real", "complex"] = "real",
+        coefficient_domain: _CoefficientDomain = CoefficientDomain.REAL,
         symmetry: _FIRSymmetry | None = None,
         phase: _Phase | None = None,
         magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
@@ -325,6 +326,8 @@ class FIRDesigner:
                     else "fractional_bits must be a nonnegative integer or None"
                 )
             fractional_bits = int(fractional_bits)
+        coefficient_domain = _parse_coefficient_domain(coefficient_domain)
+        self._coefficient_domain = coefficient_domain
         if symmetry is not None:
             symmetry = _fir_symmetry(symmetry)
         if phase is not None:
@@ -335,8 +338,7 @@ class FIRDesigner:
             ):
                 raise ValueError("filter_order must be a nonnegative integer")
             if (
-                coefficient_domain not in ("real", "complex")
-                or symmetry is not Symmetry.NONE
+                symmetry is not Symmetry.NONE
                 or unity_gain is not True
                 or isinstance(period, bool)
                 or not isinstance(period, Integral)
@@ -380,10 +382,9 @@ class FIRDesigner:
                 bounds=bounds,
                 formulation=formulation,
                 minimum_phase_radius=minimum_phase_radius,
-                complex_taps=coefficient_domain == "complex",
+                complex_taps=coefficient_domain is CoefficientDomain.COMPLEX,
             )
             self._problem = self._magnitude.model
-            self._coefficient_domain = coefficient_domain
             self._symmetry = Symmetry.NONE
             self._gain = gain
             self._period = period
@@ -392,19 +393,18 @@ class FIRDesigner:
             self._error_specs = _default_error_specs([objective], ordinary + total)
             self._fractional_bits = fractional_bits
             return
-        if coefficient_domain not in ("real", "complex"):
-            raise ValueError("coefficient_domain must be 'real' or 'complex'")
         if isinstance(period, bool) or not isinstance(period, Integral) or period < 1:
             raise ValueError("period must be a positive integer")
         if symmetry is None:
             symmetry = (
-                Symmetry.NONE if coefficient_domain == "complex" else Symmetry.EVEN
+                Symmetry.NONE
+                if coefficient_domain is CoefficientDomain.COMPLEX
+                else Symmetry.EVEN
             )
         self._symmetry = symmetry
-        self._coefficient_domain = coefficient_domain
         if not isinstance(objective, Objective):
             raise TypeError("objective must be an Objective")
-        if coefficient_domain == "complex" or symmetry is Symmetry.NONE:
+        if coefficient_domain is CoefficientDomain.COMPLEX or symmetry is Symmetry.NONE:
             if (
                 isinstance(filter_order, bool)
                 or not isinstance(filter_order, Integral)
@@ -461,7 +461,7 @@ class FIRDesigner:
         )
         self._coefficients = self._problem.FilterTap
         self._imag_coefficients = None
-        if coefficient_domain == "complex":
+        if coefficient_domain is CoefficientDomain.COMPLEX:
             self._problem.FilterTapImag = pyo.Var(
                 range(coefficient_count),
                 domain=pyo.Reals if fractional_bits is None else pyo.Integers,
@@ -480,7 +480,7 @@ class FIRDesigner:
         if bounds is not None:
             from fird.bound import ComplexBound  # noqa: PLC0415 -- bound imports the designer
 
-            if coefficient_domain == "complex":
+            if coefficient_domain is CoefficientDomain.COMPLEX:
                 if not isinstance(bounds, ComplexBound):
                     raise ValueError(
                         "complex design requires ComplexBound component bounds"
@@ -554,7 +554,8 @@ class FIRDesigner:
             "fractional_bits": fractional_bits,
             # For real taps conjugate reflection is ordinary even symmetry.
             "symmetry": Symmetry.EVEN
-            if coefficient_domain == "real" and symmetry is Symmetry.CONJUGATE
+            if coefficient_domain is CoefficientDomain.REAL
+            and symmetry is Symmetry.CONJUGATE
             else symmetry,
             "cascade_filter": cascade,
             "period": period,
@@ -874,7 +875,7 @@ class FIRDesigner:
                 raise ValueError(
                     "APyTypes impulse response requires fixed-point coefficients."
                 )
-            if self._coefficient_domain == "complex":
+            if self._coefficient_domain is CoefficientDomain.COMPLEX:
                 return _complex_fixed_array(
                     taps * 2**self._fractional_bits, self._fractional_bits
                 )
@@ -900,7 +901,7 @@ class FIRDesigner:
                 left = np.conj(left)
             impulse_response = np.hstack((left, coeffs))
         if apytypes:
-            if self._coefficient_domain == "complex":
+            if self._coefficient_domain is CoefficientDomain.COMPLEX:
                 return _complex_fixed_array(impulse_response, self._fractional_bits)
             return _real_fixed_array(impulse_response, self._fractional_bits)
         frac_scale = (
@@ -929,7 +930,7 @@ class FIRDesigner:
         """
         costs = _hardware_cost_breakdown(self.problem, self._period)
         if "structural_adders" not in costs:
-            if self._coefficient_domain == "complex":
+            if self._coefficient_domain is CoefficientDomain.COMPLEX:
                 raise ValueError("Hardware costs are not defined for complex taps")
             taps = self.get_impulse_response()
             return _direct_costs(
@@ -1134,7 +1135,9 @@ class FIRDesigner:
             (self._designed_fs if scope == "designed" else self._response_fs),
         )
         frequencies = _plot_frequency_grid(
-            frequencies, scale, two_sided=self._coefficient_domain == "complex"
+            frequencies,
+            scale,
+            two_sided=self._coefficient_domain is CoefficientDomain.COMPLEX,
         )
         response = self.frequency_response(frequencies, scope=scope)
         return _plot_response(
@@ -1280,7 +1283,7 @@ class FIRDesigner:
                 scale = 1 if self._fractional_bits is None else 2**self._fractional_bits
                 imag = (
                     self._problem.CoefficientsImag[tap] / scale
-                    if self._coefficient_domain == "complex"
+                    if self._coefficient_domain is CoefficientDomain.COMPLEX
                     else 0
                 )
                 return self._problem.Coefficients[tap] / scale, imag
@@ -1295,6 +1298,11 @@ class FIRDesigner:
         ):
             raise IndexError("tap index out of range")
         return components[tap]
+
+    @property
+    def coefficient_domain(self) -> CoefficientDomain:
+        """Resolved :class:`~fird.domain.CoefficientDomain` of the designed taps."""
+        return self._coefficient_domain
 
     @property
     def symmetry(self) -> Symmetry:

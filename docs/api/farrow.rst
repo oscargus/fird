@@ -139,9 +139,11 @@ constraint equation while preserving reported objective units.
 Complex taps
 ------------
 
-Pass ``coefficient_domain="complex"`` to optimize continuous or fixed-point complex subfilter
-taps with the existing sampled minimax, least-squares, and response-error-bound
-classes. Frequencies may range over :math:`\left[-1,1\right]`; specify both sides when needed.
+Pass a :class:`~fird.domain.CoefficientDomain` member or its lowercase string
+value to ``coefficient_domain``. Use ``CoefficientDomain.COMPLEX`` or ``"complex"``
+to optimize continuous or fixed-point complex subfilter taps with sampled
+minimax, least-squares, and response-error-bound specifications.
+Frequencies may range over :math:`\left[-1,1\right]`; specify both sides when needed.
 ``get_subfilters()`` and ``get_impulse_response(delay)`` return complex arrays.
 ``coefficient_components(subfilter, tap)`` returns the real and imaginary Pyomo
 expressions in actual coefficient units. For complex designs use that method
@@ -177,7 +179,7 @@ a complex tap share that branch's grid:
 
    c_{p,n}=2^{-F_p}\left(u_{p,n}+jv_{p,n}\right),\qquad u_{p,n},v_{p,n}\in\mathbb{Z}.
 
-For example, ``coefficient_domain="complex", fractional_bits=[8, None, 6]``
+For example, ``coefficient_domain=CoefficientDomain.COMPLEX, fractional_bits=[8, None, 6]``
 uses fixed-point components in branches zero and two, and continuous components
 in branch one. Grid indices for both components are exposed on ``problem``;
 ``coefficient_components(...)`` returns scaled physical expressions for custom

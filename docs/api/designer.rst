@@ -148,9 +148,22 @@ named stages or interconnections; see :ref:`fir-interconnections`.
 Complex-response design
 -----------------------
 
-:class:`~fird.designer.FIRDesigner` accepts ``coefficient_domain="complex"``
-for continuous or fixed-point complex taps. Each tap is represented by real solver variables,
-:math:`h_n=a_n+jb_n`. Real coefficients remain the default.
+Pass a :class:`~fird.domain.CoefficientDomain` member or its lowercase string
+value to ``coefficient_domain``. For example, ``coefficient_domain="complex"``
+and ``coefficient_domain=CoefficientDomain.COMPLEX`` select the same domain.
+
+.. py:class:: fird.domain.CoefficientDomain
+
+   Import this enum with ``from fird import CoefficientDomain``.
+
+   - ``REAL`` (``"real"``, the default) optimizes real taps.
+   - ``COMPLEX`` (``"complex"``) optimizes both components of each tap
+     using real solver variables, :math:`h_n=a_n+jb_n`.
+
+Both domains support continuous and fixed-point coefficients. FIR and Farrow
+designers, bound solvers, joint coefficient banks and views store
+``coefficient_domain`` as an enum member. Use ``.value`` for the string.
+
 The ``symmetry`` option accepts ``"none"``, ``"even"``, ``"odd"``, or
 ``"conjugate"`` independently
 of coefficient domain. Defaults preserve even symmetry for real designs and
@@ -280,7 +293,7 @@ frequency grid.
 Fixed-point complex coefficients
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Set ``fractional_bits=F`` together with ``coefficient_domain="complex"``.
+Set ``fractional_bits=F`` together with ``coefficient_domain=CoefficientDomain.COMPLEX``.
 Both components are optimized jointly on the same grid:
 
 .. math::
@@ -292,12 +305,13 @@ For example:
 .. code-block:: python
 
    import pyomo.environ as pyo
+   from fird import CoefficientDomain
    from fird.designer import FIRDesigner
    from fird.objective import ResponseLeastSquaresObjective
 
    designer = FIRDesigner(
        0, ResponseLeastSquaresObjective([0], 0.31 + 0.46j),
-       coefficient_domain="complex", fractional_bits=3,
+       coefficient_domain=CoefficientDomain.COMPLEX, fractional_bits=3,
    )
    # Enforce a signed four-bit format, including three fractional bits.
    for component in designer.coefficient_components(0):
@@ -804,6 +818,6 @@ API
 
 .. automodule:: fird.designer
    :members:
-   :exclude-members: OptSolver, Symmetry, MagnitudeFormulation, Phase
+   :exclude-members: OptSolver, Symmetry, MagnitudeFormulation, Phase, CoefficientDomain
    :undoc-members:
    :show-inheritance:

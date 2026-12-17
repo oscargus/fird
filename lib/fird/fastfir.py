@@ -19,6 +19,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from fird._spt import _spt_terms
 from fird.bound import BoundSolver, _CoefficientBoundSolver
 from fird.constraint import Constraint
+from fird.domain import CoefficientDomain
 from fird.expression import _GraphDisplay
 from fird.joint import FIRCoefficients, FIRTapMap, FIRView, JointFIRDesigner, _Tap
 from fird.multirate import _sampling
@@ -681,7 +682,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
             raise ValueError("output-phase design requires a single-rate fast FIR")
         if (
             not isinstance(prototype, FIRCoefficients)
-            or prototype.coefficient_domain != "real"
+            or prototype.coefficient_domain is not CoefficientDomain.REAL
         ):
             raise ValueError("phase design requires a real prototype bank")
         overrides = {} if branch_banks is None else dict(branch_banks)
@@ -721,7 +722,7 @@ class FastFIR(_GraphDisplay):  # numpydoc ignore=PR02
                     or [0]
                 )
             view = FIRView(taps, allow_asymmetric=True)
-            if view.coefficient_domain != "real":
+            if view.coefficient_domain is not CoefficientDomain.REAL:
                 raise ValueError("phase design requires real branch banks")
             branches.append(view)
 
@@ -1162,7 +1163,7 @@ class FastFIRBoundSolver(_CoefficientBoundSolver):
     def __init__(self, algorithm: FastFIR, prototype: BoundSolver) -> None:
 
         if (
-            prototype.coefficient_domain != "real"
+            prototype.coefficient_domain is not CoefficientDomain.REAL
             or not prototype.problem.FilterTap[0].is_integer()
         ):
             raise ValueError("branch endpoint solves require a fixed-point real FIR")

@@ -15,6 +15,7 @@ order-:math:`N` design causal.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import CoefficientDomain
 from fird.designer import FIRDesigner
 from fird.objective import ResponseMinimaxObjective
 
@@ -36,7 +37,7 @@ objective = ResponseMinimaxObjective(design_frequencies, desired_response)
 designer = FIRDesigner(
     filter_order,
     objective,
-    coefficient_domain="real",
+    coefficient_domain=CoefficientDomain.REAL,
     symmetry="odd",
 )
 designer.solve(assert_optimal=True)
