@@ -211,8 +211,9 @@ fractional precision (per branch for Farrow); endpoints round inwards to the
 grid and singleton intervals fix variables. Complex bound containers require
 complex designers; passing real-only bounds to a complex designer is rejected
 rather than applying them silently to only one component. FIR component arrays
-use the independent tap order described above. Their member :class:`~fird.bound.Bound` plots
-must use ``whole=False`` for an unsymmetric design.
+use the independent tap order described above. For conjugate symmetry,
+:meth:`~fird.bound.BoundSolver.to_bound` records even symmetry for the real
+component and odd symmetry for the imaginary component.
 
 Plotting FIR bounds
 -------------------
@@ -228,10 +229,11 @@ center-out order. For example::
     coefficient_bounds.plot(axes[0], whole=False)
     coefficient_bounds.plot(axes[1], whole=True)
 
-:class:`~fird.bound.Bound` stores ``odd_length`` and ``even_symmetry`` metadata.
+:class:`~fird.bound.Bound` stores ``odd_length`` and ``symmetry`` metadata.
 Manual bounds default to an odd number of taps with even symmetry. Set
-``odd_length=False`` for an even tap count, and ``even_symmetry=False`` for
-antisymmetry. :meth:`~fird.bound.BoundSolver.to_bound` records the solver's
+``odd_length=False`` for an even tap count and ``symmetry="odd"`` for
+antisymmetry. With ``symmetry="none"``, both plot modes show all taps in
+causal order without mirroring. :meth:`~fird.bound.BoundSolver.to_bound` records the solver's
 actual settings. Antisymmetric intervals are mirrored with swapped, negated
 endpoints; an odd-length antisymmetric center is shown at zero.
 

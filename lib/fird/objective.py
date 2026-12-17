@@ -68,6 +68,7 @@ from fird._specification import (
 from fird._spt import _fir_spt_entries, _spt_component, _spt_terms
 from fird._step import _step_indices, _step_response, _step_values
 from fird.sharing import SharingConfig
+from fird.symmetry import Symmetry, _amplitude_symmetry, _FIRSymmetry
 from fird.util import _plot_mag
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ class Objective(_FrequencySpec, ABC):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -147,8 +148,8 @@ class Objective(_FrequencySpec, ABC):
         fractional_bits : :class:`int`, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry : :class:`bool`, default: True
-            If the filter to be designed is of odd or even symmetry.
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, default: "even"
+            Tap symmetry of the designed filter.
         cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
         period : :class:`int`, default: 1
@@ -1415,7 +1416,7 @@ class ChromaticDispersionObjective(Objective):
             )
         if hasattr(problem, "GainScale"):
             raise ValueError("ChromaticDispersionObjective requires fixed gain")
-        if getattr(problem, "_fir_symmetry", None) == "conjugate" and (
+        if getattr(problem, "_fir_symmetry", None) is Symmetry.CONJUGATE and (
             self.dispersion != 0
             or (
                 self.delay is not None
@@ -1584,7 +1585,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -1596,7 +1597,7 @@ class LinearObjective(_SampledAmplitudeTarget, Objective):
         rows = self._response_rows(
             coefficients,
             odd_order=odd_order,
-            even_symmetry=even_symmetry,
+            symmetry=symmetry,
             period=period,
             gain=gain,
             fractional_bits=fractional_bits,
@@ -1932,7 +1933,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -1955,8 +1956,8 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         fractional_bits : :class:`int`, optional
             Number of fractional bits for fixed-point coefficients.
             If not provided, continuous (floating-point) coefficients are used.
-        even_symmetry : :class:`bool`, default: True
-            If the filter to be designed is of odd or even symmetry.
+        symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd"}, default: "even"
+            Tap symmetry of the linear-phase filter.
         cascade_filter : 1D :obj:`~numpy.typing.ArrayLike`, optional
             The optional filter in cascade with the designed.
         period : :class:`int`, default: 1
@@ -1976,6 +1977,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         :class:`~pyomo.core.expr.numeric_expr.NumericValue` or :class:`float`
             Scalar cost, in the units described by :class:`PiecewiseQuadraticObjective`.
         """
+        symmetry = _amplitude_symmetry(symmetry)
         cascade_gain = 1.0
         if cascade_filter is not None:
             _require_fir_cascade(cascade_filter, type(self).__name__)
@@ -1999,7 +2001,7 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
         harmonics = 2 * indices + int(odd_order)
         rates = np.arange(2 * np.max(harmonics) + 1) * (period * np.pi / 2)
         amplitude = np.full(len(indices), 2.0)
-        if not odd_order and even_symmetry:
+        if not odd_order and symmetry is Symmetry.EVEN:
             amplitude[indices == 0] = 1
         amplitude *= cascade_gain / (gain * 2 ** (fractional_bits or 0))
         differences = np.abs(harmonics[:, None] - harmonics[None, :])
@@ -2018,11 +2020,13 @@ class PiecewiseQuadraticObjective(_BandTarget, Objective):
             desired_moments = cross[harmonics]
             gram = (
                 weighted_cosine[differences]
-                + (1 if even_symmetry else -1) * weighted_cosine[sums]
+                + (1 if symmetry is Symmetry.EVEN else -1) * weighted_cosine[sums]
             ) / 2
             quadratic += amplitude[:, None] * amplitude[None, :] * gram
             linear += amplitude * (
-                desired_moments.real if even_symmetry else desired_moments.imag
+                desired_moments.real
+                if symmetry is Symmetry.EVEN
+                else desired_moments.imag
             )
             constant += desired_energy
         variables = list(coefficients.values())
@@ -2876,7 +2880,7 @@ class FilterOrderObjective(Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -2922,7 +2926,7 @@ class MaxNonzeroCoefficientsObjective(Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -2994,7 +2998,7 @@ class L1CoefficientsObjective(Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,
@@ -3184,7 +3188,7 @@ class ComplexityObjective(Objective):
         *,
         odd_order: bool = True,
         fractional_bits: int | None = None,
-        even_symmetry: bool = True,
+        symmetry: _FIRSymmetry = Symmetry.EVEN,
         cascade_filter: npt.ArrayLike | None = None,
         period: int = 1,
         gain: float = 1,

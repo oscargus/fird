@@ -9,9 +9,20 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added the `Symmetry` enum, available as `from fird import Symmetry`.
+  Symmetry arguments accept enum members or strings, such as
+  `symmetry=Symmetry.ODD` or `symmetry="odd"`. Stored symmetries and fast FIR
+  classifications are enum members. Use `.value` for the string.
 - All `solve()` methods now accept `assert_optimal=True` to have Pyomo raise
   `RuntimeError` on nonoptimal termination. The default is `False`. Coefficient
   bounds and multirate fits still require optimal termination in either mode.
+
+### Removed
+
+- Removed the `even_symmetry` keyword and attribute from the FIR APIs.
+  Replace `even_symmetry=True` with `symmetry="even"` and
+  `even_symmetry=False` with `symmetry="odd"`. To check for even symmetry,
+  use `.symmetry is Symmetry.EVEN`.
 
 ## [0.1.0] - 2026-12-16
 

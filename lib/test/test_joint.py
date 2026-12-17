@@ -152,7 +152,7 @@ def test_all_linear_phase_parities(order: int, symmetric: bool) -> None:
     values = np.arange(order // 2 + 1, dtype=float) / 4
     bank = FIRCoefficients(
         order,
-        even_symmetry=symmetric,
+        symmetry="even" if symmetric else "odd",
         fractional_bits=2,
         bounds=Bound(lower=values, upper=values),
     )
@@ -528,7 +528,7 @@ def test_view_hardware_cost_matches_independent_designer() -> None:
 
 def test_antisymmetric_quadratic_cost_matches_direct_response_integral() -> None:
     bank = FIRCoefficients(
-        3, even_symmetry=False, bounds=Bound(lower=[0.25, 0.5], upper=[0.25, 0.5])
+        3, symmetry="odd", bounds=Bound(lower=[0.25, 0.5], upper=[0.25, 0.5])
     )
     view = FIRView(bank)
     designer = JointFIRDesigner(
@@ -715,8 +715,6 @@ def test_composite_bound_on_shared_bank_and_view() -> None:
 
 
 def test_joint_rejects_conflicting_bank_symmetry_and_bounds() -> None:
-    with pytest.raises(ValueError, match="specify symmetry or even_symmetry, not both"):
-        FIRCoefficients(4, symmetry="even", even_symmetry=True)
     with pytest.raises(ValueError, match="invalid joint bank symmetry"):
         FIRCoefficients(4, symmetry="conjugate")
     with pytest.raises(TypeError, match="bounds must be a ComplexBound"):
@@ -815,5 +813,5 @@ def test_joint_bounds_cannot_export_magnitude_as_a_component() -> None:
 def test_joint_bank_rejects_precision_as_domain_and_symmetry_as_flag() -> None:
     with pytest.raises(ValueError, match="coefficient_domain must be"):
         FIRCoefficients(4, coefficient_domain="fixed")
-    with pytest.raises(TypeError, match="even_symmetry must be a bool"):
-        FIRCoefficients(4, even_symmetry="even")
+    with pytest.raises(ValueError, match="symmetry must be"):
+        FIRCoefficients(4, symmetry=True)

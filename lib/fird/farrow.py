@@ -69,6 +69,7 @@ from fird._spt import (
     _spt_terms,
     _term_limit,
 )
+from fird.symmetry import Symmetry, _farrow_symmetries, _FarrowSymmetry
 from fird.util import _integer
 
 if TYPE_CHECKING:
@@ -1120,9 +1121,9 @@ class FarrowFixedCoefficientConstraint(FarrowConstraint):
         variables = designer.problem.coefficients
         fixes = [(variables[self.subfilter, self.tap], value)]
         symmetry = designer.symmetry[self.subfilter]
-        if symmetry is not None:
+        if symmetry is not Symmetry.NONE:
             mirror = designer.lengths[self.subfilter] - 1 - self.tap
-            mirror_value = -value if symmetry == "odd" else value
+            mirror_value = -value if symmetry is Symmetry.ODD else value
             if mirror != self.tap:
                 fixes.append((variables[self.subfilter, mirror], mirror_value))
             elif mirror_value != value:
@@ -1176,7 +1177,9 @@ class FarrowDCConstraint(FarrowConstraint):
 
 def _indicator_taps(designer: "FarrowDesigner", p: int) -> range:
     length = designer.lengths[p]
-    return range(length // 2 if designer.symmetry[p] is not None else 0, length)
+    return range(
+        length // 2 if designer.symmetry[p] is not Symmetry.NONE else 0, length
+    )
 
 
 def _tap_interval(
@@ -1245,14 +1248,16 @@ def _farrow_nonzero_terms(
     for p in selected:
         for n in _indicator_taps(designer, p):
             mirror = (
-                designer.lengths[p] - 1 - n if designer.symmetry[p] is not None else n
+                designer.lengths[p] - 1 - n
+                if designer.symmetry[p] is not Symmetry.NONE
+                else n
             )
             real = _tap_interval(
                 model.coefficients,
                 p,
                 n,
                 mirror,
-                antisymmetric=designer.symmetry[p] == "odd",
+                antisymmetric=designer.symmetry[p] is Symmetry.ODD,
             )
             if complex_taps:
                 imag = _tap_interval(
@@ -1260,7 +1265,8 @@ def _farrow_nonzero_terms(
                     p,
                     n,
                     mirror,
-                    antisymmetric=designer.symmetry[p] in ("odd", "conjugate"),
+                    antisymmetric=designer.symmetry[p]
+                    in (Symmetry.ODD, Symmetry.CONJUGATE),
                 )
                 count = _complex_nonzero_count(model, (p, n), real, imag, count_mode)
             else:
@@ -1371,7 +1377,7 @@ def _filter_orders(
         for n in _indicator_taps(designer, p):
             weight = (
                 n
-                if designer.symmetry[p] is None
+                if designer.symmetry[p] is Symmetry.NONE
                 else abs(2 * n - (designer.lengths[p] - 1))
             )
             model.constraints.add(order >= weight * model.nonzero_coefficients[p, n])
@@ -1597,9 +1603,9 @@ class FarrowDesigner:
         Complex taps use real and imaginary component variables, or integer
         grid indices when that branch has a fractional-bit count.
         Supports sampled response specifications and SPT digit models.
-    symmetry : {"alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
         Default imposes no symmetry. "alternating" means even symmetry for even
-        powers and odd symmetry for odd powers. A sequence contains None,
+        powers and odd symmetry for odd powers. A sequence contains None, "none",
         "even", "odd", or "conjugate" for each branch. Conjugate symmetry
         makes real components even and imaginary components odd; the string
         "conjugate" applies it to every branch. Symmetry is local to each branch;
@@ -1638,9 +1644,7 @@ class FarrowDesigner:
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
-        symmetry: Literal["alternating", "conjugate"]
-        | Sequence[Literal["even", "odd", "conjugate"] | None]
-        | None = None,
+        symmetry: _FarrowSymmetry | None = None,
         base_delay: float | None = None,
         digit_correlations: bool = True,
         gain: float = 1,
@@ -1679,25 +1683,7 @@ class FarrowDesigner:
         )
         if not np.isfinite(self.base_delay):
             raise ValueError("base_delay must be finite")
-        if symmetry is None:
-            symmetry = [None] * count
-        elif isinstance(symmetry, str):
-            if symmetry == "alternating":
-                symmetry = ["even" if p % 2 == 0 else "odd" for p in range(count)]
-            elif symmetry == "conjugate":
-                symmetry = ["conjugate"] * count
-            else:
-                raise ValueError(
-                    "symmetry must be None, 'alternating', 'conjugate', or a sequence"
-                )
-        symmetry = tuple(symmetry)
-        if len(symmetry) != count or any(
-            s not in (None, "even", "odd", "conjugate") for s in symmetry
-        ):
-            raise ValueError(
-                "symmetry must have None, 'even', 'odd', or 'conjugate' for each subfilter"
-            )
-        self.symmetry = symmetry
+        self.symmetry = _farrow_symmetries(symmetry, count)
         if not isinstance(objective, FarrowObjective):
             raise TypeError("objective must be a FarrowObjective")
         self._objective = objective
@@ -1720,10 +1706,10 @@ class FarrowDesigner:
                 ),
             )
         model.constraints = pyo.ConstraintList()
-        for p, kind in enumerate(symmetry):
-            if kind is not None:
-                sign = -1 if kind == "odd" else 1
-                imag_sign = -1 if kind in ("odd", "conjugate") else 1
+        for p, kind in enumerate(self.symmetry):
+            if kind is not Symmetry.NONE:
+                sign = -1 if kind is Symmetry.ODD else 1
+                imag_sign = -1 if kind in (Symmetry.ODD, Symmetry.CONJUGATE) else 1
                 for n in range((self.lengths[p] + 1) // 2):
                     mirror = self.lengths[p] - 1 - n
                     if n != mirror or sign == -1:
@@ -1869,14 +1855,18 @@ class FarrowDesigner:
         for p, branch in enumerate(taps):
             kind = self.symmetry[p]
             components = [
-                (self.problem.coefficients, branch.real, -1 if kind == "odd" else 1)
+                (
+                    self.problem.coefficients,
+                    branch.real,
+                    -1 if kind is Symmetry.ODD else 1,
+                )
             ]
             if complex_taps:
                 components.append(
                     (
                         self.problem.coefficients_imag,
                         branch.imag,
-                        -1 if kind in ("odd", "conjugate") else 1,
+                        -1 if kind in (Symmetry.ODD, Symmetry.CONJUGATE) else 1,
                     )
                 )
             for variables, component, sign in components:
@@ -1894,7 +1884,7 @@ class FarrowDesigner:
                         for v in branch_vars
                     ]
                 )
-                if kind is not None:
+                if kind is not Symmetry.NONE:
                     values = 0.5 * values + sign * 0.5 * values[::-1]
                     # Respect the bounds of both copies, including fixed taps.
                     mirror_lo, mirror_hi = (
@@ -2080,7 +2070,7 @@ class FarrowDesigner:
             if self.coefficient_domain == "complex":
                 raise ValueError("Hardware costs are not defined for complex taps")
             branches = [
-                (taps, symmetry is not None)
+                (taps, symmetry is not Symmetry.NONE)
                 for taps, symmetry in zip(
                     self.get_subfilters(), self.symmetry, strict=True
                 )
@@ -2409,7 +2399,7 @@ def _farrow_complexity(
         _complexity_terms(designer, "nonzero", selected)
         for p in selected:
             length = designer.lengths[p]
-            symmetric = designer.symmetry[p] is not None
+            symmetric = designer.symmetry[p] is not Symmetry.NONE
             taps = _indicator_taps(designer, p)
             cost += adder_weight * _adder_cost(
                 model,

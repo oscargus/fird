@@ -6,11 +6,13 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import Symmetry
 from fird.bound import Bound, BoundSolver
 from fird.constraint import LinearConstraint, ResponseErrorConstraint
 from fird.designer import FIRDesigner
 from fird.fastfir import (
     FastFIR,
+    FastFIRAnalysis,
     FastFIRBoundSolver,
     FastFIRObjective,
     _Node,
@@ -24,10 +26,21 @@ from fird.joint import FIRCoefficients
 from fird.objective import LinearObjective, MinimaxObjective
 
 
+def test_phase_classifications_store_enum_members() -> None:
+    analysis = FastFIRAnalysis(((0,), (1,)), ("zero", Symmetry.EVEN))
+    assert analysis.symmetries == (Symmetry.ZERO, Symmetry.EVEN)
+    with pytest.raises(ValueError, match="phase symmetry"):
+        FastFIRAnalysis(((0,),), (Symmetry.ALTERNATING,))
+
+
 def test_difference_preset() -> None:
     algorithm = ffa2("-")
     algorithm.verify()
-    assert algorithm.branch_symmetries(6) == ("none", "none", "odd")
+    assert algorithm.branch_symmetries(6) == (
+        Symmetry.NONE,
+        Symmetry.NONE,
+        Symmetry.ODD,
+    )
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1])[2] == (-1, 0, 1)
 
 
@@ -236,7 +249,11 @@ def test_recombination() -> None:
 
 def test_cost_and_structure() -> None:
     algorithm = ffa2()
-    assert algorithm.branch_symmetries(6) == ("none", "none", "even")
+    assert algorithm.branch_symmetries(6) == (
+        Symmetry.NONE,
+        Symmetry.NONE,
+        Symmetry.EVEN,
+    )
     assert algorithm.branch_coefficients([1, 2, 3, 3, 2, 1]) == (
         (1, 3, 2),
         (2, 3, 1),
@@ -296,7 +313,7 @@ def test_joint_fixed_point_quotient() -> None:
     pyo.assert_optimal_termination(design.solve())
     np.testing.assert_allclose(design.get_impulse_response("branch_5"), [5 / 16])
     analysis = phasespec.analyze(design)
-    assert analysis.symmetries == ("even",) * 3
+    assert analysis.symmetries == (Symmetry.EVEN,) * 3
     assert analysis.phase_groups == ((0, 1), (2,))
     assert not analysis.is_time_invariant
     for r in range(3):
@@ -315,7 +332,7 @@ def test_asymmetric_permission_can_yield_symmetric_lti_design() -> None:
     # target and its divided branch are both exactly on the binary grid.
     prototype = FIRCoefficients(2, fractional_bits=4, symmetry="none")
     layout = _average_algorithm(4).phase_design(prototype)
-    assert all(view.symmetry == "none" for view in layout.responses)
+    assert all(view.symmetry is Symmetry.NONE for view in layout.responses)
     f = np.linspace(0, 1, 7)
     target = np.polynomial.polynomial.polyval(
         np.exp(-1j * np.pi * f), [0.25, 0.5, 0.25]
@@ -324,7 +341,7 @@ def test_asymmetric_permission_can_yield_symmetric_lti_design() -> None:
     pyo.assert_optimal_termination(model.solve())
     analysis = layout.analyze(model)
     assert analysis.is_time_invariant
-    assert analysis.symmetries == ("even",) * 3
+    assert analysis.symmetries == (Symmetry.EVEN,) * 3
     np.testing.assert_allclose(model.get_impulse_response("branch_5"), [0.25])
 
 

@@ -76,6 +76,13 @@ from fird.objective import (
     SharingObjective,
     SPTTermObjective,
 )
+from fird.symmetry import (
+    Symmetry,
+    _amplitude_symmetry,
+    _fir_symmetry,
+    _FIRSymmetry,
+    _LinearSymmetry,
+)
 from fird.util import CoefficientValueStatistics, _integer, coefficient_value_statistics
 
 if TYPE_CHECKING:
@@ -286,11 +293,9 @@ class FIRCoefficients(FIRTapMap):
     bounds : :class:`~fird.bound.Bound` or :class:`~fird.bound.ComplexBound`, optional
         Physical bounds in independent coefficient order: causal order without
         symmetry, or center out for symmetric and antisymmetric banks.
-    even_symmetry : :class:`bool`, optional
-        Select even or odd symmetry instead of passing ``symmetry``.
     coefficient_domain : {"real", "complex"}, default: "real"
         Optimize real taps or both components of complex taps.
-    symmetry : {"none", "even", "odd", "conjugate"}, optional
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
         Defaults to even for real banks and none for complex banks. Even and
         odd symmetry apply to both components. Conjugate symmetry negates
         only the mirrored imaginary component and requires a complex bank.
@@ -307,9 +312,8 @@ class FIRCoefficients(FIRTapMap):
         *,
         fractional_bits: int | None = None,
         bounds: Bound | ComplexBound | None = None,
-        even_symmetry: bool | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
-        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
+        symmetry: _FIRSymmetry | None = None,
     ) -> None:
         self.filter_order = _integer(filter_order, "filter_order")
         self.fractional_bits = (
@@ -323,38 +327,35 @@ class FIRCoefficients(FIRTapMap):
         bound_type = ComplexBound if coefficient_domain == "complex" else Bound
         if bounds is not None and not isinstance(bounds, bound_type):
             raise TypeError(f"bounds must be a {bound_type.__name__}")
-        if even_symmetry is not None and not isinstance(even_symmetry, bool):
-            raise TypeError("even_symmetry must be a bool")
-        if even_symmetry is not None:
-            if symmetry is not None:
-                raise ValueError("specify symmetry or even_symmetry, not both")
-            symmetry = "even" if even_symmetry else "odd"
         if symmetry is None:
-            symmetry = "none" if coefficient_domain == "complex" else "even"
-        if symmetry not in ("none", "odd", "even", "conjugate") or (
-            symmetry == "conjugate" and coefficient_domain == "real"
-        ):
+            symmetry = (
+                Symmetry.NONE if coefficient_domain == "complex" else Symmetry.EVEN
+            )
+        else:
+            symmetry = _fir_symmetry(symmetry)
+        if symmetry is Symmetry.CONJUGATE and coefficient_domain == "real":
             raise ValueError("invalid joint bank symmetry for this coefficient domain")
         self.symmetry = symmetry
         self.bounds = bounds
-        self.even_symmetry = symmetry == "even"
-        size = filter_order + 1 if symmetry == "none" else filter_order // 2 + 1
+        size = filter_order + 1 if symmetry is Symmetry.NONE else filter_order // 2 + 1
         right = []
         for i in range(size):
             terms = [(self, i, False, 1.0)]
-            real_center = symmetry == "conjugate" and filter_order % 2 == 0 and i == 0
+            real_center = (
+                symmetry is Symmetry.CONJUGATE and filter_order % 2 == 0 and i == 0
+            )
             if coefficient_domain == "complex" and not real_center:
                 terms.append((self, i, True, 1.0))
             right.append(_Tap(tuple(terms)))
-        if symmetry == "none":
+        if symmetry is Symmetry.NONE:
             super().__init__(right)
             return
-        if symmetry == "odd" and filter_order % 2 == 0:
+        if symmetry is Symmetry.ODD and filter_order % 2 == 0:
             right[0] = _Tap()
         left = list(reversed(right if filter_order % 2 else right[1:]))
-        if symmetry == "odd":
+        if symmetry is Symmetry.ODD:
             left = [-tap for tap in left]
-        elif symmetry == "conjugate":
+        elif symmetry is Symmetry.CONJUGATE:
             left = [tap._conjugate() for tap in left]
         super().__init__([*left, *right])
 
@@ -439,7 +440,7 @@ class FIRView(_Frozen, FIRExpression):
     allow_asymmetric : :class:`bool`, default: False
         Accept a real tap map without structural symmetry. Such a view uses
         full-response specifications, not signed linear-phase amplitude.
-    required_symmetry : {"even", "odd"}, optional
+    required_symmetry : :class:`~fird.symmetry.Symmetry` or {"even", "odd"}, optional
         Enforce the specified reflection with linear tap equalities when
         it does not follow from the map. Enables signed-amplitude
         specifications without assuming the independent bank taps are symmetric.
@@ -463,7 +464,7 @@ class FIRView(_Frozen, FIRExpression):
         coefficients: FIRTapMap | Sequence,
         *,
         allow_asymmetric: bool = False,
-        required_symmetry: Literal["even", "odd"] | None = None,
+        required_symmetry: _LinearSymmetry | None = None,
         name: str | None = None,
         gain: float = 1,
         bounds: Bound | ComplexBound | None = None,
@@ -509,27 +510,29 @@ class FIRView(_Frozen, FIRExpression):
                 raise ValueError("cascade_filter must be a finite nonempty 1D array")
             self.cascade_filter.setflags(write=False)
         taps = self.coefficients._taps
-        self.even_symmetry = taps == tuple(reversed(taps))
         self.symmetry = (
-            "even"
-            if self.even_symmetry
-            else ("odd" if taps == tuple(-tap for tap in reversed(taps)) else "none")
+            Symmetry.EVEN
+            if taps == tuple(reversed(taps))
+            else (
+                Symmetry.ODD
+                if taps == tuple(-tap for tap in reversed(taps))
+                else Symmetry.NONE
+            )
         )
         if (
-            self.symmetry == "none"
+            self.symmetry is Symmetry.NONE
             and complex_taps
             and taps == tuple(tap._conjugate() for tap in reversed(taps))
         ):
-            self.symmetry = "conjugate"
-        if required_symmetry not in (None, "even", "odd"):
-            raise ValueError("required_symmetry must be 'even' or 'odd'")
+            self.symmetry = Symmetry.CONJUGATE
+        if required_symmetry is not None:
+            required_symmetry = _amplitude_symmetry(required_symmetry)
         self._link_reflections = (
             required_symmetry is not None and required_symmetry != self.symmetry
         )
         if required_symmetry is not None:
             self.symmetry = required_symmetry
-            self.even_symmetry = required_symmetry == "even"
-        if self.symmetry == "none" and not (complex_taps or allow_asymmetric):
+        if self.symmetry is Symmetry.NONE and not (complex_taps or allow_asymmetric):
             raise ValueError(
                 "FIRView requires a structurally symmetric or antisymmetric tap map"
             )
@@ -540,25 +543,25 @@ class FIRView(_Frozen, FIRExpression):
         """Positive gain used to normalize this view's response."""
         return self.gain
 
-    def _layout(self) -> tuple[int, int, bool, float]:
+    def _layout(self) -> tuple[int, int, Symmetry, float]:
         if self.coefficient_domain == "complex":
             raise ValueError("linear-phase interconnections require real FIR views")
-        if self.symmetry == "none":
+        if self.symmetry is Symmetry.NONE:
             raise ValueError(
                 "linear-phase interconnections require symmetric FIR views"
             )
         length = (len(self.coefficients) - 1) * self.period + 1
-        symmetry = self.even_symmetry
+        symmetry = self.symmetry
         if self.cascade_filter is not None:
             taps = self.cascade_filter
             if np.array_equal(taps, taps[::-1]):
-                even = True
+                cascade_symmetry = Symmetry.EVEN
             elif np.array_equal(taps, -taps[::-1]):
-                even = False
+                cascade_symmetry = Symmetry.ODD
             else:
                 raise ValueError("composed views require a linear-phase known cascade")
             length += len(taps) - 1
-            symmetry = symmetry == even
+            symmetry = Symmetry.EVEN if symmetry is cascade_symmetry else Symmetry.ODD
         return length, 0, symmetry, self.gain
 
     @classmethod
@@ -712,7 +715,7 @@ def _apply_bounds(local: FIRDesigner, bounds: Bound | ComplexBound) -> None:
 def _settings(local: FIRDesigner) -> dict:
     return {
         "odd_order": local._odd_order,
-        "even_symmetry": local._even_symmetry,
+        "symmetry": local._symmetry,
         "fractional_bits": local._fractional_bits,
         "gain": local._gain,
         "period": local._period,
@@ -1058,7 +1061,9 @@ class JointFIRDesigner:
             taps = view.coefficients
             bits = _precision(taps)
             independent = (
-                taps._taps if view.symmetry == "none" else taps._taps[len(taps) // 2 :]
+                taps._taps
+                if view.symmetry is Symmetry.NONE
+                else taps._taps[len(taps) // 2 :]
             )
 
             specs = [binding.spec for binding in bindings if binding.target is view]
@@ -1150,7 +1155,7 @@ class JointFIRDesigner:
             raise ValueError(
                 "multirate and composite expressions require real FIR views"
             )
-        if isinstance(node, FIRView) and node.symmetry == "none":
+        if isinstance(node, FIRView) and node.symmetry is Symmetry.NONE:
             raise ValueError("multirate and composite expressions require linear phase")
         if node in self._constant_taps:
             return self._constant_taps[node]
@@ -1159,7 +1164,7 @@ class JointFIRDesigner:
             v / 2 ** (local._fractional_bits or 0) for v in local._coefficients.values()
         ]
         left = list(reversed(right if local._odd_order else right[1:]))
-        if not local._even_symmetry:
+        if local._symmetry is Symmetry.ODD:
             left = [-tap for tap in left]
         taps = left + right
         if isinstance(node, FIRView):
@@ -1206,7 +1211,7 @@ class JointFIRDesigner:
             local = FIRDesigner(
                 length - 1,
                 _SetupObjective(specs),
-                even_symmetry=symmetry,
+                symmetry=symmetry,
                 gain=gain,
                 bounds=Bound(
                     lower=[lo for lo, _ in intervals], upper=[hi for _, hi in intervals]
@@ -1224,7 +1229,7 @@ class JointFIRDesigner:
                 _problem=block,
                 _coefficients=block.FilterTap,
                 _odd_order=bool((length - 1) % 2),
-                _even_symmetry=symmetry,
+                _symmetry=symmetry,
                 _fractional_bits=None,
                 _gain=gain,
                 _period=1,
@@ -1368,7 +1373,7 @@ class JointFIRDesigner:
                     self.problem,
                     any(bank.coefficient_domain == "complex" for bank in self.banks)
                     or any(
-                        view.symmetry == "none"
+                        view.symmetry is Symmetry.NONE
                         for view in self._nodes
                         if isinstance(view, FIRView)
                     ),
@@ -1450,7 +1455,7 @@ class JointFIRDesigner:
             if isinstance(node, FIRView):
                 independent = (
                     node.coefficients
-                    if node.symmetry == "none"
+                    if node.symmetry is Symmetry.NONE
                     else node.coefficients[len(node.coefficients) // 2 :]
                 )
                 for component, variables in enumerate(_component_variables(local)):
@@ -1553,12 +1558,13 @@ class JointFIRDesigner:
         if isinstance(node, FIRView):
             period, even, gain, cascade = (
                 node.period,
-                node.even_symmetry,
+                node.symmetry is Symmetry.EVEN,
                 node.gain,
                 node.cascade_filter,
             )
         else:
-            _, offset, even, gain = node._layout()
+            _, offset, symmetry, gain = node._layout()
+            even = symmetry is Symmetry.EVEN
             taps = taps[offset:]
             period, cascade = 1, None
         return _error_data(

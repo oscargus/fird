@@ -31,6 +31,13 @@ from fird.farrow import (
     FarrowObjective,
 )
 from fird.objective import Objective
+from fird.symmetry import (
+    Symmetry,
+    _FarrowSymmetry,
+    _FIRSymmetry,
+    _real_symmetry,
+    _RealSymmetry,
+)
 from fird.util import (
     _coefficient_grid,
     _coefficient_indices,
@@ -112,7 +119,7 @@ def _fix_single_value(coefficient: pyo.Var, fractional_bits: int | None) -> None
 
 class Bound:
     r"""
-    Bounds on independent FIR coefficients, ordered from the center outwards.
+    Bounds on independent FIR coefficients.
 
     Keyword-only ``lower`` and ``upper`` are scalars or one-dimensional arrays with one
     entry per independent coefficient. None, NaN and infinite entries leave
@@ -129,19 +136,20 @@ class Bound:
         as scalars or one entry per independent coefficient. Omitted,
         infinite, or NaN endpoints leave that side unbounded.
     odd_length : :class:`bool`, default: True
-        Whether the impulse response has an odd number of taps. If True,
-        independent coefficient zero is the center tap; otherwise it is the
-        first tap to the right of the midpoint.
-    even_symmetry : :class:`bool`, default: True
-        Even symmetry if True, antisymmetry if False. Together with
+        Whether the impulse response has an odd number of taps. For mirrored
+        bounds, independent coefficient zero is the center tap if True, or
+        the first tap to the right of the midpoint if False.
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd"}, default: "even"
+        Use causal tap order for "none" and center-out order for "even"
+        (symmetric) or "odd" (antisymmetric) taps. Together with
         ``odd_length``, this determines how :meth:`~fird.bound.Bound.plot` mirrors the bounds.
         :meth:`~fird.bound.BoundSolver.to_bound` preserves both settings.
     """
 
     __slots__ = {
         "_lower": None,
+        "_symmetry": None,
         "_upper": None,
-        "even_symmetry": "Whether the coefficient bounds have even tap symmetry.",
         "odd_length": "Whether the complete impulse response has an odd tap count.",
     }
 
@@ -151,12 +159,21 @@ class Bound:
         lower: npt.ArrayLike | None = None,
         upper: npt.ArrayLike | None = None,
         odd_length: bool = True,
-        even_symmetry: bool = True,
+        symmetry: _RealSymmetry = Symmetry.EVEN,
     ) -> None:
         self._upper = None if upper is None else np.array(upper, dtype=float, copy=True)
         self._lower = None if lower is None else np.array(lower, dtype=float, copy=True)
         self.odd_length = odd_length
-        self.even_symmetry = even_symmetry
+        self.symmetry = symmetry
+
+    @property
+    def symmetry(self) -> Symmetry:
+        """Tap symmetry used when plotting the coefficient bounds."""
+        return self._symmetry
+
+    @symmetry.setter
+    def symmetry(self, value: _RealSymmetry) -> None:
+        self._symmetry = _real_symmetry(value)
 
     def plot(
         self,
@@ -168,7 +185,7 @@ class Bound:
         **kwargs: object,
     ) -> None:
         r"""
-        Plot coefficient intervals for a whole impulse response or its right half.
+        Plot coefficient intervals for all taps or only independent coefficients.
 
         Parameters
         ----------
@@ -176,7 +193,7 @@ class Bound:
             Destination axes. Defaults to the current axes.
         whole : :class:`bool`, default: True
             Show all taps in impulse-response order. If False, show independent
-            coefficients in center-out order, including the center when present.
+            coefficients in center-out order. Without symmetry, both use causal order.
         num_coefficients : :class:`int`, optional
             Number of independent coefficients, including the center when
             present. Inferred from array endpoints; required for scalar bounds.
@@ -226,7 +243,7 @@ class Bound:
             zero shows only zero where it lies within the interval.
         whole : :class:`bool`, default: True
             Show all taps in impulse-response order. If False, show independent
-            coefficients in center-out order, including the center when present.
+            coefficients in center-out order. Without symmetry, both use causal order.
         num_coefficients : :class:`int`, optional
             Number of independent coefficients, including the center when
             present. Inferred from array endpoints; required for scalar bounds.
@@ -455,15 +472,15 @@ class Bound:
         upper[~np.isfinite(upper)] = np.nan
         if np.any(lower > upper):
             raise ValueError("coefficient bounds must have lower <= upper")
-        if self.odd_length and not self.even_symmetry:
+        if self.odd_length and self.symmetry is Symmetry.ODD:
             if lower[0] > 0 or upper[0] < 0:
                 raise ValueError("bounds exclude the zero antisymmetric center")
             lower[0] = upper[0] = 0
-        if whole:
+        if whole and self.symmetry is not Symmetry.NONE:
             start = 1 if self.odd_length else 0
             left_lower = lower[start:][::-1]
             left_upper = upper[start:][::-1]
-            if not self.even_symmetry:
+            if self.symmetry is Symmetry.ODD:
                 left_lower, left_upper = -left_upper, -left_lower
             lower = np.concatenate((left_lower, lower))
             upper = np.concatenate((left_upper, upper))
@@ -1053,7 +1070,7 @@ class BoundSolver(_CoefficientBoundSolver):
     Bound each independent FIR coefficient subject to a set of constraints.
 
     Parameters follow :class:`~fird.designer.FIRDesigner` without an objective: ``filter_order`` and
-    ``constraints``, plus its keyword-only bounds, fractional_bits, even_symmetry,
+    ``constraints``, plus its keyword-only bounds, fractional_bits, symmetry,
     cascade_filter, period, gain, unity_gain, and bigM settings. Constraints are the same
     instances used for design. Symmetric copies are represented once, ordered
     from the center outwards, as in :class:`~fird.bound.Bound`. Unsymmetric
@@ -1080,13 +1097,12 @@ class BoundSolver(_CoefficientBoundSolver):
         Initial native coefficient bounds, as in :class:`~fird.designer.FIRDesigner`.
     fractional_bits : :class:`int`, optional
         Nonnegative fractional-bit count. None uses continuous coefficients.
-    even_symmetry : :class:`bool`, optional
-        Legacy symmetry selector; defaults to even symmetry when omitted.
     coefficient_domain : {"real", "complex"}, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : {"none", "even", "odd", "conjugate"}, optional
-        Tap symmetry, as in :class:`~fird.designer.FIRDesigner`. Cannot be combined with even_symmetry.
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "even", "odd", "conjugate"}, optional
+        Tap symmetry, as in :class:`~fird.designer.FIRDesigner`. Defaults to
+        even symmetry for real coefficients and no symmetry for complex coefficients.
         Independent taps use causal order; symmetric taps use center-out order.
     phase : :obj:`None`, optional
         Reserved for :class:`~fird.designer.FIRDesigner` signature compatibility. Magnitude-only
@@ -1132,9 +1148,8 @@ class BoundSolver(_CoefficientBoundSolver):
         total_constraints: Constraint | Sequence[Constraint] | None = None,
         bounds: "Bound | ComplexBound | None" = None,
         fractional_bits: int | None = None,
-        even_symmetry: bool | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
-        symmetry: Literal["none", "even", "odd", "conjugate"] | None = None,
+        symmetry: _FIRSymmetry | None = None,
         phase: Literal["unrestricted", "minimum"] | None = None,
         magnitude_formulation: Literal["auto", "autocorrelation", "taps"] = "auto",
         minimum_phase_radius: float = 0.999999,
@@ -1171,7 +1186,6 @@ class BoundSolver(_CoefficientBoundSolver):
             total_constraints=total_constraints,
             bounds=bounds,
             fractional_bits=fractional_bits,
-            even_symmetry=even_symmetry,
             digit_correlations=digit_correlations,
             coefficient_domain=coefficient_domain,
             symmetry=symmetry,
@@ -1187,7 +1201,7 @@ class BoundSolver(_CoefficientBoundSolver):
         )
         coefficients = list(designer._coefficients.values())
         self.coefficient_domain = coefficient_domain
-        self._symmetry = designer._symmetry
+        self._symmetry = designer.symmetry
         if coefficient_domain == "complex":
             coefficients += list(designer._imag_coefficients.values())
         self._odd_length = filter_order % 2 == 0
@@ -1196,6 +1210,11 @@ class BoundSolver(_CoefficientBoundSolver):
             coefficients,
             [2 ** (fractional_bits or 0)] * len(coefficients),
         )
+
+    @property
+    def symmetry(self) -> Symmetry:
+        """Resolved tap symmetry of the bounded filter."""
+        return self._symmetry
 
     def get_bounds(
         self, *, component: Literal["real", "imag"] | None = None
@@ -1226,7 +1245,7 @@ class BoundSolver(_CoefficientBoundSolver):
         padding : :class:`float`, default: 1e-7
             Finite nonnegative expansion of each endpoint in coefficient units.
         """
-        if self.coefficient_domain == "real" and self._symmetry == "none":
+        if self.coefficient_domain == "real" and self._symmetry is Symmetry.NONE:
             raise ValueError(
                 "to_bound() requires real symmetric coefficients; use get_bounds() "
                 "and custom component constraints for unsymmetric real designs"
@@ -1235,14 +1254,14 @@ class BoundSolver(_CoefficientBoundSolver):
 
         def component_bound(component: Literal["real", "imag"]) -> Bound:
             lower, upper = self.get_bounds(component=component)
-            odd = self._symmetry == "odd" or (
-                component == "imag" and self._symmetry == "conjugate"
-            )
+            symmetry = self._symmetry
+            if symmetry is Symmetry.CONJUGATE:
+                symmetry = Symmetry.EVEN if component == "real" else Symmetry.ODD
             return Bound(
                 lower=lower - padding,
                 upper=upper + padding,
                 odd_length=self._odd_length,
-                even_symmetry=not odd,
+                symmetry=symmetry,
             )
 
         real = component_bound("real")
@@ -1280,7 +1299,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
     coefficient_domain : {"real", "complex"}, default: "real"
         Complex designs bound real and imaginary components separately.
         Specify the component explicitly when calling get_bounds.
-    symmetry : {"alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
+    symmetry : :class:`~fird.symmetry.Symmetry` or {"none", "alternating", "conjugate"} or :class:`~collections.abc.Sequence`, optional
         Branch symmetry, as in :class:`~fird.farrow.FarrowDesigner`. Defaults to no symmetry.
     base_delay : :class:`float`, optional
         Fixed target delay; defaults to half the largest occupied tap index.
@@ -1301,9 +1320,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
         tap_offsets: Sequence[int] | None = None,
         fractional_bits: int | Sequence[int | None] | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
-        symmetry: Literal["alternating", "conjugate"]
-        | Sequence[Literal["even", "odd", "conjugate"] | None]
-        | None = None,
+        symmetry: _FarrowSymmetry | None = None,
         base_delay: float | None = None,
         digit_correlations: bool = True,
         gain: float = 1,
@@ -1321,6 +1338,7 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             base_delay=base_delay,
             gain=gain,
         )
+        self.symmetry = designer.symmetry
         self.lengths = designer.lengths
         self.tap_offsets = designer.tap_offsets
         self.coefficient_domain = coefficient_domain
@@ -1333,12 +1351,12 @@ class FarrowBoundSolver(_CoefficientBoundSolver):
             for p, (length, kind) in enumerate(
                 zip(self.lengths, designer.symmetry, strict=True)
             ):
-                odd = kind == "odd" or (
-                    kind == "conjugate" and variables is not components[0]
+                odd = kind is Symmetry.ODD or (
+                    kind is Symmetry.CONJUGATE and variables is not components[0]
                 )
                 start = len(coefficients)
                 for n in range(length):
-                    mirror = length - 1 - n if kind is not None else n
+                    mirror = length - 1 - n if kind is not Symmetry.NONE else n
                     if n == mirror and odd:
                         indices.append(-1)  # Appended zero in _bounds.
                         signs.append(1)

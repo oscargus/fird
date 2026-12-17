@@ -5,6 +5,7 @@ import pyomo.environ as pyo
 import pytest
 from scipy.integrate import quad
 
+from fird import Symmetry
 from fird.bound import BoundSolver, FarrowBoundSolver
 from fird.constraint import ResponseErrorConstraint
 from fird.farrow import FarrowMinimaxObjective
@@ -72,6 +73,13 @@ def test_complex_fir_bound_layout_and_symmetry(
     )
     expected = taps if symmetry == "none" else taps[length // 2 :]
     assert len(solver.solve()) == 4 * len(expected)
+    bounds = solver.to_bound()
+    assert bounds.real.symmetry is (
+        Symmetry.EVEN if symmetry == "conjugate" else Symmetry(symmetry)
+    )
+    assert bounds.imag.symmetry is (
+        Symmetry.ODD if symmetry == "conjugate" else Symmetry(symmetry)
+    )
     for component, values in (("real", expected.real), ("imag", expected.imag)):
         lower, upper = solver.get_bounds(component=component)
         assert np.all(lower <= values + 2e-6)

@@ -25,6 +25,34 @@ structure and the sample rates in the signal path.
 
 See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
 
+Tap symmetry
+------------
+
+Pass a :class:`~fird.symmetry.Symmetry` member or its lowercase string
+value. For example, ``symmetry="odd"`` and ``symmetry=Symmetry.ODD``
+both select antisymmetric taps. The designer stores the resolved enum
+member, even when the argument is a string or omitted.
+
+.. code-block:: python
+
+   from fird import Symmetry
+   from fird.designer import FIRDesigner
+   from fird.objective import L1CoefficientsObjective
+
+   designer = FIRDesigner(4, L1CoefficientsObjective(), symmetry="odd")
+   assert designer.symmetry is Symmetry.ODD
+   assert designer.symmetry.value == "odd"
+
+.. py:class:: fird.symmetry.Symmetry
+
+   Import this enum with ``from fird import Symmetry``. The FIR tap modes are
+   ``NONE`` (independent taps), ``EVEN`` (mirror), ``ODD`` (negate the mirror),
+   and ``CONJUGATE`` (conjugate the mirror).
+
+   ``ALTERNATING`` is a shorthand for alternating even and odd Farrow
+   branches. ``ZERO`` identifies an all-zero branch or output phase in
+   fast FIR analysis; it is not a design option.
+
 .. _fir-constraint-scope:
 
 Designed-stage and total-filter constraints
@@ -126,8 +154,7 @@ for continuous or fixed-point complex taps. Each tap is represented by real solv
 The ``symmetry`` option accepts ``"none"``, ``"even"``, ``"odd"``, or
 ``"conjugate"`` independently
 of coefficient domain. Defaults preserve even symmetry for real designs and
-use independent taps for complex designs. The legacy ``even_symmetry`` option
-remains available; do not combine it with ``symmetry``.
+use independent taps for complex designs.
 
 Use :class:`~fird.objective.ResponseLeastSquaresObjective`,
 :class:`~fird.objective.ResponseMinimaxObjective`, and
@@ -747,6 +774,6 @@ API
 
 .. automodule:: fird.designer
    :members:
-   :exclude-members: OptSolver
+   :exclude-members: OptSolver, Symmetry
    :undoc-members:
    :show-inheritance:

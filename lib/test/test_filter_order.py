@@ -1,7 +1,10 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import Symmetry
 from fird.bound import Bound, FarrowBound
 from fird.constraint import LinearConstraint
 from fird.designer import FarrowDesigner, FIRDesigner
@@ -15,16 +18,16 @@ from fird.objective import FilterOrderObjective
 
 @pytest.mark.parametrize("upper_order", [8, 9])
 @pytest.mark.parametrize("fractional_bits", [None, 3])
-@pytest.mark.parametrize("even_symmetry", [True, False])
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
 def test_fir_order_uses_support_not_amplitude(
-    upper_order: int, fractional_bits: int | None, even_symmetry: bool
+    upper_order: int, fractional_bits: int | None, symmetry: Literal["even", "odd"]
 ) -> None:
     designer = FIRDesigner(
         upper_order,
         FilterOrderObjective(),
         bounds=Bound(lower=[0, 0, 0.125, 0, 0], upper=1),
         fractional_bits=fractional_bits,
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
     )
     assert pyo.check_optimal_termination(designer.solve())
     expected_order = 4 + upper_order % 2
@@ -109,7 +112,7 @@ def test_farrow_symmetric_order(
         symmetry=[symmetry],
     )
     designer.problem.coefficients[0, tap].fix(0.125)
-    assert designer.symmetry == (symmetry,)
+    assert designer.symmetry == (Symmetry(symmetry),)
     assert pyo.check_optimal_termination(designer.solve())
     assert designer.objective_value == expected
     active = np.flatnonzero(np.abs(designer.get_subfilters()[0]) > 1e-7)

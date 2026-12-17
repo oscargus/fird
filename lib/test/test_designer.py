@@ -1,3 +1,5 @@
+from typing import Literal
+
 import highspy
 import numpy as np
 import pyomo.environ as pyo
@@ -165,18 +167,20 @@ def test_coefficient_constraints_and_objectives(
 
 
 @pytest.mark.parametrize("filter_order", [0, 1, 2, 3, 4, 5])
-@pytest.mark.parametrize("even_symmetry", [True, False])
-def test_filter_length_and_symmetry(filter_order: int, even_symmetry: bool) -> None:
+@pytest.mark.parametrize("symmetry", ["even", "odd"])
+def test_filter_length_and_symmetry(
+    filter_order: int, symmetry: Literal["even", "odd"]
+) -> None:
     frequencies = np.linspace(0, 1, 17)
     designer = FIRDesigner(
         filter_order,
         LinearObjective(frequencies, np.zeros(17), np.ones(17)),
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
     )
     assert pyo.check_optimal_termination(designer.solve())
     taps = designer.get_impulse_response()
     assert len(taps) == filter_order + 1
-    np.testing.assert_allclose(taps, taps[::-1] if even_symmetry else -taps[::-1])
+    np.testing.assert_allclose(taps, taps[::-1] if symmetry == "even" else -taps[::-1])
 
 
 @pytest.mark.parametrize("filter_order", [2, 3, 4, 5])
@@ -214,7 +218,7 @@ def test_antisymmetric_response(
         filter_order,
         objective,
         constraint if constrain_response else None,
-        even_symmetry=False,
+        symmetry="odd",
         fractional_bits=fractional_bits,
         gain=gain,
         cascade_filter=cascade,
@@ -333,7 +337,7 @@ def test_nyquist_constraint_cannot_set_missing_output_center() -> None:
     ("options", "error", "message"),
     [
         ({"phase": "linear"}, ValueError, "phase must be"),
-        ({"even_symmetry": "even"}, TypeError, "even_symmetry must be a bool"),
+        ({"symmetry": True}, ValueError, "symmetry must be"),
         ({"unity_gain": 2}, TypeError, "unity_gain must be a bool"),
     ],
 )

@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pyomo.environ as pyo
 import pytest
@@ -9,23 +11,23 @@ from fird.objective import L1CoefficientsObjective
 
 
 @pytest.mark.parametrize("filter_order", [0, 4, 5])
-@pytest.mark.parametrize("even_symmetry", [False, True])
+@pytest.mark.parametrize("symmetry", ["odd", "even"])
 @pytest.mark.parametrize("fractional_bits", [None, 2])
 @pytest.mark.parametrize("whole_filter", [False, True])
 def test_l1_physical_tap_count(
     filter_order: int,
-    even_symmetry: bool,
+    symmetry: Literal["even", "odd"],
     fractional_bits: int | None,
     whole_filter: bool,
 ) -> None:
     taps = np.array([0.75, -0.5, 0.25])[: filter_order // 2 + 1]
-    if not even_symmetry and filter_order % 2 == 0:
+    if symmetry == "odd" and filter_order % 2 == 0:
         taps[0] = 0
     designer = FIRDesigner(
         filter_order,
         L1CoefficientsObjective(whole_filter=whole_filter),
         bounds=Bound(lower=taps, upper=taps),
-        even_symmetry=even_symmetry,
+        symmetry=symmetry,
         fractional_bits=fractional_bits,
         gain=3,
         period=2,
@@ -43,7 +45,7 @@ def test_l1_physical_tap_count(
             L1CoefficientsObjective(),
             L1CoefficientsConstraint(bound, whole_filter=whole_filter),
             bounds=Bound(lower=taps, upper=taps),
-            even_symmetry=even_symmetry,
+            symmetry=symmetry,
             fractional_bits=fractional_bits,
             gain=3,
             period=2,

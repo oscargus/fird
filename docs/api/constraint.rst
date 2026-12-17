@@ -410,6 +410,6 @@ API
 
 .. automodule:: fird.constraint
    :members:
-   :exclude-members: ABC, abstractmethod, magnitude_response
+   :exclude-members: ABC, abstractmethod, magnitude_response, Symmetry
    :undoc-members:
    :show-inheritance:
