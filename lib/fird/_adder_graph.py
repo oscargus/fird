@@ -12,7 +12,7 @@ from pyomo.core.expr.numeric_expr import NumericValue
 from fird._sharing import _fir_shared_adders, _normalize, _variable_patterns
 from fird._solution import _solution_value
 from fird._spt import _prepare_spt
-from fird.sharing import SharingBoundsWarning, SharingConfig
+from fird.sharing import SharingApproach, SharingBoundsWarning, SharingConfig
 
 
 def _prepare_sharing(
@@ -97,7 +97,7 @@ def _fir_sharing_adders(
     config: SharingConfig,
 ) -> NumericValue:
     _prepare_sharing(problem, coefficients, fractional_bits, config)
-    if config.approach == "csd":
+    if config.approach is SharingApproach.CSD:
         return _fir_shared_adders(
             problem,
             coefficients,
@@ -106,7 +106,7 @@ def _fir_sharing_adders(
             fractional_bits=fractional_bits,
             config=config,
         )
-    if config.approach == "ordered":
+    if config.approach is SharingApproach.ORDERED:
         from fird._ordered import _fir_ordered_adders  # noqa: PLC0415 -- shares helpers without an import cycle
 
         return _fir_ordered_adders(

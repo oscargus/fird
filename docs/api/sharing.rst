@@ -8,11 +8,12 @@ coefficients and their shared shift-add realization.
 :class:`~fird.constraint.SharingConstraint` bounds the same adder count.
 Configure the search with :class:`~fird.sharing.SharingConfig`::
 
+    from fird import SharingApproach
     from fird.sharing import SharingConfig
     from fird.objective import SharingObjective, ComplexityObjective
 
     graph = SharingConfig(
-        approach="ordered",
+        approach=SharingApproach.ORDERED,
         max_adders=8,
         max_depth=3,
         max_subexpression_value=255,
@@ -37,21 +38,34 @@ of their input collections; equal settings reuse one model block.
 Choosing an approach
 --------------------
 
+.. py:class:: fird.sharing.SharingApproach
+
+   Select the search method for :class:`~fird.sharing.SharingConfig`.
+   Import the enum with ``from fird import SharingApproach``. The default is
+   ``SharingApproach.ORDERED``.
+
+Pass a :class:`~fird.sharing.SharingApproach` member or its lowercase string
+value. The configuration stores the enum member in either case::
+
+    graph = SharingConfig(approach="csd")
+    assert graph.approach is SharingApproach.CSD
+    assert graph.approach.value == "csd"
+
 .. list-table:: Sharing search spaces
    :header-rows: 1
-   :widths: 15 45 40
+   :widths: 20 40 40
 
    * - ``approach``
      - Allowed construction
      - Restrictions
-   * - ``"csd"``
+   * - ``CSD`` (``"csd"``)
      - Reusable canonical signed-digit patterns, each extending a smaller
        pattern by one signed digit; disjoint pattern uses cover each output.
      - Restricts sharing to CSD digit partitions.
-   * - ``"ordered"``
+   * - ``ORDERED`` (``"ordered"``)
      - Directly optimize adder values, operand connections, shifts, and signs.
      - Each adder takes inputs from earlier slots; values may increase or decrease.
-   * - ``"hypergraph"``
+   * - ``HYPERGRAPH`` (``"hypergraph"``)
      - General shifted additions and subtractions, represented by directed
        hyperedges from two operand fundamentals to their result.
      - No magnitude ordering. Selected edges must form an acyclic realization
@@ -135,7 +149,7 @@ grid values, including their shifts. It accepts a global collection or a
 mapping from independent center-out tap indices to collections::
 
     graph = SharingConfig(
-        approach="hypergraph",
+        approach=SharingApproach.HYPERGRAPH,
         max_depth=2,
         subexpression_values=[3, 5, 13, 15],
         coefficient_values={0: [13, 15], 1: [-30, -26]},
@@ -209,7 +223,7 @@ A :class:`~fird.sharing.SharingBoundsWarning` is emitted once per model when
 endpoints are inferred. This applies to both sharing objectives and constraints,
 including sharing selected through total complexity. To silence it::
 
-    graph = SharingConfig(approach="hypergraph", warn_missing_bounds=False)
+    graph = SharingConfig(approach=SharingApproach.HYPERGRAPH, warn_missing_bounds=False)
     objective = SharingObjective(config=graph)
 
 The flag changes diagnostics only, not the inferred bounds or search results.
@@ -254,8 +268,10 @@ Named configurations
 --------------------
 
 The immutable :data:`~fird.sharing.CSD`, :data:`~fird.sharing.ORDERED`, and
-:data:`~fird.sharing.HYPERGRAPH` constants select each approach with default
-limits. Use them directly or customize a copy with ``dataclasses.replace``::
+:data:`~fird.sharing.HYPERGRAPH` constants are complete
+:class:`~fird.sharing.SharingConfig` instances with default limits, not enum
+members. For example, ``CSD.approach is SharingApproach.CSD``. Use the
+configurations directly or customize a copy with ``dataclasses.replace``::
 
     from dataclasses import replace
     from fird.sharing import CSD, ORDERED, HYPERGRAPH

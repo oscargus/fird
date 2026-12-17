@@ -8,6 +8,7 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
+from fird import SharingApproach
 from fird.bound import Bound, BoundSolver
 from fird.constraint import ComplexityConstraint, LinearConstraint, SharingConstraint
 from fird.designer import FIRDesigner
@@ -64,10 +65,29 @@ def _check_ordered_realization(block: pyo.Block) -> None:
         )
 
 
-@pytest.mark.parametrize("config", [CSD, ORDERED, HYPERGRAPH])
-def test_named_configurations_and_customization(config: SharingConfig) -> None:
-    assert config == SharingConfig(approach=config.approach)
+def test_default_sharing_approach() -> None:
+    assert SharingConfig().approach is SharingApproach.ORDERED
+
+
+@pytest.mark.parametrize(
+    ("config", "approach"),
+    [
+        (CSD, SharingApproach.CSD),
+        (ORDERED, SharingApproach.ORDERED),
+        (HYPERGRAPH, SharingApproach.HYPERGRAPH),
+    ],
+)
+def test_named_configurations_and_customization(
+    config: SharingConfig, approach: SharingApproach
+) -> None:
+    assert config.approach is approach
+    assert not isinstance(config.approach, str)
+    from_string = SharingConfig(approach=approach.value)
+    assert from_string.approach is approach
+    assert config == from_string == SharingConfig(approach=approach)
+    assert hash(config) == hash(from_string)
     customized = replace(config, max_depth=2)
+    assert customized.approach is approach
     assert customized.max_depth == 2
     assert config.max_depth is None
     objective = ComplexityObjective(sharing=customized, register_weight=0)
@@ -286,7 +306,10 @@ def test_conversions_and_cache_preserve_every_option(approach: str) -> None:
     constraint = objective.to_constraint(5)
     assert isinstance(constraint, SharingConstraint)
     assert constraint.to_objective().config == graph
-    hardware = ComplexityObjective(sharing=graph, adder_weight=2, register_weight=0.5)
+    enum_graph = replace(graph, approach=SharingApproach(approach))
+    hardware = ComplexityObjective(
+        sharing=enum_graph, adder_weight=2, register_weight=0.5
+    )
     assert hardware.to_constraint(20).to_objective().sharing == graph
     designer = FIRDesigner(
         2,
