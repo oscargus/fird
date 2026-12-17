@@ -2,8 +2,22 @@ FIR structure builders
 ======================
 
 Structure builders assemble FIR interconnections from reusable stages.
-Choose which stages share coefficients before setting their specifications.
+Each returns a :class:`~fird.structures.FIRStructure` containing the named
+stages, coefficient banks, and complete filter.
 
+**Structures**
+
+* :func:`~fird.structures.interpolated_fir` cascades FIR stages with
+  independently specified tap spacings at the final sample rate.
+* :func:`~fird.structures.frm` implements frequency-response masking by
+  filtering an interpolated model and its delayed complement with separate
+  masks, then aligning and summing the outputs.
+* :func:`~fird.structures.tapped_cascade` forms a weighted sum of the
+  delay-aligned bypass and the output of each successive cascade stage.
+* :func:`~fird.structures.sharpened_fir` reuses a symmetric prototype in
+  a cascade to reduce passband ripple and stopband leakage.
+
+Choose which stages share coefficients before setting their specifications.
 Use an integer order to allocate a symmetric, continuous
 :class:`~fird.joint.FIRCoefficients` bank, or pass a configured bank for other
 symmetries, bounds, or fixed-point precision. Reusing a bank or expression

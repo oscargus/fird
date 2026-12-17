@@ -3,10 +3,37 @@
 Joint FIR design
 ================
 
-:class:`~fird.joint.JointFIRDesigner` optimizes several named filters using
-overlapping coefficient banks. A named filter can be a view of bank coefficients
-or an interconnection of views. One joint solve enforces every configuration's
-requirements on the underlying shared coefficients.
+Joint FIR design lets several filters share coefficients while meeting
+different response requirements. Each named filter can be a view of a
+coefficient bank or an interconnection of views.
+
+**Objectives**
+
+:doc:`FIR objectives <objective>`
+
+**Constraints**
+
+:doc:`FIR constraints <constraint>`
+
+**Designer**
+
+* :class:`~fird.joint.JointFIRDesigner` optimizes all named filters together,
+  enforcing each filter's requirements on the underlying coefficient banks.
+* :class:`~fird.joint.JointFIRBoundSolver` finds the feasible range of each
+  independent bank coefficient under all filters' constraints.
+
+**Building blocks**
+
+* :class:`~fird.joint.FIRCoefficients` defines a bank of independent
+  coefficients. Reuse the same bank to share taps across filters.
+* :class:`~fird.joint.FIRTapMap` selects or linearly combines coefficients
+  from one or more banks to form an impulse response.
+* :class:`~fird.joint.FIRView` turns a tap map into a filter with its own
+  response objectives and constraints.
+* :class:`~fird.expression.FIRExpression` represents cascades, parallel
+  sums and differences, delays, and coefficient upsampling.
+* :class:`~fird.expression.FIRDelay` supplies a fixed delay with optional
+  gain for a parallel or complementary branch.
 
 The :ref:`coefficient-decimation paper <ref-coefficient-decimation2012>`
 motivates designing all configurations together. Joint FIR design also supports

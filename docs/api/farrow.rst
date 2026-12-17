@@ -1,7 +1,64 @@
 Farrow filter design
 ====================
 
-:class:`~fird.farrow.FarrowDesigner` jointly optimizes all subfilters in
+A Farrow filter varies its delay by combining fixed FIR branches. Choose a
+:class:`~fird.farrow.FarrowObjective` to minimize and use
+:class:`~fird.farrow.FarrowConstraint` instances for requirements the design
+must meet.
+
+**Objectives**
+
+* :class:`~fird.farrow.FarrowMinimaxObjective` minimizes peak weighted
+  complex response error on a specified frequency-delay grid.
+* :class:`~fird.farrow.FarrowUniformMinimaxObjective` minimizes the same
+  peak error on uniformly spaced frequencies and delays.
+* :class:`~fird.farrow.FarrowLeastSquaresObjective` minimizes the weighted
+  sum of squared complex errors over the grid.
+* :class:`~fird.farrow.FarrowStopbandEnergyObjective` minimizes weighted
+  stopband energy integrated over frequency and delay.
+* :class:`~fird.farrow.FarrowCoefficientObjective` minimizes the L1 norm,
+  squared L2 norm, or nonzero tap count of selected branches.
+* :class:`~fird.farrow.FarrowFilterOrderObjective` minimizes the sum or
+  maximum of the selected branch orders.
+* :class:`~fird.farrow.FarrowSPTTermObjective` minimizes the number of
+  nonzero signed digits in selected branches.
+* :class:`~fird.farrow.FarrowComplexityObjective` minimizes the weighted
+  sum of adder and register counts across selected branches.
+
+**Constraints**
+
+* :class:`~fird.farrow.FarrowMinimaxConstraint` bounds weighted complex
+  response error at each point on a specified frequency-delay grid.
+* :class:`~fird.farrow.FarrowUniformMinimaxConstraint` applies pointwise
+  error bounds on uniformly spaced frequencies and delays.
+* :class:`~fird.farrow.FarrowLeastSquaresConstraint` bounds the weighted
+  sum of squared complex errors over the grid.
+* :class:`~fird.farrow.FarrowStopbandEnergyConstraint` bounds weighted
+  stopband energy integrated over frequency and delay.
+* :class:`~fird.farrow.FarrowDCConstraint` sets the normalized DC gain
+  for every delay, not just the sampled delays.
+* :class:`~fird.farrow.FarrowFixedCoefficientConstraint` fixes one tap
+  by branch and local tap index.
+* :class:`~fird.farrow.FarrowCoefficientConstraint` bounds the L1 norm,
+  L2 norm, or nonzero tap count of selected branches.
+* :class:`~fird.farrow.FarrowFilterOrderConstraint` limits the sum or
+  maximum of the selected branch orders.
+* :class:`~fird.farrow.FarrowSPTTermConstraint` limits nonzero signed
+  digits in total, per tap, or both.
+* :class:`~fird.farrow.FarrowComplexityConstraint` bounds the weighted
+  sum of adder and register counts across selected branches.
+
+**Designer**
+
+* :class:`~fird.farrow.FarrowDesigner` jointly optimizes all FIR branches
+  for the chosen objective and constraints.
+
+**Bound solver**
+
+* :class:`~fird.bound.FarrowBoundSolver` finds the feasible range of
+  each branch tap, with separate real and imaginary ranges for complex taps.
+
+The Farrow response is a polynomial in the variable delay :math:`\mu`:
 
 .. math::
 
