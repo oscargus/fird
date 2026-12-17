@@ -15,7 +15,6 @@ program, this example uses a sampled linear program and checks the factor.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz, minimum_phase
 
 from fird.constraint import NyquistConstraint, PiecewiseLinearConstraint
@@ -32,7 +31,7 @@ edge = (1 + rolloff) / 2
 stopband = PiecewiseLinearObjective([edge, 1], [0, 0], points=201)
 mask = PiecewiseLinearConstraint([0, 1], [0.5, 0.5], [0.4999], points=1001)
 design = FIRDesigner(2 * order, stopband, [NyquistConstraint(2), mask], gain=2)
-pyo.assert_optimal_termination(design.solve())
+design.solve(assert_optimal=True)
 correlation = design.get_impulse_response()
 tx = minimum_phase(correlation, n_fft=65536)
 rx = tx[::-1]
@@ -49,7 +48,7 @@ np.testing.assert_allclose(
 # receiver. The RRC fit optimizes amplitude error, not decision-sample ISI.
 rrc = RootRaisedCosineLinearObjective(rolloff)
 baseline = FIRDesigner(order, rrc)
-pyo.assert_optimal_termination(baseline.solve())
+baseline.solve(assert_optimal=True)
 optimized = baseline.get_impulse_response()
 t = (np.arange(order + 1) - order / 2) / 2
 truncated = (

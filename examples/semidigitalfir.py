@@ -18,7 +18,6 @@ formulations, and does not reproduce the paper's tables or reported savings.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import LinearConstraint
 from fird.designer import FIRDesigner
@@ -90,7 +89,7 @@ for label, unity_gain in [("Fixed gain", True), ("Adapted gain", False)]:
         gain=nominal_gain,
         unity_gain=unity_gain,
     )
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
     taps = designer.get_impulse_response()
     unit_sources = np.sum(np.abs(taps))
     print(

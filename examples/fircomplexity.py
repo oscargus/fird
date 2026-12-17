@@ -12,7 +12,6 @@ uses the same bounds and starts from the preceding solution.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.designer import FIRDesigner
@@ -29,7 +28,7 @@ from fird.objective import (
 order = 10
 specification = PiecewiseLinearObjective([0, 0.25, 0.55, 1], [1, 1, 0, 0], points=101)
 accurate = FIRDesigner(order, specification)
-pyo.assert_optimal_termination(accurate.solve())
+accurate.solve(assert_optimal=True)
 print(f"Continuous minimum error: {accurate.objective_value:.6g}")
 
 # %%
@@ -68,8 +67,9 @@ sparse = FIRDesigner(
     bounds=coefficient_bounds,
     fractional_bits=6,
 )
-pyo.assert_optimal_termination(
-    sparse.solve(initial_coefficients=accurate.get_impulse_response())
+sparse.solve(
+    initial_coefficients=accurate.get_impulse_response(),
+    assert_optimal=True,
 )
 print(f"Minimum nonzero independent coefficients: {sparse.objective_value:.0f}")
 
@@ -79,8 +79,9 @@ print(f"Minimum nonzero independent coefficients: {sparse.objective_value:.0f}")
 spt = FIRDesigner(
     order, SPTTermObjective(), constraint, bounds=coefficient_bounds, fractional_bits=6
 )
-pyo.assert_optimal_termination(
-    spt.solve(initial_coefficients=sparse.get_impulse_response())
+spt.solve(
+    initial_coefficients=sparse.get_impulse_response(),
+    assert_optimal=True,
 )
 print(f"Minimum SPT terms: {spt.objective_value:.0f}")
 
@@ -95,8 +96,9 @@ complexity = FIRDesigner(
     bounds=coefficient_bounds,
     fractional_bits=6,
 )
-pyo.assert_optimal_termination(
-    complexity.solve(initial_coefficients=spt.get_impulse_response())
+complexity.solve(
+    initial_coefficients=spt.get_impulse_response(),
+    assert_optimal=True,
 )
 print(f"Minimum weighted hardware cost: {complexity.objective_value:.0f}")
 

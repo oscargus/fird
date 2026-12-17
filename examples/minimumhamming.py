@@ -11,7 +11,6 @@ once per traversal; the transition between traversals is not counted.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint
@@ -23,8 +22,7 @@ from fird.objective import HammingDistanceObjective
 # response constraints in the final design.
 spec = PiecewiseLinearConstraint([0, 0.2, 0.6, 1], [1, 1, 0, 0], [0.1, 0.1], points=41)
 bounder = BoundSolver(8, spec, fractional_bits=5)
-for result in bounder.solve():
-    pyo.assert_optimal_termination(result)
+bounder.solve(assert_optimal=True)
 designer = FIRDesigner(
     8,
     HammingDistanceObjective(whole_filter=False),
@@ -32,7 +30,7 @@ designer = FIRDesigner(
     fractional_bits=5,
     bounds=bounder.to_bound(),
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Bit changes per folded traversal: {designer.objective_value:.0f}")
 
 # %%

@@ -13,7 +13,6 @@ individual taps, still allows negative coefficients.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import (
     LinearConstraint,
@@ -35,14 +34,14 @@ fig, axes = plt.subplots(2, 2, figsize=(10, 7), layout="constrained")
 budgets = []
 attenuations = []
 designer = FIRDesigner(order, objective, [passband, dc])
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 unconstrained_peak = np.cumsum(designer.get_impulse_response()).max() - 1
 for fraction in [1, 0.8, 0.6, 0.4]:
     budget = fraction * unconstrained_peak
     if fraction < 1:
         ceiling = StepResponseConstraint(range(order + 1), upper=1 + budget)
         designer = FIRDesigner(order, objective, [passband, dc, ceiling])
-        pyo.assert_optimal_termination(designer.solve())
+        designer.solve(assert_optimal=True)
     samples = np.cumsum(designer.get_impulse_response())
     assert samples.max() <= 1 + budget + 1e-7
     budgets.append(budget)
@@ -77,7 +76,7 @@ plt.show()
 settling = StepResponseObjective(np.arange(order // 2 + 2, order + 1), 1)
 stopband = objective.to_constraint(designer.objective_value + 1e-7)
 designer = FIRDesigner(order, settling, [passband, dc, stopband])
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 step = np.cumsum(designer.get_impulse_response())
 print(f"Peak settling error: {designer.objective_value:.5f}")
 fig, axes = plt.subplots(2, 1, layout="constrained")

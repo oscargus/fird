@@ -13,7 +13,6 @@ prescribed, and the resulting phase need not be linear.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
@@ -32,7 +31,7 @@ designer = FIRDesigner(
     symmetry="none",
     phase="minimum",
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 taps = designer.get_impulse_response()
 print(f"Weighted sampled magnitude error: {designer.objective_value:.6g}")
 print(f"Largest zero radius: {np.max(np.abs(np.roots(taps))):.6g}")

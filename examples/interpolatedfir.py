@@ -10,7 +10,6 @@ Jointly refine an interpolated prototype and an image-suppression filter.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.constraint import LinearConstraint, PiecewiseLinearConstraint
@@ -32,7 +31,7 @@ unity_dc = LinearConstraint([0], [1], [0])
 prototype_design = FIRDesigner(
     prototype_order, prototype_cost, [prototype_passband, unity_dc]
 )
-pyo.assert_optimal_termination(prototype_design.solve())
+prototype_design.solve(assert_optimal=True)
 hp = prototype_design.get_impulse_response()
 expanded = np.zeros(factor * (len(hp) - 1) + 1)
 expanded[::factor] = hp
@@ -48,7 +47,7 @@ mask_design = FIRDesigner(
     total_constraints=passband,
     cascade_filter=expanded,
 )
-pyo.assert_optimal_termination(mask_design.solve())
+mask_design.solve(assert_optimal=True)
 hm = mask_design.get_impulse_response()
 
 # %%

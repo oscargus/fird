@@ -15,11 +15,24 @@ from fird._solver_start import _start_solver
 from fird._spt import _seed_spt
 
 
+def _checked_result(
+    result: SolverResults, assert_optimal: bool, *, require_optimal: bool = False
+) -> SolverResults:
+    # Bounds and multirate fits need an optimum even when the caller
+    # does not request Pyomo's detailed termination diagnostic.
+    if assert_optimal:
+        pyo.assert_optimal_termination(result)
+    elif require_optimal and not pyo.check_optimal_termination(result):
+        raise RuntimeError(str(result.solver.termination_condition))
+    return result
+
+
 def _solve_model(
     model: pyo.ConcreteModel,
     solver: str | OptSolver | None,
     *,
     label: str,
+    assert_optimal: bool,
     start_ids: set[int] | None,
     solver_options: dict[str, object] | None,
     max_time: float | None,
@@ -44,4 +57,4 @@ def _solve_model(
         progress.info(
             "%s solve finished: %s", label, result.solver.termination_condition
         )
-        return result
+        return _checked_result(result, assert_optimal)

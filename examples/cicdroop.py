@@ -21,7 +21,6 @@ cascade there. Leave the middle half unconstrained.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.constraint import CICDroopLinearConstraint, ComplexityConstraint
@@ -55,7 +54,7 @@ for budget in (6, 10):
         bounds=Bound(lower=-2, upper=2),
         unity_gain=True,
     )
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
     designs[budget] = designer
 
 # %%

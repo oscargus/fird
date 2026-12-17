@@ -13,7 +13,6 @@ A per-coefficient budget can reduce the possible values before optimization.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import PiecewiseLinearConstraint, SPTTermConstraint
@@ -38,8 +37,7 @@ specification = PiecewiseLinearConstraint(
 bound_solver = BoundSolver(
     filter_order, specification, fractional_bits=fractional_bits, unity_gain=unity_gain
 )
-for result in bound_solver.solve():
-    pyo.assert_optimal_termination(result)
+bound_solver.solve(assert_optimal=True)
 bounds = bound_solver.to_bound()
 lower, upper = bound_solver.get_bounds()
 
@@ -131,7 +129,7 @@ designer = FIRDesigner(
     fractional_bits=fractional_bits,
     unity_gain=unity_gain,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Minimum total SPT terms: {designer.objective_value:.0f}")
 print(f"Adapted passband gain: {designer.gain:.6g}")
 term_counts = designer.spt_term_counts

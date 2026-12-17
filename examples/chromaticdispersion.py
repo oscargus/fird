@@ -18,7 +18,6 @@ checks the resulting response between constraint points.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
@@ -52,7 +51,7 @@ designer = FIRDesigner(
     coefficient_domain="complex",
     symmetry="even",
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 coefficients = designer.get_impulse_response()
 regularization_cost = regularization * np.sum(np.abs(coefficients) ** 2)
 print(

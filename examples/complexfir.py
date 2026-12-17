@@ -19,7 +19,6 @@ the circular stopband bounds.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import ResponseErrorConstraint
 from fird.designer import FIRDesigner
@@ -54,7 +53,7 @@ designer = FIRDesigner(
     coefficient_domain="complex",
     symmetry="none",
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Sampled weighted squared error: {designer.objective_value:.6g}")
 
 # %%

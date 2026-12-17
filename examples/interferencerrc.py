@@ -15,7 +15,6 @@ not a reproduction of the paper's numerical design.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.designer import FIRDesigner
@@ -32,7 +31,7 @@ order = 32
 sps = 2
 rrc = RootRaisedCosineQuadraticObjective(0.35, sps=sps)
 baseline = FIRDesigner(order, rrc)
-pyo.assert_optimal_termination(baseline.solve())
+baseline.solve(assert_optimal=True)
 prototype = baseline.get_impulse_response()
 tx = prototype / np.linalg.norm(prototype)
 matched = tx[::-1]
@@ -52,7 +51,7 @@ center = sum(
     tx[order - n] * receiver.coefficient_components(n)[0] for n in range(order + 1)
 )
 receiver.problem.constraints.add(center == 1)
-pyo.assert_optimal_termination(receiver.solve())
+receiver.solve(assert_optimal=True)
 rx = receiver.get_impulse_response()
 
 # %%

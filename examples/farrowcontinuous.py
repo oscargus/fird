@@ -12,7 +12,6 @@ values reported below. Frequencies are normalized to Nyquist = 1.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import group_delay
 
 from fird.designer import FarrowDesigner
@@ -35,7 +34,7 @@ designer = FarrowDesigner(
     symmetry="alternating",
     base_delay=base_delay,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Minimum sampled peak complex error: {designer.objective_value:.6g}")
 for power, coefficients in enumerate(designer.get_subfilters()):
     print(f"Subfilter {power}: {np.array2string(coefficients, precision=8)}")

@@ -13,7 +13,6 @@ minimum-phase radius (:ref:`ref-smith2007`). SCIP solves the linked model.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.designer import FIRDesigner
@@ -36,7 +35,7 @@ designer = FIRDesigner(
     magnitude_formulation="taps",
     minimum_phase_radius=0.95,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 taps = designer.get_impulse_response()
 np.testing.assert_array_equal(16 * taps, np.rint(16 * taps))
 assert np.all(abs(np.roots(taps)) < 1)

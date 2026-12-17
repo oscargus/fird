@@ -13,7 +13,6 @@ independently optimized filters of the same respective orders.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import NyquistConstraint
 from fird.designer import FIRDesigner
@@ -62,7 +61,7 @@ joint = JointFIRDesigner(
     MinimaxObjective([view.objective(stopbands[name]) for name, view in views.items()]),
     [view.constraint(nyquist[name]) for name, view in views.items()],
 )
-pyo.assert_optimal_termination(joint.solve())
+joint.solve(assert_optimal=True)
 np.testing.assert_array_equal(
     joint.get_impulse_response("Half-band"),
     joint.get_impulse_response("Fourth-band")[::2],
@@ -75,7 +74,7 @@ separate = {}
 for name, view in views.items():
     order = len(view.coefficients) - 1
     design = FIRDesigner(order, stopbands[name], nyquist[name], gain=view.gain)
-    pyo.assert_optimal_termination(design.solve())
+    design.solve(assert_optimal=True)
     separate[name] = design
 
 # %%

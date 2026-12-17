@@ -123,7 +123,7 @@ def test_minimax_keeps_feasible_upper_endpoint(monkeypatch: pytest.MonkeyPatch) 
         return result
 
     monkeypatch.setattr(backend, "_feasible", solve_trial)
-    result = designer.solve()
+    result = designer.solve(assert_optimal=True)
     pyo.assert_optimal_termination(result)
     np.testing.assert_allclose(designer.get_impulse_response(), [2])
     assert result.problem.lower_bound <= designer.objective_value <= 1
@@ -222,6 +222,8 @@ def test_infeasible_masks_and_unread_solution() -> None:
     with pytest.raises(ValueError, match="successfully"):
         _ = designer.objective_value
     assert not pyo.check_optimal_termination(designer.solve())
+    with pytest.raises(RuntimeError, match="infeasible"):
+        designer.solve(assert_optimal=True)
     with pytest.raises(ValueError, match="successfully"):
         designer.get_impulse_response()
 

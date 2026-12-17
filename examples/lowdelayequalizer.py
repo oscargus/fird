@@ -14,7 +14,6 @@ to an unweighted inverse-channel target.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.designer import FIRDesigner
@@ -51,7 +50,7 @@ for delay in delays:
         samples, np.exp(-1j * np.pi * samples * delay), method="linear"
     )
     designer = FIRDesigner(order, objective, cascade_filter=channel, symmetry="none")
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
     taps = designer.get_impulse_response()
     cascade = np.convolve(channel, taps)
     response = freqz(cascade, worN=np.pi * grid)[1]

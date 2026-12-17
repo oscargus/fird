@@ -15,7 +15,6 @@ even-symmetric kernels without an equality constraint between phases.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import Bound
 from fird.fastfir import cook_toom3
@@ -75,7 +74,7 @@ for case_layout, invariant, label in (
         [phase.objective(error) for phase in case_layout.responses]
     )
     design = case_layout.designer([], objective=worst, time_invariant=invariant)
-    pyo.assert_optimal_termination(design.solve("highs"))
+    design.solve("highs", assert_optimal=True)
     analysis = case_layout.analyze(design)
     if invariant:
         assert analysis.is_time_invariant

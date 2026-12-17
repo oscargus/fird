@@ -48,7 +48,6 @@ Basic use
 .. code-block:: python
 
    import numpy as np
-   import pyomo.environ as pyo
    from fird.bound import FarrowBound
    from fird.designer import FarrowDesigner
    from fird.farrow import (
@@ -64,7 +63,7 @@ Basic use
        FarrowDCConstraint(), bounds=FarrowBound(lower=-2, upper=2),
        tap_offsets=[0, 1, 1], symmetry="alternating",
    )
-   pyo.assert_optimal_termination(designer.solve())
+   designer.solve(assert_optimal=True)
    branches = designer.get_subfilters()  # a tuple of different-length arrays
    h = designer.get_impulse_response(0.25)  # total target delay = 2.25
    H = designer.frequency_response([0, 0.3, 0.6], [-0.5, 0, 0.5])

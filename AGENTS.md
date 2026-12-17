@@ -46,8 +46,8 @@ Use these spellings so related examples share a filter:
 - Response specification: `Complex response`, `Magnitude-only`, `Time-domain constraints`.
 - Error criterion: `Least squares`, `Minimax`.
 - Design scope: `Joint design`.
-- Coefficients and implementation: `Fixed-point`, `Coefficient bounds`, `Sparse filters`,
-  `Signed power of two`, `Hardware cost`.
+- Coefficients and implementation: `Fixed-point`, `Coefficient bounds`,
+  `Sparse filters`, `Signed power of two`, `Hardware cost`.
 - Signal-processing task: `Fractional delay`, `Equalization`, `Pulse shaping`.
 
 Tags from different groups can be combined. Use `Joint design` when multiple

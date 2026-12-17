@@ -13,7 +13,6 @@ does not impose a continuous-frequency ripple bound.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.constraint import FlatnessConstraint, LinearConstraint
 from fird.designer import FIRDesigner
@@ -45,7 +44,7 @@ for label, constraints in [
         objective,
         constraints,
     )
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
     # Remove linear phase to display the zero-phase amplitude.
     print(f"{label}: minimax error = {designer.objective_value:.6g}")
     for ax, grid in [(axes[0], frequencies), (passband_ax, frequencies[passband])]:

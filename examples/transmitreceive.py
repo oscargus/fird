@@ -23,7 +23,6 @@ For a fixed transmitter in the presence of a strong adjacent channel, see the
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz, upfirdn
 
 from fird.constraint import LinearConstraint
@@ -61,7 +60,7 @@ def fit_stage(order: int, other: np.ndarray) -> np.ndarray:
     designer = FIRDesigner(
         order, objective, designed_constraints=stage_dc, cascade_filter=other
     )
-    pyo.assert_optimal_termination(designer.solve())
+    designer.solve(assert_optimal=True)
     return designer.get_impulse_response()
 
 

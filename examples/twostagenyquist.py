@@ -19,7 +19,6 @@ which does not require the receiver to match the transmitter.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz, upfirdn
 
 from fird.designer import FIRDesigner
@@ -49,7 +48,7 @@ first_target = ResponseLeastSquaresObjective(
     grid, root_target(grid, first_rate, first_order)
 )
 first = FIRDesigner(first_order, first_target)
-pyo.assert_optimal_termination(first.solve())
+first.solve(assert_optimal=True)
 h1 = first.get_impulse_response()
 
 # %%
@@ -60,11 +59,11 @@ h1 = first.get_impulse_response()
 expanded = upfirdn([1.0], h1, up=second_rate)
 target = ResponseLeastSquaresObjective(grid, root_target(grid, rate, full_order))
 second = FIRDesigner(second_order, target, cascade_filter=expanded)
-pyo.assert_optimal_termination(second.solve())
+second.solve(assert_optimal=True)
 h2 = second.get_impulse_response()
 root = np.convolve(expanded, h2)
 direct = FIRDesigner(full_order, target)
-pyo.assert_optimal_termination(direct.solve())
+direct.solve(assert_optimal=True)
 baseline = direct.get_impulse_response()
 
 # %%

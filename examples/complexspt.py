@@ -14,7 +14,6 @@ See :ref:`ref-spt2001` and :ref:`complex-spt` for the counting conventions.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.bound import BoundSolver
 from fird.constraint import (
@@ -88,7 +87,7 @@ designer = FIRDesigner(
     bounds=component_bounds,
     **settings,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 print(f"Minimum total SPT digits: {designer.objective_value:g}")
 
 # %%

@@ -14,7 +14,6 @@ the quantized coefficients of the remaining filter cannot move that zero.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 from scipy.signal import freqz
 
 from fird.bound import Bound, BoundSolver
@@ -51,8 +50,7 @@ bound_solver = BoundSolver(
     bounds=Bound(lower=-0.5, upper=0.5),
     unity_gain=True,
 )
-for result in bound_solver.solve():
-    pyo.assert_optimal_termination(result)
+bound_solver.solve(assert_optimal=True)
 residual_bounds = bound_solver.to_bound()
 
 # %%
@@ -74,7 +72,7 @@ designer = FIRDesigner(
     bounds=residual_bounds,
     unity_gain=True,
 )
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 residual_taps = designer.get_impulse_response()
 taps = np.convolve(factor, residual_taps)
 print("Residual coefficients:", residual_taps)

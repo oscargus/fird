@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to fird are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- All `solve()` methods now accept `assert_optimal=True` to have Pyomo raise
+  `RuntimeError` on nonoptimal termination. The default is `False`. Coefficient
+  bounds and multirate fits still require optimal termination in either mode.
+
+## [0.1.0] - 2026-12-16
+
+Initial release.
+
+### Added
+
+- Design real and complex FIR and Farrow filters using minimax and least-squares
+  objectives, with continuous or fixed-point coefficients.
+- Specify complex responses, magnitude masks, and time-domain constraints.
+- Optimize multiple filters together, including multistage and multirate
+  systems, filter banks, and fast FIR structures.
+- Compute coefficient bounds and minimize implementation costs such as the
+  number of nonzero taps or signed-power-of-two terms.
+- Solve Pyomo models with automatic selection between HiGHS and SCIP, or
+  supply a compatible solver.
+
+[Unreleased]: https://github.com/oscargus/fird/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/oscargus/fird/releases/tag/v0.1.0

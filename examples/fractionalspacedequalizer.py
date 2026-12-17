@@ -12,7 +12,6 @@ each receiver directly; it does not simulate adaptive clock recovery.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyomo.environ as pyo
 
 from fird.designer import FIRDesigner
 from fird.objective import RootRaisedCosineLinearObjective
@@ -25,7 +24,7 @@ from fird.objective import RootRaisedCosineLinearObjective
 sps = 16
 objective = RootRaisedCosineLinearObjective(0.35, sps=sps, points=513)
 designer = FIRDesigner(8 * sps, objective)
-pyo.assert_optimal_termination(designer.solve())
+designer.solve(assert_optimal=True)
 tx = designer.get_impulse_response()
 tx /= np.linalg.norm(tx)
 echo = np.zeros(13)
