@@ -1,10 +1,27 @@
 Coefficient bounds
 ==================
 
-:class:`~fird.bound.BoundSolver` and :class:`~fird.bound.FarrowBoundSolver` find the feasible range of every coefficient
-by minimizing and maximizing it separately, keeping all constraints and
-variable domains unchanged. They take the same constructor arguments as
-:class:`~fird.designer.FIRDesigner` and :class:`~fird.farrow.FarrowDesigner`, respectively, except for ``objective``.
+Bound solvers find the feasible range of each coefficient by minimizing
+and maximizing it separately while preserving the design constraints and
+variable domains.
+
+**FIR filters and coefficient banks**
+
+* :class:`~fird.bound.BoundSolver` bounds each independent coefficient of
+  a single FIR filter, counting symmetry pairs once.
+* :class:`~fird.joint.JointFIRBoundSolver` bounds each independent bank
+  coefficient under the combined constraints of all filter views.
+
+**Farrow and fast FIR branches**
+
+* :class:`~fird.bound.FarrowBoundSolver` bounds every local tap in each
+  Farrow branch, including symmetry copies.
+* :class:`~fird.fastfir.FastFIRBoundSolver` bounds the implemented branch
+  taps of a fast parallel FIR using a solved real fixed-point prototype.
+
+:class:`~fird.bound.BoundSolver` and :class:`~fird.bound.FarrowBoundSolver`
+take the same constructor arguments as :class:`~fird.designer.FIRDesigner`
+and :class:`~fird.farrow.FarrowDesigner`, respectively, except for ``objective``.
 This includes gain, fixed-point precision, symmetry, and the relevant FIR
 cascade/period or Farrow branch layout settings.
 

@@ -1,10 +1,66 @@
 Multirate FIR signal paths
 ==========================
 
+Build a signal path from filters and rate changes, then fit the desired
+transfer and any selected aliases. Both designers can share coefficients
+across paths and sample rates.
+
+**Objectives**
+
+* :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.add_response`
+  on the minimax designer includes a sampled transfer in the common peak
+  error across all paths and settings.
+* :meth:`~fird.multirate.MultirateComponentQuadraticDesigner.add_response`
+  on the quadratic designer adds a sampled transfer to the least-squares
+  fit, with optional weights per frequency.
+* :doc:`FIR objectives <objective>` bound to registered stages or coefficient
+  banks can be added to the path objective through ``stage_objective``.
+
+**Constraints**
+
+Both designers support the following constraints:
+
+* :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.add_response_bound`
+  limits sampled response error or alias leakage independently of the objective.
+* :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.add_alias_cancellation`
+  requires identical relative impulse responses across input phases without
+  prescribing their shape.
+* :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.add_perfect_reconstruction`
+  requires every input phase to reproduce the input with a specified delay
+  and gain.
+* :doc:`FIR constraints <constraint>` apply to registered stages or coefficient
+  banks through ``stage_constraints``.
+
+**Designers**
+
+* :class:`~fird.multirate.MultirateComponentMinimaxDesigner` minimizes the
+  largest absolute error across the real and imaginary response components.
+* :class:`~fird.multirate.MultirateComponentQuadraticDesigner` minimizes the
+  weighted sum of squared complex response errors.
+
+**Building blocks**
+
+* :class:`~fird.multirate.MultirateSignal` starts a path at a single input.
+  Use the designer's :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.input_signal`
+  to access registered stages.
+* :meth:`~fird.multirate.MultirateComponentMinimaxDesigner.coefficient`
+  creates a continuous or fixed-point coefficient that multiple stages can share.
+* :meth:`~fird.multirate.MultirateSignal.fir` applies an FIR filter at the
+  current sample rate.
+* :meth:`~fird.multirate.MultirateSignal.farrow` applies a Farrow filter
+  at a fixed setting on the local clock.
+* :meth:`~fird.multirate.MultirateSignal.delay` delays a path by a specified
+  number of local samples.
+* :meth:`~fird.multirate.MultirateSignal.downsample` keeps one sampling phase
+  and discards the others.
+* :meth:`~fird.multirate.MultirateSignal.upsample` inserts zeros between
+  samples on a faster clock.
+* :meth:`~fird.multirate.MultirateSignal.filter_bank` combines analysis and
+  synthesis filters with a common rate-change factor across channels.
+
 See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
 
-:class:`~fird.multirate.MultirateSignal` starts at a single input. Each
-operation returns a new path; reusing a path creates a branch. Unlike
+Each signal operation returns a new path; reusing a path creates a branch. Unlike
 coefficient upsampling in :ref:`fir-interconnections`, rate changes act on signals.
 Sampling phases are offsets on the faster clock. Addition aligns local
 sample indices, not filter group delays.

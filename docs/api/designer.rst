@@ -1,11 +1,29 @@
 Designer
 ========
 
-See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
+A designer chooses filter coefficients to minimize an :doc:`objective` while
+satisfying each :doc:`constraint`. Choose a designer based on the filter
+structure and the sample rates in the signal path.
 
-Use :class:`~fird.designer.FIRDesigner` to choose FIR taps that minimize an
-:doc:`objective` while satisfying each :doc:`constraint`. Choose the tap
-symmetry and coefficient precision when constructing the designer.
+**FIR filters and Farrow structures**
+
+* :class:`~fird.designer.FIRDesigner` optimizes one FIR filter, either on its
+  own or in cascade with a known FIR or IIR filter. Choose the tap symmetry
+  and coefficient precision when constructing the designer.
+* :class:`~fird.joint.JointFIRDesigner` optimizes multiple FIR filters
+  together, including filters that share coefficients or form a cascade.
+* :class:`~fird.farrow.FarrowDesigner` jointly optimizes the FIR branches
+  of a polynomial Farrow filter for a range of delays.
+
+**Multirate signal paths**
+
+* :class:`~fird.multirate.MultirateComponentMinimaxDesigner` minimizes the
+  largest absolute error across the real and imaginary components of all
+  sampled responses.
+* :class:`~fird.multirate.MultirateComponentQuadraticDesigner` minimizes
+  the weighted sum of squared complex errors across all sampled responses.
+
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
 
 .. _fir-constraint-scope:
 

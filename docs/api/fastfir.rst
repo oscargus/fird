@@ -1,14 +1,61 @@
 Fast parallel FIR realizations
 ==============================
 
+A :class:`~fird.fastfir.FastFIR` describes how parallel branches combine
+to implement an FIR filter. Start with a preset or use
+:func:`~fird.fastfir.phases` to define a custom structure.
+
+**Objective**
+
+* :class:`~fird.fastfir.FastFIRObjective` minimizes the number of nonzero
+  signed digits or nonzero taps in the implemented branches, excluding
+  pre- and post-processing.
+
+**Constraints**
+
+:doc:`FIR constraints <constraint>`
+
+**Designer**
+
+* :class:`~fird.designer.FIRDesigner` optimizes the real prototype taps
+  when the algorithm determines all branch taps from the prototype.
+* :meth:`~fird.fastfir.FastFIR.phase_design` creates a
+  :class:`~fird.fastfir.FastFIRDesign` with separate views of the
+  implemented branches and each output phase.
+* :meth:`~fird.fastfir.FastFIRDesign.designer` creates a
+  :class:`~fird.joint.JointFIRDesigner` that applies the same constraints
+  to every output phase, optionally enforcing identical impulse responses.
+* :meth:`~fird.fastfir.FastFIRDesign.analyze` returns a
+  :class:`~fird.fastfir.FastFIRAnalysis` that groups phases with identical
+  impulse responses and reports their symmetries.
+
+**Bound solver**
+
+* :class:`~fird.bound.BoundSolver` finds the feasible range of each
+  independent prototype coefficient.
+* :class:`~fird.fastfir.FastFIRBoundSolver` uses the solved real fixed-point
+  prototype model to find the feasible range of each implemented branch tap.
+
+**Constructor shortcuts**
+
+* :func:`~fird.fastfir.ffa2` builds a two-parallel filter with three
+  subfilters. Use ``ffa2("+")`` (the default) for the sum form or
+  ``ffa2("-")`` for the difference form.
+* :func:`~fird.fastfir.ffa3` builds a three-parallel filter with six
+  subfilters.
+* :func:`~fird.fastfir.cook_toom3` builds a three-parallel Cook--Toom
+  filter with five subfilters.
+
+Defining a custom structure
+---------------------------
+
 Each branch pairs an input expression with a coefficient-phase expression.
 Use :func:`~fird.fastfir.phases` separately for input/coefficient phases and
 for the branch outputs in the recombination. Addition and subtraction are
 binary operations; ``.delay()`` means one block delay. Verification compares
 the resulting transfer matrix to causal convolution for arbitrary taps.
 
-Use ``ffa2("+")`` (the default) or ``ffa2("-")`` for the sum and difference
-forms. For fast FIR algorithms, see :ref:`ref-mou-duhamel1991`.
+For fast FIR algorithms, see :ref:`ref-mou-duhamel1991`.
 For minimum-SPT coefficient design on these architectures, see
 :ref:`ref-gustafsson-wanhammar2004-polyphase`, who restate the two
 recombination identities in equations (5) and (6).

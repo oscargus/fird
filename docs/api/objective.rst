@@ -1,11 +1,101 @@
 Objective
 =========
 
-See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
-
 An objective tells the designer what to minimize. Choose a response-error
 objective to fit a target, or a coefficient or hardware objective to reduce
 implementation cost. Use a :doc:`constraint` for a limit that must be met.
+All FIR objectives derive from :class:`~fird.objective.Objective`.
+
+**Peak signed-amplitude error**
+
+* :class:`~fird.objective.LinearObjective` minimizes the largest weighted
+  signed-amplitude error at specified frequencies.
+* :class:`~fird.objective.PiecewiseLinearObjective` minimizes sampled peak
+  error against linear targets in each band.
+* :class:`~fird.objective.FunctionLinearObjective` minimizes sampled peak
+  error using a callable that supplies targets and weights.
+* :class:`~fird.objective.CICDroopLinearObjective` minimizes peak CIC
+  compensation error at the design samples.
+
+**Magnitude, power, and group delay**
+
+* :class:`~fird.objective.MagnitudeMinimaxObjective` minimizes peak weighted
+  magnitude error without specifying phase.
+* :class:`~fird.objective.PiecewiseLinearMagnitudeMinimaxObjective` minimizes
+  peak error against magnitude targets interpolated between band endpoints.
+* :class:`~fird.objective.PowerLeastSquaresObjective` minimizes the weighted
+  sum of squared power-response errors at the design samples.
+* :class:`~fird.objective.PiecewiseLinearPowerLeastSquaresObjective` fits
+  linearly interpolated power targets by weighted least squares.
+* :class:`~fird.objective.GroupDelayMinimaxObjective` minimizes the largest
+  weighted group-delay error.
+* :class:`~fird.objective.GroupDelayRippleObjective` minimizes peak-to-peak
+  variation in group delay or delay error.
+
+**Peak complex response error**
+
+* :class:`~fird.objective.ResponseMinimaxObjective` minimizes the largest
+  weighted distance to a complex target on the design grid.
+* :class:`~fird.objective.FractionalDelayObjective` minimizes peak error
+  relative to an ideal fractional delay.
+* :class:`~fird.objective.DifferentiatorObjective` minimizes peak error
+  relative to a delayed differentiator.
+
+**Squared response error**
+
+* :class:`~fird.objective.ResponseLeastSquaresObjective` minimizes the weighted
+  sum of squared complex errors over the design samples.
+* :class:`~fird.objective.PiecewiseQuadraticObjective` minimizes integrated
+  squared error for piecewise-linear band targets.
+* :class:`~fird.objective.FunctionQuadraticObjective` minimizes integrated
+  squared error for a target interpolated from samples of a callable.
+* :class:`~fird.objective.CICDroopQuadraticObjective` minimizes integrated
+  squared CIC compensation error.
+* :class:`~fird.objective.ChromaticDispersionObjective` minimizes integrated
+  squared dispersion compensation error plus optional regularization.
+
+**Pulse shaping and step response**
+
+* :class:`~fird.objective.RaisedCosineLinearObjective` minimizes sampled peak
+  amplitude error for a raised-cosine target.
+* :class:`~fird.objective.RootRaisedCosineLinearObjective` minimizes sampled
+  peak amplitude error for a root-raised-cosine target.
+* :class:`~fird.objective.RaisedCosineQuadraticObjective` minimizes integrated
+  squared amplitude error for a raised-cosine target.
+* :class:`~fird.objective.RootRaisedCosineQuadraticObjective` minimizes
+  integrated squared amplitude error for a root-raised-cosine target.
+* :class:`~fird.objective.RaisedCosineLeastSquaresObjective` fits a delayed
+  raised-cosine response by sampled complex least squares.
+* :class:`~fird.objective.StepResponseObjective` minimizes peak weighted
+  unit-step response error at specified sample indices.
+
+**Coefficients and implementation cost**
+
+* :class:`~fird.objective.FilterOrderObjective` finds the lowest feasible
+  FIR order for the specified symmetry and length parity.
+* :class:`~fird.objective.L1CoefficientsObjective` minimizes the sum of
+  absolute coefficient values.
+* :class:`~fird.objective.L2CoefficientsObjective` minimizes coefficient
+  energy, the squared Euclidean norm of the coefficients.
+* :class:`~fird.objective.MaxNonzeroCoefficientsObjective` minimizes the
+  number of nonzero independent coefficients.
+* :class:`~fird.objective.HammingDistanceObjective` minimizes bit changes
+  between successive coefficients.
+* :class:`~fird.objective.SPTTermObjective` minimizes the number of nonzero
+  signed digits in the independent coefficients.
+* :class:`~fird.objective.ComplexityObjective` minimizes the weighted sum of
+  adder and register counts.
+* :class:`~fird.objective.SharingObjective` minimizes the combined count of
+  shared multiplier adders and structural adders.
+
+**Combining objectives**
+
+* :class:`~fird.objective.CompoundObjective` minimizes a weighted sum of
+  objective expressions.
+* :class:`~fird.objective.MinimaxObjective` minimizes the largest of the
+  component objective expressions.
+
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
 
 Reading the desired response
 ----------------------------

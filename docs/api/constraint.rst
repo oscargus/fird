@@ -1,11 +1,85 @@
 Constraint
 ==========
 
-See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
-
 Constraints specify limits a design must meet independently of its
-:doc:`objective`. Choose a response constraint according to what the mask
-limits: signed amplitude, magnitude, or error relative to a complex target.
+:doc:`objective`. All FIR constraints derive from :class:`~fird.constraint.Constraint`.
+
+**Signed amplitude and flatness**
+
+* :class:`~fird.constraint.LinearConstraint` bounds signed amplitude at specified frequencies.
+* :class:`~fird.constraint.PiecewiseLinearConstraint` bounds sampled error around
+  linear targets in each band.
+* :class:`~fird.constraint.FunctionLinearConstraint` samples one callable for
+  targets and tolerances across all bands.
+* :class:`~fird.constraint.PiecewiseFunctionConstraint` allows a different
+  target and tolerance function in each band.
+* :class:`~fird.constraint.FlatnessConstraint` sets successive amplitude
+  derivatives to zero at one frequency.
+* :class:`~fird.constraint.CICDroopLinearConstraint` limits peak CIC compensation
+  error at the design samples.
+
+**Magnitude and group delay**
+
+* :class:`~fird.constraint.MagnitudeBoundsConstraint` bounds sampled magnitude
+  without specifying phase.
+* :class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` interpolates
+  magnitude limits between band endpoints.
+* :class:`~fird.constraint.GroupDelayBoundsConstraint` sets lower and upper
+  limits on sampled group delay.
+* :class:`~fird.constraint.GroupDelayRippleConstraint` limits peak-to-peak
+  variation in group delay or delay error.
+
+**Pointwise complex response error**
+
+* :class:`~fird.constraint.ResponseErrorConstraint` bounds the weighted distance
+  to a complex target at each design frequency.
+* :class:`~fird.constraint.FractionalDelayConstraint` bounds error relative to
+  an ideal fractional delay.
+* :class:`~fird.constraint.DifferentiatorConstraint` bounds error relative to
+  a delayed differentiator.
+
+**Squared response error**
+
+* :class:`~fird.constraint.ResponseLeastSquaresConstraint` limits the weighted
+  sum of squared complex errors over the design samples.
+* :class:`~fird.constraint.PiecewiseQuadraticConstraint` bounds integrated
+  squared error for piecewise-linear band targets.
+* :class:`~fird.constraint.FunctionQuadraticConstraint` bounds integrated
+  squared error for targets specified by callable functions.
+* :class:`~fird.constraint.CICDroopQuadraticConstraint` bounds integrated
+  squared CIC compensation error.
+* :class:`~fird.constraint.RaisedCosineLeastSquaresConstraint` limits the sum
+  of weighted squared errors for a delayed raised-cosine target.
+* :class:`~fird.constraint.ChromaticDispersionConstraint` bounds integrated
+  squared dispersion compensation error plus optional regularization.
+
+**Time response and Nyquist conditions**
+
+* :class:`~fird.constraint.StepResponseConstraint` bounds the unit-step
+  response at specified sample indices.
+* :class:`~fird.constraint.NyquistConstraint` sets the center tap and forces
+  zeros at the other decision instants.
+* :class:`~fird.constraint.NyquistRippleConstraint` limits ripple in the
+  sampled Nyquist alias sum.
+
+**Coefficients and implementation cost**
+
+* :class:`~fird.constraint.L1CoefficientsConstraint` bounds the sum of absolute
+  coefficient values.
+* :class:`~fird.constraint.L2CoefficientsConstraint` bounds the Euclidean norm
+  of the coefficients.
+* :class:`~fird.constraint.MaxNonzeroCoefficientsConstraint` limits the number
+  of nonzero independent coefficients.
+* :class:`~fird.constraint.HammingDistanceConstraint` limits bit changes
+  between successive coefficients.
+* :class:`~fird.constraint.SPTTermConstraint` limits nonzero signed digits
+  in total, per coefficient, or both.
+* :class:`~fird.constraint.ComplexityConstraint` bounds the weighted sum of
+  adder and register counts.
+* :class:`~fird.constraint.SharingConstraint` limits the combined count of
+  shared multiplier adders and structural adders.
+
+See :doc:`/frequency-units` for local Nyquist units and optional physical sample rates.
 
 Signed-amplitude limits
 -----------------------
