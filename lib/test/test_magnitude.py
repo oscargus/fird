@@ -6,7 +6,7 @@ import pyomo.environ as pyo
 import pytest
 from pyomo.opt import SolverResults
 
-from fird import MagnitudeFormulation
+from fird import MagnitudeFormulation, Phase
 from fird._magnitude import _power_extrema, _spectral_factor
 from fird.bound import Bound, BoundSolver
 from fird.constraint import (
@@ -15,7 +15,7 @@ from fird.constraint import (
     ResponseErrorConstraint,
 )
 from fird.designer import FIRDesigner
-from fird.magnitude import _MagnitudeFormulation
+from fird.magnitude import _MagnitudeFormulation, _Phase
 from fird.objective import (
     L1CoefficientsObjective,
     MagnitudeMinimaxObjective,
@@ -54,14 +54,18 @@ def test_magnitude_objective_conversion_checks_power_limits() -> None:
     assert pyo.value(model.constraints[1].upper) == largest**2
 
 
-@pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
-def test_recover_known_factor(phase: str) -> None:
+@pytest.mark.parametrize(
+    "phase", ["unrestricted", "minimum", Phase.UNRESTRICTED, Phase.MINIMUM]
+)
+def test_recover_known_factor(phase: _Phase) -> None:
     taps = np.array([0.8, -0.25, 0.1])
     f = np.linspace(0, 1, 41)
     power = np.abs(np.polynomial.polynomial.polyval(np.exp(-1j * np.pi * f), taps)) ** 2
     designer = FIRDesigner(
         2, PowerLeastSquaresObjective(f, power), symmetry="none", phase=phase, gain=3
     )
+    assert designer.phase is Phase(phase)
+    assert not isinstance(designer.phase, str)
     pyo.assert_optimal_termination(designer.solve(initial_coefficients=3 * taps))
     np.testing.assert_allclose(designer.get_impulse_response(), 3 * taps, atol=3e-7)
     np.testing.assert_allclose(
@@ -383,16 +387,16 @@ def test_piecewise_validation(bands: list, values: list, points: object) -> None
         PiecewiseLinearMagnitudeMinimaxObjective(bands, values, points=points)
 
 
-@pytest.mark.parametrize("phase", ["unrestricted", "minimum"])
+@pytest.mark.parametrize("phase", [Phase.UNRESTRICTED, Phase.MINIMUM])
 @pytest.mark.parametrize("minimax", [False, True])
-def test_fixedpoint_magnitude_against_enumeration(phase: str, minimax: bool) -> None:
+def test_fixedpoint_magnitude_against_enumeration(phase: Phase, minimax: bool) -> None:
     frequencies = np.array([0, 0.3, 0.75, 1])
     target = np.array([0.85, 0.8, 0.4, 0.3])
     weights = np.array([1, 2, 1.5, 1])
     gain = 1.5
     radius = 0.9
     candidates = np.array(list(product(np.arange(-1, 1.01, 0.5), repeat=3)))
-    if phase == "minimum":
+    if phase is Phase.MINIMUM:
         candidates = np.array(
             [h for h in candidates if h[0] != 0 and np.all(abs(np.roots(h)) <= radius)]
         )
@@ -436,7 +440,7 @@ def test_fixedpoint_magnitude_against_enumeration(phase: str, minimax: bool) -> 
         designer.get_impulse_response(apytypes=True).to_numpy(), taps
     )
     assert pyo.value(designer.coefficient_components(1)[0]) == taps[1]
-    if phase == "minimum":
+    if phase is Phase.MINIMUM:
         assert np.all(abs(np.roots(taps)) <= radius + 1e-6)
     pyo.assert_optimal_termination(
         designer.solve("scip_direct", initial_coefficients=taps + 0.1)
@@ -472,8 +476,21 @@ def test_magnitude_formulation_resolves_to_enum(
     assert not isinstance(designer.magnitude_formulation, str)
 
 
+def test_phase_validation() -> None:
+    objective = PowerLeastSquaresObjective([0], 1)
+    with pytest.raises(ValueError, match="phase must be"):
+        FIRDesigner(1, objective, symmetry="none", phase="invalid")
+    with pytest.raises(ValueError, match="spectral_floor"):
+        FIRDesigner(
+            1, objective, symmetry="none", phase=Phase.MINIMUM, spectral_floor=0
+        )
+    with pytest.raises(ValueError, match="do not support magnitude phase modes"):
+        BoundSolver(1, phase=Phase.UNRESTRICTED)
+
+
 def test_magnitude_formulation_outside_magnitude_design() -> None:
     designer = FIRDesigner(1, L1CoefficientsObjective(), magnitude_formulation="auto")
+    assert designer.phase is None
     assert designer.magnitude_formulation is None
     BoundSolver(1, magnitude_formulation=MagnitudeFormulation.AUTO)
     with pytest.raises(ValueError, match="phase mode"):

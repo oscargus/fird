@@ -263,7 +263,7 @@ Magnitude-only objectives
 -------------------------
 
 :class:`~fird.objective.MagnitudeMinimaxObjective` minimizes weighted peak
-amplitude-magnitude error with unrestricted or minimum phase.
+amplitude-magnitude error with either :class:`~fird.magnitude.Phase` mode.
 :class:`~fird.objective.PowerLeastSquaresObjective` minimizes weighted squared
 power error. The latter expects power targets, not magnitudes; these are
 different criteria. See :ref:`fir-magnitude-design` and :ref:`ref-wu1998`.

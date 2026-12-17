@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from math import comb
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
@@ -22,7 +22,7 @@ from fird._solver_scaling import _solver_scaling
 from fird._solver_select import _default_solver
 from fird._solver_start import _initial_taps, _seed_component, _start_solver
 from fird._specification import _frequency_grid, _sample_bands
-from fird.magnitude import MagnitudeFormulation
+from fird.magnitude import MagnitudeFormulation, Phase
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -307,7 +307,7 @@ class _MagnitudeDesign:
         Standalone supported magnitude, power, or L2-energy objective.
     constraints : :class:`list`
         Sampled magnitude-mask or physical L2-radius constraints.
-    phase : {"unrestricted", "minimum"}
+    phase : :class:`~fird.magnitude.Phase`
         Unrestricted or minimum-phase recovery mode.
     floor : :class:`float`
         Lower bound on normalized power across all frequencies.
@@ -330,7 +330,7 @@ class _MagnitudeDesign:
         order: int,
         objective: object,
         constraints: list,
-        phase: Literal["unrestricted", "minimum"],
+        phase: Phase,
         floor: float,
         *,
         fractional_bits: int | None = None,
@@ -476,7 +476,7 @@ class _MagnitudeDesign:
                     imag[n + k] * taps[n] - taps[n + k] * imag[n] for n in terms
                 )
                 self._link_lag(model.AutocorrelationImag[k], imag_lag)
-        if self.phase != "minimum":
+        if self.phase is not Phase.MINIMUM:
             return
         # A_m(z) = A_{m-1}(z) + k_m z^-m A_{m-1}(z^-1).
         # Reflection coefficients in [-1, 1] give closed-unit-disk roots;
@@ -645,7 +645,7 @@ class _MagnitudeDesign:
         scale = 1 if self.fractional_bits is None else 2**self.fractional_bits
         physical = native / scale
         taps = physical / self.gain
-        if self.phase == "minimum" and (
+        if self.phase is Phase.MINIMUM and (
             taps[0] == 0 or np.any(np.abs(np.roots(taps)) >= 1)
         ):
             raise RuntimeError(
@@ -773,7 +773,7 @@ class _MagnitudeDesign:
                 return _checked_result(result, assert_optimal)
             correlation = self._correlation()
             if self.formulation is MagnitudeFormulation.AUTOCORRELATION:
-                taps = _spectral_factor(correlation, self.phase == "minimum")
+                taps = _spectral_factor(correlation, self.phase is Phase.MINIMUM)
                 physical = self.gain * taps
             else:
                 taps, physical = self._recover_linked_taps()

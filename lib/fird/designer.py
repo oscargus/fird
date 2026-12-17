@@ -59,7 +59,7 @@ from fird.constraint import (
     StepResponseConstraint,
 )
 from fird.farrow import FarrowDesigner  # noqa: F401 -- public designer API
-from fird.magnitude import MagnitudeFormulation, _MagnitudeFormulation
+from fird.magnitude import MagnitudeFormulation, Phase, _MagnitudeFormulation, _Phase
 from fird.objective import Objective
 from fird.symmetry import Symmetry, _fir_symmetry, _FIRSymmetry
 
@@ -151,7 +151,7 @@ class FIRDesigner:
         designs support sampled complex-response and group-delay specifications,
         magnitude bounds, and supported tap-cost specifications.
         See :ref:`fir-complex-symmetry` and :ref:`ref-bruekers2009`.
-    phase : {"unrestricted", "minimum"}, optional
+    phase : :class:`~fird.magnitude.Phase` or {"unrestricted", "minimum"}, optional
         Select magnitude-only design with real or complex coefficients, explicit
         ``symmetry="none"``, fixed gain, unit period, no cascade,
         and standalone magnitude/power specifications. Minimum phase verifies
@@ -249,7 +249,7 @@ class FIRDesigner:
         fractional_bits: int | None = None,
         coefficient_domain: Literal["real", "complex"] = "real",
         symmetry: _FIRSymmetry | None = None,
-        phase: Literal["unrestricted", "minimum"] | None = None,
+        phase: _Phase | None = None,
         magnitude_formulation: _MagnitudeFormulation = MagnitudeFormulation.AUTO,
         minimum_phase_radius: float = 0.999999,
         spectral_floor: float = 1e-8,
@@ -306,8 +306,13 @@ class FIRDesigner:
             )
         if phase is None and formulation is not MagnitudeFormulation.AUTO:
             raise ValueError("magnitude_formulation requires a magnitude phase mode")
-        if phase not in (None, "unrestricted", "minimum"):
-            raise ValueError("phase must be None, 'unrestricted', or 'minimum'")
+        if phase is not None:
+            try:
+                phase = Phase(phase)
+            except ValueError as error:
+                raise ValueError(
+                    "phase must be None, 'unrestricted', or 'minimum'"
+                ) from error
         if fractional_bits is not None:
             if (
                 isinstance(fractional_bits, bool)
@@ -359,7 +364,7 @@ class FIRDesigner:
                 isinstance(spectral_floor, bool)
                 or not np.isfinite(spectral_floor)
                 or spectral_floor < 0
-                or (phase == "minimum" and spectral_floor == 0)
+                or (phase is Phase.MINIMUM and spectral_floor == 0)
             ):
                 raise ValueError(
                     "spectral_floor must be finite and nonnegative, and positive for minimum phase"
@@ -1295,6 +1300,11 @@ class FIRDesigner:
     def symmetry(self) -> Symmetry:
         """Resolved tap symmetry of the designed filter."""
         return self._symmetry
+
+    @property
+    def phase(self) -> Phase | None:
+        """Selected :class:`~fird.magnitude.Phase`, or :obj:`None` outside magnitude-only design."""
+        return self._magnitude.phase if self._magnitude is not None else None
 
     @property
     def magnitude_formulation(self) -> MagnitudeFormulation | None:

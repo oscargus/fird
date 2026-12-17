@@ -121,8 +121,8 @@ Analytic quadratic FIR objectives support only
 constant-magnitude cascades; general cascade responses remain available for
 the supported sampled FIR specifications.
 
-Magnitude-only FIR designs support unrestricted or minimum phase through
-autocorrelation optimization and spectral factorization. Complex taps can,
+Magnitude-only FIR designs accept a :class:`~fird.magnitude.Phase` member or
+its string value (``"unrestricted"`` or ``"minimum"``). Complex taps can,
 for example, pass a positive-frequency band and suppress its negative-frequency
 mirror without specifying phase in either band. Sampled magnitude
 masks, magnitude minimax error, and power least squares have separate

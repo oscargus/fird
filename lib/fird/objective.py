@@ -624,7 +624,8 @@ class MagnitudeMinimaxObjective(_MagnitudeTarget, Objective):  # numpydoc ignore
     Minimizes :math:`\max_i W_i\left|\left|\frac{H\left(f_i\right)}{g}\right|-A_i\right|` by bisection
     on autocorrelation feasibility problems, convex only without linked tap
     constraints. Requires :class:`~fird.designer.FIRDesigner` with
-    ``phase="unrestricted"`` or ``phase="minimum"``. Both standalone reporting
+    :class:`~fird.magnitude.Phase` set to ``Phase.UNRESTRICTED`` or
+    ``Phase.MINIMUM``. Both standalone reporting
     and constraint conversion use amplitude-error units. Composition is not
     supported. See :ref:`ref-wu1998`, equations (1.5)-(1.6).
     """

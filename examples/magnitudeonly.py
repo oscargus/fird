@@ -14,6 +14,7 @@ this criterion differs from least squares in magnitude. See
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fird import Phase
 from fird.constraint import PiecewiseLinearMagnitudeBoundsConstraint
 from fird.designer import FIRDesigner
 from fird.objective import PiecewiseLinearPowerLeastSquaresObjective
@@ -31,7 +32,7 @@ designer = FIRDesigner(
     objective,
     PiecewiseLinearMagnitudeBoundsConstraint([0, 1], lower=0.4, upper=1.1),
     symmetry="none",
-    phase="unrestricted",
+    phase=Phase.UNRESTRICTED,
     gain=2,
 )
 assert designer.is_convex()

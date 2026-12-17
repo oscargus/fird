@@ -349,13 +349,24 @@ provide the same model inspection method.
 Magnitude-only FIR design
 -------------------------
 
-Use ``symmetry="none"`` with real or complex coefficients and select
-``phase="unrestricted"`` or ``phase="minimum"``. Both modes optimize magnitude
-without a desired phase. Unrestricted phase permits any spectral factor;
-the current implementation selects the same causal factor in both modes.
-Minimum phase additionally verifies strictly interior unit-circle zeros.
-The order refers to the returned filter, not its autocorrelation. These recovery
-statements apply to the ``"autocorrelation"`` formulation described below.
+Use ``symmetry="none"`` with real or complex coefficients and set ``phase`` to
+a :class:`~fird.magnitude.Phase` member or its lowercase string value.
+For example, ``phase=Phase.MINIMUM`` and ``phase="minimum"`` are equivalent.
+The designer's ``phase`` property returns the enum member. Omitting ``phase``
+keeps ordinary tap optimization and leaves the property at ``None``.
+
+.. py:class:: fird.magnitude.Phase
+
+   Import this enum with ``from fird import Phase``.
+
+   - ``UNRESTRICTED`` (``"unrestricted"``) permits any phase that satisfies
+     the magnitude specifications.
+   - ``MINIMUM`` (``"minimum"``) requires all zeros to lie strictly inside
+     the unit circle.
+
+The autocorrelation formulation recovers the same causal spectral factor in
+both modes, with an additional zero check for minimum phase. The order refers
+to the returned filter, not its autocorrelation.
 
 Pass a :class:`~fird.magnitude.MagnitudeFormulation` member or its lowercase
 string value to ``magnitude_formulation``. For example, ``"taps"`` and
@@ -377,7 +388,7 @@ member, or ``None`` when no magnitude phase mode was selected.
 
 For example::
 
-    from fird import MagnitudeFormulation
+    from fird import MagnitudeFormulation, Phase
     from fird.designer import FIRDesigner
     from fird.objective import PiecewiseLinearMagnitudeMinimaxObjective
 
@@ -387,8 +398,9 @@ For example::
             [0, 0.3, 0.5, 1], [1, 1, 0, 0], weights=[1, 5],
         ),
         symmetry="none",
-        phase="minimum",
+        phase=Phase.MINIMUM,
     )
+    assert designer.phase is Phase.MINIMUM
     assert designer.magnitude_formulation is MagnitudeFormulation.AUTOCORRELATION
 
 As in :ref:`Wu et al. <ref-wu1998>`, equations (1.5)-(1.6), optimization uses
@@ -473,20 +485,20 @@ exposes physical tap expressions for additional custom Pyomo constraints.
 
 For example::
 
-    from fird import MagnitudeFormulation
+    from fird import MagnitudeFormulation, Phase
     from fird.bound import Bound
     from fird.designer import FIRDesigner
     from fird.objective import PowerLeastSquaresObjective
 
     designer = FIRDesigner(
         2, PowerLeastSquaresObjective([0, 0.3, 0.75, 1], [1, 0.81, 0.09, 0.01]),
-        symmetry="none", phase="minimum", fractional_bits=2,
+        symmetry="none", phase=Phase.MINIMUM, fractional_bits=2,
         bounds=Bound(lower=0, upper=1),
         magnitude_formulation=MagnitudeFormulation.TAPS,
         minimum_phase_radius=0.95,
     )
 
-``phase="minimum"`` adds a real Schur step-up recursion with reflection
+``phase=Phase.MINIMUM`` adds a real Schur step-up recursion with reflection
 coefficients :math:`k_m\in\left[-1,1\right]`, initialized by :math:`a_{0,0}=1`:
 
 .. math::
@@ -505,7 +517,7 @@ inside it. This margin can exclude otherwise strictly minimum-phase grid
 solutions. The leading tap must be nonzero; either sign is allowed.
 The continuous tap path imposes a normalized leading magnitude of at least
 :math:`10^{-8}`. Returned taps are independently checked for strict minimum phase.
-``phase="unrestricted"`` omits the recursion and radius restriction.
+``phase=Phase.UNRESTRICTED`` omits the recursion and radius restriction.
 
 SCIP is selected automatically for the tap formulation. Tight finite bounds
 are useful: these are nonconvex models and global optimization can be expensive.
@@ -792,6 +804,6 @@ API
 
 .. automodule:: fird.designer
    :members:
-   :exclude-members: OptSolver, Symmetry, MagnitudeFormulation
+   :exclude-members: OptSolver, Symmetry, MagnitudeFormulation, Phase
    :undoc-members:
    :show-inheritance:
