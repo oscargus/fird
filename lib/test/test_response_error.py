@@ -101,6 +101,19 @@ def test_piecewise_plot_breaks_and_joint_target_selection() -> None:
         designer.plot_response_error("out", [0.1, 0.3], ax=Figure().subplots())
 
 
+def test_converted_error_plot_preserves_bands_with_target_override() -> None:
+    spec = PiecewiseLinearObjective([0, 0.2, 0.6, 1], [1, 1, 0, 0], points=3)
+    limits = spec.to_constraint(1)
+    designer = FIRDesigner(0, L2CoefficientsObjective(), limits)
+    pyo.assert_optimal_termination(designer.solve())
+    for target in (None, [1, 1, 0, 0]):
+        left, right = designer.plot_response_error(
+            Figure().subplots(), [0.05, 0.15, 0.65, 0.95], target
+        )
+        np.testing.assert_allclose(left.get_xdata(), [0.05, 0.15])
+        np.testing.assert_allclose(right.get_xdata(), [0.65, 0.95])
+
+
 def test_callable_weights_use_specification_frequency_units() -> None:
     def target(frequency: float) -> tuple[float, float]:
         return 0.0, 1 + frequency

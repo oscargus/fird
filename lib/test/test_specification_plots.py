@@ -1,4 +1,5 @@
 from typing import Literal
+from unittest.mock import Mock
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -8,9 +9,12 @@ from matplotlib.figure import Figure
 
 from fird.constraint import (
     ChromaticDispersionConstraint,
+    FunctionLinearConstraint,
     FunctionQuadraticConstraint,
     GroupDelayBoundsConstraint,
     MagnitudeBoundsConstraint,
+    PiecewiseFunctionConstraint,
+    PiecewiseLinearConstraint,
     PiecewiseLinearMagnitudeBoundsConstraint,
     ResponseErrorConstraint,
     ResponseLeastSquaresConstraint,
@@ -18,14 +22,100 @@ from fird.constraint import (
 )
 from fird.farrow import FarrowDesigner, FarrowLeastSquaresObjective
 from fird.objective import (
+    FunctionLinearObjective,
     MagnitudeMinimaxObjective,
     PiecewiseLinearMagnitudeMinimaxObjective,
+    PiecewiseLinearObjective,
     PiecewiseLinearPowerLeastSquaresObjective,
     PowerLeastSquaresObjective,
     ResponseLeastSquaresObjective,
     ResponseMinimaxObjective,
     StepResponseObjective,
 )
+
+
+def test_piecewise_linear_round_trip_keeps_bands_and_limits() -> None:
+    limits = PiecewiseLinearConstraint(
+        [0, 200, 200, 400, 700, 1000],
+        [1, 0.5, -1, -1, 0, 0],
+        [0.1, 0.05, 0.01],
+        points=[3, 2, 4],
+        fs=2000,
+    )
+    objective = limits.to_objective()
+    assert isinstance(objective, PiecewiseLinearObjective)
+    restored = objective.to_constraint(0.1)
+    assert isinstance(restored, PiecewiseLinearConstraint)
+    np.testing.assert_allclose(objective._weights, [1, 2, 10])
+    np.testing.assert_allclose(restored._deviation_points, limits._deviation_points)
+    grids = [[0, 100, 200], [200, 400], [700, 800, 900, 1000]]
+    for spec in (limits, objective, restored):
+        assert spec.fs == 2000
+        np.testing.assert_array_equal(spec._frequencies, limits._frequencies)
+        np.testing.assert_allclose(
+            spec.target_response([0.15, 0.2, 0.55]), [0.625, -1, np.nan]
+        )
+        ax = Figure().subplots()
+        if spec is objective:
+            objective.plot(ax, zero_phase=True, plot_range=True)
+            assert len(ax.patches) == 3
+            lines_per_band = 1
+        else:
+            spec.plot(ax, zero_phase=True)
+            lines_per_band = 3
+        assert len(ax.lines) == len(grids) * lines_per_band
+        for index, line in enumerate(ax.lines):
+            np.testing.assert_allclose(line.get_xdata(), grids[index // lines_per_band])
+        assert ax.lines[0].get_ydata()[-1] == 0.5
+        assert ax.lines[lines_per_band].get_ydata()[0] == -1
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [FunctionLinearObjective, FunctionLinearConstraint, PiecewiseFunctionConstraint],
+)
+def test_callable_conversion_keeps_sampled_bands(cls: type) -> None:
+    callback = Mock(side_effect=[(1, 1), (2, 2), (3, 4), (4, 2), (5, 1)])
+    spec = cls([0, 200, 600, 1000], callback, [2, 3], fs=2000)
+    constraint = (
+        spec.to_constraint(1) if isinstance(spec, FunctionLinearObjective) else spec
+    )
+    objective = constraint.to_objective()
+    restored = objective.to_constraint(1)
+    assert isinstance(restored, PiecewiseFunctionConstraint)
+    np.testing.assert_allclose(
+        restored._deviation_points,
+        constraint._deviation_points / max(constraint._deviation_points),
+    )
+    for converted in (constraint, objective, restored):
+        ax = Figure().subplots()
+        if converted is objective:
+            objective.plot(ax, fs=None)
+        else:
+            converted.plot(ax, fs=None, deviation_line=None)
+        first, second = ax.lines
+        np.testing.assert_allclose(first.get_xdata(), [0, 0.2])
+        np.testing.assert_allclose(second.get_xdata(), [0.6, 0.8, 1])
+        np.testing.assert_allclose(first.get_ydata(), [1, 2])
+        np.testing.assert_allclose(second.get_ydata(), [3, 4, 5])
+    assert callback.call_count == 5
+
+
+def test_piecewise_magnitude_conversion_clips_each_sample() -> None:
+    spec = PiecewiseLinearMagnitudeMinimaxObjective(
+        [-500, -100, 200, 500], [0, 1, 1, 1], [1, 2], points=[3, 2], fs=1000
+    )
+    mask = spec.to_constraint(0.5)
+    assert isinstance(mask, PiecewiseLinearMagnitudeBoundsConstraint)
+    np.testing.assert_allclose(mask.lower, [0, 0, 0.5, 0.75, 0.75])
+    np.testing.assert_allclose(mask.upper, [0.5, 1, 1.5, 1.25, 1.25])
+    ax = Figure().subplots()
+    mask.plot(ax, plot_db=True)
+    left, right, upper_left, upper_right = ax.lines
+    for line in (left, upper_left):
+        np.testing.assert_allclose(line.get_xdata(), [-500, -300, -100])
+    for line in (right, upper_right):
+        np.testing.assert_allclose(line.get_xdata(), [200, 500])
 
 
 def test_group_delay_target_and_bounds_overlay() -> None:

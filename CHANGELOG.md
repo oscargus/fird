@@ -42,6 +42,33 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - All `solve()` methods now accept `assert_optimal=True` to have Pyomo raise
   `RuntimeError` on nonoptimal termination. The default is `False`. Coefficient
   bounds and multirate fits still require optimal termination in either mode.
+- `PiecewiseFunctionObjective` minimizes sampled peak error using one target
+  and weight function per band or a single shared function.
+- `PowerLeastSquaresConstraint` and `PiecewiseLinearPowerLeastSquaresConstraint`
+  bound the weighted sum of squared power errors in magnitude-only designs.
+- `RaisedCosineLinearConstraint` bounds sampled peak amplitude error.
+  `RaisedCosineQuadraticConstraint` and `RootRaisedCosineQuadraticConstraint`
+  bound integrated squared amplitude error.
+
+### Changed
+
+- `PiecewiseLinearObjective.to_constraint()` now returns a
+  `PiecewiseLinearConstraint`, and `PiecewiseLinearConstraint.to_objective()`
+  returns a `PiecewiseLinearObjective`. Both retain the original bands and
+  sample counts.
+- `PiecewiseFunctionConstraint` and `PiecewiseFunctionObjective` convert to
+  each other without resampling. Conversions of `FunctionLinearConstraint`
+  and `FunctionLinearObjective` also retain each band's samples.
+- Raised-cosine linear and quadratic objectives and the root-raised-cosine
+  quadratic objective now convert to their dedicated constraints and back.
+- `PiecewiseLinearMagnitudeMinimaxObjective.to_constraint()` now returns a
+  `PiecewiseLinearMagnitudeBoundsConstraint`.
+
+### Fixed
+
+- Plots of piecewise targets, bounds, and response errors no longer connect
+  the passband and stopband across an unspecified transition. Converted
+  specifications also keep distinct targets at shared band edges.
 
 ### Removed
 

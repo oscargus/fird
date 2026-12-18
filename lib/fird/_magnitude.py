@@ -79,7 +79,7 @@ class _MagnitudeSpecification:
         self,
         frequencies: npt.ArrayLike,
         desired_values: npt.ArrayLike | Callable,
-        weights: npt.ArrayLike = 1,
+        weights: npt.ArrayLike | Callable = 1,
         *,
         fs: float | None = None,
     ) -> None:
@@ -104,6 +104,14 @@ class _MagnitudeSpecification:
             raise ValueError("weights must be strictly positive")
 
     _plot_counts: np.ndarray | None = None
+
+    def _callable_memo(self) -> dict[int, object]:
+        # Copy sampled arrays, but retain caller-owned functions for new grids.
+        return {
+            id(fn): fn
+            for fn in (self._target_function, self._weight_function)
+            if fn is not None
+        }
 
     def _plot_curve(
         self, ax: "Axes", values: np.ndarray, nyquist: float, kwargs: dict
@@ -306,7 +314,7 @@ class _MagnitudeDesign:
     objective : :class:`object`
         Standalone supported magnitude, power, or L2-energy objective.
     constraints : :class:`list`
-        Sampled magnitude-mask or physical L2-radius constraints.
+        Sampled magnitude masks, power-error bounds, or physical L2-radius constraints.
     phase : :class:`~fird.magnitude.Phase`
         Unrestricted or minimum-phase recovery mode.
     floor : :class:`float`
@@ -340,7 +348,11 @@ class _MagnitudeDesign:
         minimum_phase_radius: float = 0.999999,
         complex_taps: bool = False,
     ) -> None:
-        from fird.constraint import L2CoefficientsConstraint, MagnitudeBoundsConstraint  # noqa: PLC0415
+        from fird.constraint import (  # noqa: PLC0415
+            L2CoefficientsConstraint,
+            MagnitudeBoundsConstraint,
+            PowerLeastSquaresConstraint,
+        )
         from fird.objective import (  # noqa: PLC0415
             L2CoefficientsObjective,
             MagnitudeMinimaxObjective,
@@ -359,11 +371,18 @@ class _MagnitudeDesign:
                 "magnitude modes require a standalone magnitude, power, or L2 objective"
             )
         if any(
-            not isinstance(c, (MagnitudeBoundsConstraint, L2CoefficientsConstraint))
+            not isinstance(
+                c,
+                (
+                    MagnitudeBoundsConstraint,
+                    PowerLeastSquaresConstraint,
+                    L2CoefficientsConstraint,
+                ),
+            )
             for c in constraints
         ):
             raise ValueError(
-                "magnitude modes support only MagnitudeBoundsConstraint or L2CoefficientsConstraint"
+                "magnitude modes support only MagnitudeBoundsConstraint, PowerLeastSquaresConstraint or L2CoefficientsConstraint"
             )
         self.specification = objective
         self.constraints = [
@@ -668,17 +687,20 @@ class _MagnitudeDesign:
     ) -> SolverResults:
         self.taps = self.value = None
         if solver is None:
-            if (
+            linear_minimax = (
                 self.minimax
                 and self.formulation is MagnitudeFormulation.AUTOCORRELATION
-            ):
-                solver = pyo.SolverFactory("highs")
+            )
+            solver = pyo.SolverFactory(
+                _default_solver(
+                    self.model, "highs" if linear_minimax else "scip_direct"
+                )
+            )
+            if solver.name == "highs":
                 solver.options["primal_feasibility_tolerance"] = 1e-9
                 solver.options["dual_feasibility_tolerance"] = 1e-9
-            else:
-                solver = pyo.SolverFactory(_default_solver(self.model, "scip_direct"))
-                if solver.name == "scip_direct":
-                    solver.options["numerics/feastol"] = 1e-10
+            elif solver.name == "scip_direct":
+                solver.options["numerics/feastol"] = 1e-10
         elif isinstance(solver, str):
             solver = pyo.SolverFactory(solver)
             if solver.name == "scip_direct":
@@ -789,8 +811,8 @@ class _MagnitudeDesign:
                     raise RuntimeError(
                         "recovered spectral factor violates a magnitude mask"
                     )
-            # Verify recovered magnitudes against every linear model constraint,
-            # including user masks and the final bisection bracket.
+            # Check recovered taps against the full model, including quadratic
+            # power budgets, user masks and the final bisection bracket.
             recovered = np.correlate(taps, taps, mode="full")[len(taps) - 1 :]
             self._set_correlation(recovered)
             try:

@@ -48,7 +48,6 @@ from fird._specification import (
     _FunctionTarget,
     _linear_band_pairs,
     _real_array,
-    _sample_bands,
     _SampledAmplitudeTarget,
 )
 from fird._spt import _fir_spt_entries, _spt_component, _spt_limits, _term_limit
@@ -67,14 +66,22 @@ if TYPE_CHECKING:
         L2CoefficientsObjective,
         LinearObjective,
         Objective,
+        PiecewiseFunctionObjective,
+        PiecewiseLinearObjective,
+        PiecewiseLinearPowerLeastSquaresObjective,
         PiecewiseQuadraticObjective,
+        PowerLeastSquaresObjective,
         RaisedCosineLeastSquaresObjective,
+        RaisedCosineLinearObjective,
+        RaisedCosineQuadraticObjective,
         ResponseLeastSquaresObjective,
+        RootRaisedCosineQuadraticObjective,
         SharingObjective,
     )
 
     _SquaredErrorObjective = (
         PiecewiseQuadraticObjective
+        | PowerLeastSquaresObjective
         | ResponseLeastSquaresObjective
         | ChromaticDispersionObjective
     )
@@ -469,6 +476,23 @@ class PiecewiseLinearMagnitudeBoundsConstraint(MagnitudeBoundsConstraint):
         _, highs, _, _ = _piecewise_magnitude_samples(bounds, upper, None, points)
         super().__init__(frequencies, lower=lows, upper=highs)
         self._fs = fs
+
+    @classmethod
+    def _from_samples(
+        cls,
+        frequencies: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        counts: np.ndarray,
+        fs: float | None,
+    ) -> "PiecewiseLinearMagnitudeBoundsConstraint":
+        # Clipping the lower mask at zero can introduce a kink inside a band.
+        # Interpolating just the clipped endpoints would change the constraints.
+        mask = cls.__new__(cls)
+        MagnitudeBoundsConstraint.__init__(mask, frequencies, lower=lower, upper=upper)
+        mask._plot_counts = counts.copy()
+        mask._fs = fs
+        return mask
 
 
 class ResponseErrorConstraint(_FIRPeakErrorSpecification, Constraint):
@@ -883,6 +907,126 @@ class _SquaredErrorConstraint(Constraint):
         self._objective.plot(ax, fs=fs, **kwargs)
 
 
+class PowerLeastSquaresConstraint(_SquaredErrorConstraint):
+    r"""
+    Bound the weighted sum of squared power-response errors.
+
+    Parameters
+    ----------
+    frequencies : 1D :obj:`~numpy.typing.ArrayLike`
+        Frequencies in the units of ``fs``; normalized range :math:`\left[-1,1\right]`.
+    desired_values : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`
+        Nonnegative desired powers broadcasting to the grid, or a callable
+        receiving the frequency array. Supply power, not amplitude.
+    bound : :class:`float`
+        Finite nonnegative upper bound on the sum over all samples.
+    weights : :obj:`~numpy.typing.ArrayLike` or :class:`~collections.abc.Callable`, default: 1
+        Positive error weights broadcasting to the grid, or a callable
+        receiving the frequency array.
+    fs : :class:`float`, optional
+        Local sample rate in Hz. Omit for frequencies normalized to Nyquist.
+
+    Notes
+    -----
+    In a magnitude phase mode, impose
+    :math:`\sum_i W_i\left(\left|\frac{H(f_i)}{g}\right|^2-P_i\right)^2\leq B`.
+    This is a quadratic inequality in the normalized autocorrelations, not
+    a pointwise magnitude mask. See :class:`~fird.objective.PowerLeastSquaresObjective`.
+    """
+
+    _objective: "PowerLeastSquaresObjective"
+
+    def __init__(
+        self,
+        frequencies: npt.ArrayLike,
+        desired_values: npt.ArrayLike | Callable,
+        bound: float,
+        weights: npt.ArrayLike | Callable = 1,
+        *,
+        fs: float | None = None,
+    ) -> None:
+        from fird.objective import PowerLeastSquaresObjective  # noqa: PLC0415
+
+        self.bound = self._checked_bound(bound)
+        self._objective = PowerLeastSquaresObjective(
+            frequencies, desired_values, weights, fs=fs
+        )
+        self._fs = fs
+
+    def add_to_problem(
+        self, problem: pyo.ConcreteModel, coefficients: pyo.Var, **kwargs: object
+    ) -> None:
+        """
+        Limit the sampled power error in an autocorrelation model.
+
+        Parameters
+        ----------
+        problem : :class:`~pyomo.core.base.PyomoModel.ConcreteModel`
+            Magnitude model with normalized autocorrelation variables.
+        coefficients : :class:`~pyomo.core.base.var.Var`
+            Autocorrelation variables.
+        **kwargs : :class:`object`
+            Additional designer context.
+        """
+        error = self._objective.expression(problem, coefficients, **kwargs)
+        problem.constraints.add(error <= self.bound)
+
+    def to_objective(self) -> "PowerLeastSquaresObjective":
+        """Return an independent objective with the same power samples and weights."""
+        return _deepcopy(self._objective, self._objective._callable_memo())
+
+
+class PiecewiseLinearPowerLeastSquaresConstraint(PowerLeastSquaresConstraint):
+    """
+    Limit the sum of squared power errors across linearly interpolated bands.
+
+    Parameters
+    ----------
+    bounds : :class:`~collections.abc.Sequence` of :class:`float`
+        Ordered nonoverlapping band endpoint pairs in the units of ``fs``.
+    desired_values : :obj:`~numpy.typing.ArrayLike`
+        Nonnegative powers at each endpoint or a scalar for all endpoints.
+    bound : :class:`float`
+        Finite nonnegative limit shared by the sum over all bands.
+    weights : :obj:`~numpy.typing.ArrayLike`, optional
+        Positive weight per band, defaulting to one.
+    points : :class:`int` or :class:`~collections.abc.Sequence` of :class:`int`, optional
+        Sample counts including endpoints, shared or per band. Default 100.
+    fs : :class:`float`, optional
+        Local sample rate in Hz. Omit for frequencies normalized to Nyquist.
+
+    Notes
+    -----
+    Interpolation is in power. Gaps contribute no error and shared endpoints
+    contribute twice, as in :class:`~fird.objective.PiecewiseLinearPowerLeastSquaresObjective`.
+    Requires a magnitude phase mode.
+    """
+
+    _objective: "PiecewiseLinearPowerLeastSquaresObjective"
+
+    def __init__(
+        self,
+        bounds: Sequence[float],
+        desired_values: npt.ArrayLike,
+        bound: float,
+        weights: npt.ArrayLike | None = None,
+        points: Sequence[int] | int | None = None,
+        *,
+        fs: float | None = None,
+    ) -> None:
+        from fird.objective import PiecewiseLinearPowerLeastSquaresObjective  # noqa: PLC0415
+
+        self.bound = self._checked_bound(bound)
+        self._objective = PiecewiseLinearPowerLeastSquaresObjective(
+            bounds, desired_values, weights, points, fs=fs
+        )
+        self._fs = fs
+
+    def to_objective(self) -> "PiecewiseLinearPowerLeastSquaresObjective":
+        """Return an independent objective preserving all power bands and samples."""
+        return _deepcopy(self._objective)
+
+
 class ResponseLeastSquaresConstraint(_SquaredErrorConstraint):
     r"""
     Bound the sampled sum of weighted squared complex FIR response errors.
@@ -1295,6 +1439,80 @@ class PiecewiseQuadraticConstraint(_SquaredErrorConstraint):
         return _deepcopy(self._objective)
 
 
+class RaisedCosineQuadraticConstraint(PiecewiseQuadraticConstraint):
+    r"""
+    Bound integrated squared error against a raised-cosine amplitude.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`.
+    bound : :class:`float`
+        Finite nonnegative upper bound on the squared-error integral.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol.
+    fs : :class:`float`, optional
+        Local sample rate in Hz. Omit for frequencies normalized to Nyquist.
+
+    Notes
+    -----
+    Uses the analytic integral of :class:`~fird.objective.RaisedCosineQuadraticObjective`,
+    not a sum over a frequency grid.
+    """
+
+    _objective: "RaisedCosineQuadraticObjective"
+
+    def __init__(
+        self, rolloff: float, bound: float, sps: int = 2, *, fs: float | None = None
+    ) -> None:
+        from fird.objective import RaisedCosineQuadraticObjective  # noqa: PLC0415
+
+        self.bound = self._checked_bound(bound)
+        self._objective = RaisedCosineQuadraticObjective(rolloff, sps, fs=fs)
+        self._fs = fs
+
+    def to_objective(self) -> "RaisedCosineQuadraticObjective":
+        """Return the same analytic raised-cosine metric as an independent objective."""
+        return _deepcopy(self._objective)
+
+
+class RootRaisedCosineQuadraticConstraint(RaisedCosineQuadraticConstraint):
+    r"""
+    Bound integrated squared error against a root-raised-cosine amplitude.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`.
+    bound : :class:`float`
+        Finite nonnegative upper bound on the squared-error integral.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol.
+    fs : :class:`float`, optional
+        Local sample rate in Hz. Omit for frequencies normalized to Nyquist.
+
+    Notes
+    -----
+    Uses the analytic integral of
+    :class:`~fird.objective.RootRaisedCosineQuadraticObjective`.
+    """
+
+    _objective: "RootRaisedCosineQuadraticObjective"
+
+    def __init__(
+        self, rolloff: float, bound: float, sps: int = 2, *, fs: float | None = None
+    ) -> None:
+        from fird.objective import RootRaisedCosineQuadraticObjective  # noqa: PLC0415
+
+        self.bound = self._checked_bound(bound)
+        self._objective = RootRaisedCosineQuadraticObjective(rolloff, sps, fs=fs)
+        self._fs = fs
+
+    def to_objective(self) -> "RootRaisedCosineQuadraticObjective":
+        """Return an independent analytic root-raised-cosine objective."""
+        return _deepcopy(self._objective)
+
+
 class FunctionQuadraticConstraint(PiecewiseQuadraticConstraint):
     """
     Bound integrated squared error against callable band targets.
@@ -1381,8 +1599,6 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
     fird.constraint.FunctionLinearConstraint
     """
 
-    _points: Sequence[int] | None = None
-
     __slots__ = ("_desired_value_points", "_deviation_points", "_frequencies")
 
     def __init__(
@@ -1465,8 +1681,17 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
             Deviations must be finite and positive. Exact equalities must be
             kept as separate constraints.
         """
-        from fird.objective import LinearObjective  # noqa: PLC0415 -- conversion avoids an import cycle
+        from fird.objective import LinearObjective  # noqa: PLC0415
 
+        converted = LinearObjective(
+            self._frequencies,
+            self._desired_value_points,
+            self._largest_deviation() / self._deviation_points,
+        )
+        self._copy_response_to(converted)
+        return converted
+
+    def _largest_deviation(self) -> float:
         if not np.all(np.isfinite(self._deviation_points)) or np.any(
             self._deviation_points <= 0
         ):
@@ -1474,14 +1699,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
                 "Conversion to an objective requires finite, positive deviations; "
                 "keep zero-deviation equalities as separate constraints"
             )
-        converted = LinearObjective(
-            self._frequencies * _nyquist(self.fs),
-            self._desired_value_points,
-            np.max(self._deviation_points) / self._deviation_points,
-            fs=self.fs,
-        )
-        converted._response_multiplier = self._response_multiplier
-        return converted
+        return float(np.max(self._deviation_points))
 
     def plot(
         self,
@@ -1519,11 +1737,7 @@ class LinearConstraint(_SampledAmplitudeTarget, Constraint):
         targets = np.atleast_1d(self._desired_value_points)
         targets = targets.astype(np.result_type(targets, float), copy=False)
         deviations = np.atleast_1d(self._deviation_points)
-        counts = (len(grid),) if self._points is None else self._points
-        start = 0
-        for count in counts:
-            band = slice(start, start + count)
-            start += count
+        for band in self._band_slices():
             frequencies = grid[band]
             desired = targets[band]
             if desired_line is not None:
@@ -1585,7 +1799,7 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
     Touching bands retain both endpoint specifications. Plotting draws the
     target and tolerance envelopes separately for each band.
 
-    Inherited conversion with :meth:`LinearConstraint.to_objective` uses
+    Conversion with :meth:`to_objective` uses
     inverse-deviation weights and requires strictly positive deviations.
     Keep zero-deviation equalities as separate constraints.
 
@@ -1650,6 +1864,27 @@ class PiecewiseLinearConstraint(_BandTarget, LinearConstraint):
             dev = np.hstack((dev, deviation * np.ones(points)))
         return freqs, des, dev
 
+    def to_objective(self) -> "PiecewiseLinearObjective":
+        """
+        Convert positive band deviations into inverse-deviation weights.
+
+        Returns
+        -------
+        :class:`~fird.objective.PiecewiseLinearObjective`
+            Objective on the same bands and grids, with weight one for the
+            largest deviation.
+        """
+        from fird.objective import PiecewiseLinearObjective  # noqa: PLC0415
+
+        converted = PiecewiseLinearObjective(
+            self._bound_pairs.ravel(),
+            self._desired_values_pairs.ravel(),
+            self._largest_deviation() / self._deviations,
+            self._points,
+        )
+        self._copy_response_to(converted)
+        return converted
+
 
 class PiecewiseFunctionConstraint(LinearConstraint):
     """
@@ -1688,34 +1923,32 @@ class PiecewiseFunctionConstraint(LinearConstraint):
         *,
         fs: float | None = None,
     ) -> None:
-        bands = _sample_bands(bounds, functions, sample_number, fs=fs)
-        frequencies = np.concatenate([f for f, _ in bands])
-        values = np.concatenate([v for _, v in bands])
-        super().__init__(frequencies, values[:, 0], values[:, 1])
-        self._sampled_bands = bands
+        super().__init__(*self._sample_functions(bounds, functions, sample_number, fs))
         self._fs = fs
 
-    def plot(
-        self, ax: "Axes | None" = None, *, fs: _PlotRate = _UNSET, **kwargs: object
-    ) -> None:
-        """
-        Plot sampled limits separately in each band, leaving gaps blank.
+    def to_objective(self) -> "PiecewiseFunctionObjective":
+        """Convert positive deviations to weights on the stored band grids."""
+        from fird.objective import PiecewiseFunctionObjective  # noqa: PLC0415
 
-        Parameters
-        ----------
-        ax : :class:`~matplotlib.axes.Axes`, optional
-            Destination axes. Defaults to the current axes.
-        fs : :class:`float`, optional
-            Omit to use the specification rate, or pass None for local Nyquist units.
-        **kwargs : :class:`dict`
-            Additional keyword arguments passed to :meth:`LinearConstraint.plot`.
-        """
-        ax = _plot_axes(ax)
-        fs = self.fs if fs is _UNSET else fs
-        for frequencies, values in self._sampled_bands:
-            LinearConstraint(frequencies, values[:, 0], values[:, 1]).plot(
-                ax, fs=fs, **kwargs
-            )
+        return PiecewiseFunctionObjective._from_samples(self)
+
+    @classmethod
+    def _from_samples(
+        cls, source: "LinearObjective", bound: float
+    ) -> "PiecewiseFunctionConstraint":
+        # Do not call the user's function again, especially at shared endpoints.
+        source._check_constraint_bound(bound)
+        constraint = cls.__new__(cls)
+        LinearConstraint.__init__(
+            constraint,
+            source._frequencies,
+            source._desired_value_points,
+            bound / source._weight_points,
+        )
+        constraint._points = source._points
+        constraint._bound_pairs = source._bound_pairs.copy()
+        source._copy_response_to(constraint)
+        return constraint
 
 
 class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
@@ -1781,6 +2014,66 @@ class FunctionLinearConstraint(_FunctionTarget, LinearConstraint):
         self._function_nyquist = _nyquist(fs)
         super().__init__(*self._generate_values())
         self._fs = fs
+
+    def to_objective(self) -> "LinearObjective":
+        """Convert positive deviations to weights without resampling the callable."""
+        from fird.objective import PiecewiseFunctionObjective  # noqa: PLC0415
+
+        return PiecewiseFunctionObjective._from_samples(self)
+
+
+class RaisedCosineLinearConstraint(FunctionLinearConstraint):
+    r"""
+    Bound sampled signed-amplitude error against a raised-cosine target.
+
+    Parameters
+    ----------
+    rolloff : :class:`float`
+        Excess bandwidth in :math:`\left[0,1\right]`.
+    bound : :class:`float`
+        Finite nonnegative absolute tolerance at every design sample.
+    sps : :class:`int`, default: 2
+        Positive samples per symbol.
+    points : :class:`int`, default: 1000
+        Uniform sample count from DC to Nyquist inclusive. Use at least two.
+    fs : :class:`float`, optional
+        Local sample rate in Hz. Omit for frequencies normalized to Nyquist.
+
+    Notes
+    -----
+    Matches :class:`~fird.objective.RaisedCosineLinearObjective` with unit
+    weights. Zero rolloff includes the cutoff in the passband. Limits apply
+    only at the design samples.
+    """
+
+    def __init__(
+        self,
+        rolloff: float,
+        bound: float,
+        sps: int = 2,
+        points: int = 1000,
+        *,
+        fs: float | None = None,
+    ) -> None:
+        from fird.objective import _cosine_target  # noqa: PLC0415
+
+        _nyquist(fs)
+        if not np.isfinite(bound) or bound < 0:
+            raise ValueError("bound must be finite and nonnegative")
+        super().__init__([0, 1], _cosine_target(rolloff, sps, root=False), points)
+        self._deviation_points.fill(bound)
+        self._rolloff = rolloff
+        self._sps = sps
+        self._fs = fs
+
+    def to_objective(self) -> "RaisedCosineLinearObjective":
+        """Return the unit-weight raised-cosine objective on the same grid."""
+        from fird.objective import RaisedCosineLinearObjective  # noqa: PLC0415
+
+        self._largest_deviation()
+        return RaisedCosineLinearObjective(
+            self._rolloff, self._sps, len(self._frequencies), fs=self.fs
+        )
 
 
 class MaxNonzeroCoefficientsConstraint(Constraint):

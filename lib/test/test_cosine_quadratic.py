@@ -5,14 +5,62 @@ import numpy as np
 import pyomo.environ as pyo
 import pytest
 
-from fird.constraint import RaisedCosineLeastSquaresConstraint
+from fird.constraint import (
+    RaisedCosineLeastSquaresConstraint,
+    RaisedCosineLinearConstraint,
+    RaisedCosineQuadraticConstraint,
+    RootRaisedCosineQuadraticConstraint,
+)
 from fird.designer import FIRDesigner
 from fird.objective import (
     L2CoefficientsObjective,
     RaisedCosineLeastSquaresObjective,
+    RaisedCosineLinearObjective,
     RaisedCosineQuadraticObjective,
     RootRaisedCosineQuadraticObjective,
 )
+
+
+@pytest.mark.parametrize(
+    ("objective_cls", "constraint_cls"),
+    [
+        (RaisedCosineLinearObjective, RaisedCosineLinearConstraint),
+        (RaisedCosineQuadraticObjective, RaisedCosineQuadraticConstraint),
+        (RootRaisedCosineQuadraticObjective, RootRaisedCosineQuadraticConstraint),
+    ],
+)
+def test_cosine_constraint_conversions(
+    objective_cls: type, constraint_cls: type
+) -> None:
+    constraint = constraint_cls(0.5, 0.3, sps=4, fs=48000)
+    objective = constraint.to_objective()
+    assert type(objective) is objective_cls
+    restored = objective.to_constraint(0.2)
+    assert type(restored) is constraint_cls
+    assert restored.fs == objective.fs == 48000
+    midpoint = (
+        np.sqrt(0.5) if objective_cls is RootRaisedCosineQuadraticObjective else 0.5
+    )
+    for spec in (constraint, objective, restored):
+        np.testing.assert_allclose(spec.target_response([0, 0.25, 1]), [1, midpoint, 0])
+    for invalid in (-1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="bound"):
+            objective.to_constraint(invalid)
+        with pytest.raises(ValueError, match="bound"):
+            constraint_cls(0.25, invalid)
+
+
+def test_raised_cosine_linear_envelope() -> None:
+    constraint = RaisedCosineLinearConstraint(0, 0.6, points=5, fs=8000)
+    objective = constraint.to_objective()
+    np.testing.assert_allclose(objective._desired_value_points, [1, 1, 1, 0, 0])
+    limit = objective.to_constraint(0.55)
+    np.testing.assert_allclose(limit._deviation_points, np.full(5, 0.55))
+    designer = FIRDesigner(0, L2CoefficientsObjective(), limit)
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [0.45], atol=1e-6)
+    with pytest.raises(ValueError, match="positive deviations"):
+        objective.to_constraint(0).to_objective()
 
 
 @pytest.mark.parametrize(

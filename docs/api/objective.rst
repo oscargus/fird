@@ -14,6 +14,8 @@ All FIR objectives derive from :class:`~fird.objective.Objective`.
   error against linear targets in each band.
 * :class:`~fird.objective.FunctionLinearObjective` minimizes sampled peak
   error using a callable that supplies targets and weights.
+* :class:`~fird.objective.PiecewiseFunctionObjective` allows a different
+  target and weight function in each band.
 * :class:`~fird.objective.CICDroopLinearObjective` minimizes peak CIC
   compensation error at the design samples.
 
@@ -153,7 +155,9 @@ adjacent bands may share an endpoint. Repeat target values for a constant band.
 This gives stopband error ten times the passband weight. The converted
 constraint permits passband deviation :math:`0.01` and stopband deviation
 :math:`0.001` at the stored samples. Conversion divides the bound by each
-weight and requires finite, strictly positive weights.
+weight and requires finite, strictly positive weights. The resulting
+:class:`~fird.constraint.PiecewiseLinearConstraint` keeps the original bands
+and sample counts, so its plot leaves the transition between bands blank.
 
 ``points`` specifies samples per band, including both endpoints; it defaults
 to 100. Supply one integer for every band or a sequence of counts. Gaps
@@ -171,6 +175,25 @@ conversion use stored samples, while plotting evaluates the target again.
 The ``weight`` returned here multiplies amplitude error. In
 :class:`~fird.objective.FunctionQuadraticObjective`, weights instead enter
 the squared-error integral once.
+
+Use :class:`~fird.objective.PiecewiseFunctionObjective` when the bands need
+different functions, including different targets at the same band edge:
+
+.. code-block:: python
+
+   from fird.objective import PiecewiseFunctionObjective
+
+   error = PiecewiseFunctionObjective(
+       [0, 0.3, 0.5, 1],
+       [lambda f: (1 - f**2, 1), lambda f: (0, 10)],
+       sample_number=[301, 501],
+   )
+   limits = error.to_constraint(0.01)
+
+The functions are sampled only at construction. The resulting
+:class:`~fird.constraint.PiecewiseFunctionConstraint` uses those samples
+with tolerances :math:`0.01` and :math:`0.001`, respectively. Both plots
+leave the transition blank.
 
 .. _fir-group-delay:
 
@@ -276,6 +299,14 @@ with constant ``weights`` per band. ``points`` gives samples per band (default
 interpolated in power, magnitude targets in amplitude. Shared endpoints retain
 both specifications. Magnitude minimax ``to_constraint(bound)`` preserves the
 sampled weighted amplitude tolerances as lower and upper magnitude masks.
+For piecewise targets, the resulting
+:class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` clips the
+lower limit at zero at each sample and plots each band separately.
+
+For power least squares, ``to_constraint(bound)`` limits the sum over all
+samples, not the error at each frequency. It returns a
+:class:`~fird.constraint.PowerLeastSquaresConstraint` or, for a band specification,
+a :class:`~fird.constraint.PiecewiseLinearPowerLeastSquaresConstraint`.
 
 Full complex-response objectives
 --------------------------------

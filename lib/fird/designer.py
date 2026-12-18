@@ -56,6 +56,7 @@ from fird.constraint import (
     NyquistConstraint,
     NyquistRippleConstraint,
     PiecewiseQuadraticConstraint,
+    PowerLeastSquaresConstraint,
     ResponseErrorConstraint,
     ResponseLeastSquaresConstraint,
     StepResponseConstraint,
@@ -284,6 +285,7 @@ class FIRDesigner:
                     FlatnessConstraint,
                     GroupDelayBoundsConstraint,
                     MagnitudeBoundsConstraint,
+                    PowerLeastSquaresConstraint,
                 ),
             ):
                 raise TypeError(

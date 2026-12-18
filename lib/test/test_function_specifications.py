@@ -14,6 +14,7 @@ from fird.designer import FIRDesigner
 from fird.objective import (
     FunctionQuadraticObjective,
     L1CoefficientsObjective,
+    PiecewiseFunctionObjective,
     PiecewiseQuadraticObjective,
     RaisedCosineQuadraticObjective,
     RootRaisedCosineQuadraticObjective,
@@ -39,6 +40,36 @@ def test_piecewise_function_grid_and_discontinuity() -> None:
     assert all(len(call.args[0]) <= 4 for call in ax.plot.call_args_list)
 
 
+def test_piecewise_function_objective_round_trip() -> None:
+    first = Mock(side_effect=[(1, 1), (0.75, 2), (0.5, 4)])
+    second = Mock(side_effect=[(0, 5), (0, 10)])
+    objective = PiecewiseFunctionObjective(
+        [0, 200, 200, 500], [first, second], sample_number=[3, 2], fs=1000
+    )
+    limit = objective.to_constraint(0.1)
+    restored = limit.to_objective()
+    assert type(limit) is PiecewiseFunctionConstraint
+    assert type(restored) is PiecewiseFunctionObjective
+    assert objective.fs == limit.fs == restored.fs == 1000
+    np.testing.assert_allclose(limit._deviation_points, [0.1, 0.05, 0.025, 0.02, 0.01])
+    np.testing.assert_allclose(restored._weight_points, [1, 2, 4, 5, 10])
+    ax = Mock()
+    restored.plot(ax)
+    left, right = ax.plot.call_args_list
+    np.testing.assert_allclose(left.args[0], [0, 100, 200])
+    np.testing.assert_allclose(left.args[1], [1, 0.75, 0.5])
+    np.testing.assert_allclose(right.args[0], [200, 500])
+    np.testing.assert_allclose(right.args[1], [0, 0])
+    assert first.call_count == 3
+    assert second.call_count == 2
+    designer = FIRDesigner(0, restored)
+    pyo.assert_optimal_termination(designer.solve())
+    # The tightest competing samples have target/weight pairs (0.5, 4) and (0, 10).
+    np.testing.assert_allclose(designer.get_impulse_response(), [1 / 7])
+    with pytest.raises(ValueError, match="positive weights"):
+        PiecewiseFunctionObjective([0, 1], lambda _: (1, 0)).to_constraint(1)
+
+
 def test_piecewise_function_solve() -> None:
     constraint = PiecewiseFunctionConstraint(
         [0, 1], lambda _: (1, 0.1), sample_number=3
@@ -49,7 +80,12 @@ def test_piecewise_function_solve() -> None:
 
 
 @pytest.mark.parametrize(
-    "cls", [PiecewiseFunctionConstraint, FunctionQuadraticObjective]
+    "cls",
+    [
+        PiecewiseFunctionConstraint,
+        PiecewiseFunctionObjective,
+        FunctionQuadraticObjective,
+    ],
 )
 @pytest.mark.parametrize("sample_number", [3, [3, 5]])
 def test_sample_number_derives_band_spacing(
@@ -193,7 +229,12 @@ def test_function_quadratic_sampling_converges() -> None:
 
 
 @pytest.mark.parametrize(
-    "cls", [PiecewiseFunctionConstraint, FunctionQuadraticObjective]
+    "cls",
+    [
+        PiecewiseFunctionConstraint,
+        PiecewiseFunctionObjective,
+        FunctionQuadraticObjective,
+    ],
 )
 @pytest.mark.parametrize(
     "options",
@@ -214,7 +255,12 @@ def test_sampling_validation(cls: type, options: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    "cls", [PiecewiseFunctionConstraint, FunctionQuadraticObjective]
+    "cls",
+    [
+        PiecewiseFunctionConstraint,
+        PiecewiseFunctionObjective,
+        FunctionQuadraticObjective,
+    ],
 )
 @pytest.mark.parametrize(
     ("bounds", "function"),
