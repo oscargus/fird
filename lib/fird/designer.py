@@ -1,5 +1,6 @@
 from collections.abc import Callable, Sequence
 from numbers import Integral
+from os import PathLike
 from typing import TYPE_CHECKING, Literal
 
 import apytypes as apy
@@ -8,6 +9,7 @@ import numpy.typing as npt
 import pyomo.environ as pyo
 from pyomo.opt import OptSolver, SolverResults
 
+from fird import export
 from fird._cascade import _cascade_response, _known_cascade, _require_fir_cascade
 from fird._complexity import (
     _direct_costs,
@@ -908,6 +910,126 @@ class FIRDesigner:
             2**self._fractional_bits if self._fractional_bits is not None else 1
         )
         return impulse_response / frac_scale
+
+    def _export_taps(self, *, integer: bool) -> np.ndarray | apy.APyFixedArray:
+        if self._coefficient_domain is CoefficientDomain.COMPLEX:
+            raise ValueError(
+                "Export requires real taps; export each component separately"
+            )
+        if integer and self._fractional_bits is None:
+            raise ValueError("Integer export requires fixed-point coefficients")
+        taps = self.get_impulse_response(apytypes=integer)
+        assert isinstance(taps, (np.ndarray, apy.APyFixedArray))
+        return taps
+
+    def write_coe(
+        self, filename: str | PathLike[str], *, integer: bool = False
+    ) -> None:
+        """
+        Write the designed real FIR taps to an AMD FIR Compiler COE file.
+
+        Export the full causal sequence from :meth:`get_impulse_response`,
+        including gain but not period expansion or a known cascade. For complex
+        designs, use :func:`~fird.export.write_coe` on each component separately.
+        See `AMD PG149, Filter Coefficient Data
+        <https://docs.amd.com/r/en-US/pg149-fir-compiler/Filter-Coefficient-Data>`__.
+
+        Parameters
+        ----------
+        filename : :class:`str` or :class:`os.PathLike`
+            Output path, including the .coe extension. Replaces an existing file.
+        integer : :class:`bool`, default: False
+            Write signed decimal grid indices instead of physical tap values.
+            Requires a fixed-point design with specified fractional bits.
+        """
+        export.write_coe(filename, self._export_taps(integer=integer))
+
+    def write_txt(
+        self,
+        filename: str | PathLike[str],
+        *,
+        integer: bool = False,
+        layout: Literal["rows", "column", "corefir_pf"] = "rows",
+    ) -> None:
+        """
+        Write the full real FIR tap sequence to a text file.
+
+        Use ``"rows"`` for `Altera FIR II, Loading Coefficients from a File
+        <https://docs.altera.com/r/docs/683208/24.1/fir-ii-ip-user-guide/loading-coefficients-from-a-file>`__.
+        Use ``"column"`` for `Lattice DA-FIR (IPUG58, p. 10)
+        <https://www.latticesemi.com/-/media/LatticeSemi/Documents/UserManuals/1D/DAFIRFilterIPCoreUsersGuide.ashx?document_id=21198#page=10>`__
+        or `Gowin Advanced FIR (IPUG543, section 3.2)
+        <https://www.gowinsemi.com/upload/database_doc/605/document/60700307ee366.pdf#page=12>`__.
+        For ``"corefir_pf"``, see `Microchip CoreFIR_PF v3.0, section 5
+        <https://www.microchip.com/content/dam/mchp/documents/FPGA/ProductDocuments/UserGuides/ip_cores/directcores/corefir_pf_ug.pdf#page=42>`__.
+        The writer does not infer symmetry or check device-specific tap counts.
+
+        Parameters
+        ----------
+        filename : :class:`str` or :class:`os.PathLike`
+            Output file to create or replace.
+        integer : :class:`bool`, default: False
+            Write signed grid indices instead of physical tap values. Requires
+            a fixed-point design. Set to True for ``"corefir_pf"``.
+        layout : {"rows", "column", "corefir_pf"}, default: "rows"
+            Write one space-separated bank per line, one tap per line for a
+            single bank, or labelled integer banks for Microchip CoreFIR_PF.
+        """
+        export.write_txt(filename, self._export_taps(integer=integer), layout=layout)
+
+    def write_mif(
+        self,
+        filename: str | PathLike[str],
+        *,
+        width: int | None = None,
+        radix: Literal[2, 10, 16] = 16,
+    ) -> None:
+        """
+        Write real fixed-point taps to a Quartus memory initialization file.
+
+        See `Altera AN 179, Memory Initialization File (p. 55)
+        <https://cdrdv2-public.intel.com/653624/an179.pdf#page=55>`__.
+
+        Parameters
+        ----------
+        filename : :class:`str` or :class:`os.PathLike`
+            Output file to create or replace.
+        width : :class:`int`, optional
+            Signed word width in bits. Defaults to the fixed-point array width
+            returned by :meth:`get_impulse_response`. Overflow is rejected.
+        radix : {2, 10, 16}, default: 16
+            Two's-complement binary, signed decimal, or two's-complement hexadecimal.
+        """
+        export.write_mif(
+            filename, self._export_taps(integer=True), width=width, radix=radix
+        )
+
+    def write_mem(
+        self,
+        filename: str | PathLike[str],
+        *,
+        width: int | None = None,
+        radix: Literal[2, 16] = 16,
+    ) -> None:
+        """
+        Write real fixed-point taps to a Verilog memory image.
+
+        See `AMD UG901, Loading Memory Contents With File I/O Tasks
+        <https://docs.amd.com/r/en-US/ug901-vivado-synthesis/Loading-Memory-Contents-With-File-I/O-Tasks>`__.
+
+        Parameters
+        ----------
+        filename : :class:`str` or :class:`os.PathLike`
+            Output file to create or replace.
+        width : :class:`int`, optional
+            Signed word width in bits. Defaults to the fixed-point array width
+            returned by :meth:`get_impulse_response`. Overflow is rejected.
+        radix : {2, 16}, default: 16
+            Binary for ``$readmemb`` or hexadecimal for ``$readmemh``.
+        """
+        export.write_mem(
+            filename, self._export_taps(integer=True), width=width, radix=radix
+        )
 
     @property
     def spt_term_counts(self) -> dict:

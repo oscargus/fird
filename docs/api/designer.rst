@@ -813,6 +813,43 @@ unsupported and raises ValueError, including when nested in a compound
 objective. Nonnegative integer ``fractional_bits`` is required. This option
 currently applies to FIR designs and :class:`~fird.bound.BoundSolver`.
 
+Exporting FIR coefficients
+--------------------------
+
+Use :meth:`~fird.designer.FIRDesigner.write_coe` to write a real filter for
+AMD FIR Compiler. For other FPGA formats, see :doc:`export`. For example::
+
+    from fird.designer import FIRDesigner
+    from fird.objective import LinearObjective
+
+    designer = FIRDesigner(2, LinearObjective([0, 1], [1, 0], [1, 1]), fractional_bits=2)
+    designer.solve(assert_optimal=True)
+    designer.write_coe("lowpass.coe")
+    designer.write_coe("lowpass_integer.coe", integer=True)
+
+The first file contains the physical taps ``0.25, 0.5, 0.25``. The second
+contains the grid indices ``1, 2, 1``. For :math:`F` fractional bits, each
+integer represents :math:`2^F h_n`. The file does not record the binary
+point, so account for this scale in the implementation. Continuous designs
+support only the first form.
+
+Use :meth:`~fird.designer.FIRDesigner.write_txt` for decimal text with the
+same choice of physical taps or grid indices. For fixed-point designs,
+:meth:`~fird.designer.FIRDesigner.write_mif` and
+:meth:`~fird.designer.FIRDesigner.write_mem` write grid indices directly
+to memory files.
+
+All four methods preserve gain and include all symmetry copies in causal order.
+They do not insert zeros for the period or include a known cascade.
+To export another tap sequence, such as a joint design's response view, pass
+it to :func:`~fird.export.write_coe`. For complex taps, write separate files::
+
+    from fird.export import write_coe
+
+    taps = complex_designer.get_impulse_response()
+    write_coe("real.coe", taps.real)
+    write_coe("imag.coe", taps.imag)
+
 API
 ---
 
