@@ -13,6 +13,8 @@ Constraints specify limits a design must meet independently of its
   targets and tolerances across all bands.
 * :class:`~fird.constraint.PiecewiseFunctionConstraint` allows a different
   target and tolerance function in each band.
+* :class:`~fird.constraint.RaisedCosineLinearConstraint` limits sampled
+  amplitude error against a raised cosine.
 * :class:`~fird.constraint.FlatnessConstraint` sets successive amplitude
   derivatives to zero at one frequency.
 * :class:`~fird.constraint.CICDroopLinearConstraint` limits peak CIC compensation
@@ -24,6 +26,9 @@ Constraints specify limits a design must meet independently of its
   without specifying phase.
 * :class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint` interpolates
   magnitude limits between band endpoints.
+* :class:`~fird.constraint.PowerLeastSquaresConstraint` and
+  :class:`~fird.constraint.PiecewiseLinearPowerLeastSquaresConstraint` limit
+  the weighted sum of squared power errors.
 * :class:`~fird.constraint.GroupDelayBoundsConstraint` sets lower and upper
   limits on sampled group delay.
 * :class:`~fird.constraint.GroupDelayRippleConstraint` limits peak-to-peak
@@ -50,6 +55,9 @@ Constraints specify limits a design must meet independently of its
   squared CIC compensation error.
 * :class:`~fird.constraint.RaisedCosineLeastSquaresConstraint` limits the sum
   of weighted squared errors for a delayed raised-cosine target.
+* :class:`~fird.constraint.RaisedCosineQuadraticConstraint` and
+  :class:`~fird.constraint.RootRaisedCosineQuadraticConstraint` limit
+  analytically integrated squared amplitude error.
 * :class:`~fird.constraint.ChromaticDispersionConstraint` bounds integrated
   squared dispersion compensation error plus optional regularization.
 
@@ -136,8 +144,26 @@ Linear amplitude constraints convert to minimax objectives with
 ``limits.to_objective()`` using inverse-deviation weights, normalized so the
 largest deviation has weight one. Conversion requires finite, strictly
 positive deviations; retain exact equalities as separate constraints.
+:class:`~fird.constraint.PiecewiseLinearConstraint` converts to
+:class:`~fird.objective.PiecewiseLinearObjective` with the same band endpoints
+and sample counts. Conversions of callable specifications retain the sampled
+values in each band without evaluating the functions again. In both cases,
+plots keep the bands separate even when they share an endpoint.
 See :ref:`linear programming foundations <ref-rabiner1972>` for FIR design
 with simultaneous time- and frequency-domain constraints.
+
+Raised-cosine amplitude limits
+------------------------------
+
+:class:`~fird.constraint.RaisedCosineLinearConstraint` bounds absolute
+amplitude error at each of the ``points`` samples from DC to Nyquist.
+By contrast, :class:`~fird.constraint.RaisedCosineQuadraticConstraint`
+and :class:`~fird.constraint.RootRaisedCosineQuadraticConstraint` bound
+one integral over normalized frequency and take no sample count.
+For example, ``RootRaisedCosineQuadraticConstraint(0.25, 0.001, sps=4)``
+limits the squared-error integral to :math:`0.001`; it does not guarantee
+a peak tolerance. Each converts to its matching objective with
+``to_objective()``, preserving rolloff and samples per symbol.
 
 Group-delay limits
 ------------------
@@ -179,10 +205,23 @@ mask on the equalizer alone, or ``total_constraints`` for the cascade.
 paired frequency ``bounds`` and corresponding ``lower`` and ``upper`` endpoint
 arrays (or scalar masks), with ``points`` samples per band, default 100.
 Interpolation is in amplitude before squaring. For example,
-``:class:`~fird.constraint.PiecewiseLinearMagnitudeBoundsConstraint`([0, 0.3, 0.5, 1],
+``PiecewiseLinearMagnitudeBoundsConstraint([0, 0.3, 0.5, 1],
 lower=[0.98, 0.98, 0, 0], upper=[1.02, 1.02, 0.01, 0.01])`` specifies passband
 and stopband masks and leaves the transition unspecified. All mask guarantees
 are sampled, subject to numerical solver and factorization tolerances.
+
+For a single power-error budget in a :ref:`magnitude phase mode <fir-magnitude-design>`,
+use :class:`~fird.constraint.PowerLeastSquaresConstraint`. For target powers
+:math:`P_i`, weights :math:`W_i`, gain :math:`g`, and bound :math:`B`, it imposes
+
+.. math::
+
+   \sum_i W_i \left(\left|\frac{H\left(f_i\right)}{g}\right|^2-P_i\right)^2 \leq B.
+
+:class:`~fird.constraint.PiecewiseLinearPowerLeastSquaresConstraint` interpolates
+targets in power and uses one weight per band. Both copies of shared edges
+count in the sum. Increasing a band's sample count increases its contribution
+unless the weights are adjusted. Plots show the target, not a pointwise mask.
 
 Complex-response error bounds
 -----------------------------
@@ -330,7 +369,9 @@ Limits hold at the sampled frequencies, including both endpoints. For example:
        sample_number=[301, 501],
    )
 
-For an integrated squared-error bound against callable targets instead, use
+With positive deviations, ``limits.to_objective()`` returns a
+:class:`~fird.objective.PiecewiseFunctionObjective` with inverse-deviation
+weights and the same samples. For an integrated squared-error bound instead, use
 :class:`~fird.constraint.FunctionQuadraticConstraint` with ``bounds``,
 ``function``, and ``bound``. Sampling and interpolation follow
 :class:`~fird.objective.FunctionQuadraticObjective`. Functions return

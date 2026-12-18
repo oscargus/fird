@@ -437,8 +437,10 @@ problems, with an absolute/relative bracket tolerance of :math:`10^{-7}`:
 the stopping width is at most :math:`10^{-7}\max\left(1,t\right)` in weighted amplitude
 units. Solver feasibility tolerances also apply. Power least squares is a
 quadratic problem in autocorrelations, with weights applied once. The default
-solver is HiGHS for autocorrelation minimax feasibility and SCIP for power least
-squares. Autocorrelation feasibility subproblems are linear; tap-formulation
+solver is HiGHS for linear autocorrelation minimax feasibility and SCIP for
+power least squares. Adding a :class:`~fird.constraint.PowerLeastSquaresConstraint`
+makes each minimax feasibility problem quadratically constrained, so the
+default solver switches to SCIP. Tap-formulation
 subproblems are generally nonconvex mixed-integer quadratically constrained models.
 Explicit solver selections are retained. The final minimax solver result is
 the feasible upper-bracket problem; its problem bounds describe the amplitude
@@ -451,7 +453,7 @@ attenuation. Minimum phase requires a strictly positive floor; unrestricted
 phase permits zero. Exact unit-circle zeros and the zero filter cannot be
 strictly minimum phase. Spectral factorization uses an FFT-based homomorphic
 method with refinement and verifies the recovered autocorrelation, magnitude
-masks, and minimax error. Failure to recover an accurate factor or to verify
+masks, power-error bounds, and minimax error. Failure to recover an accurate factor or to verify
 strict minimum phase raises an error instead of returning an unchecked design.
 
 An initial positivity grid is refined at stationary points obtained from the
@@ -465,7 +467,7 @@ a continuous-frequency mask certificate.
 
 Both formulations require explicit ``symmetry="none"``,
 fixed gain, unit period, and no cascade. Only standalone
-magnitude/power or L2-energy objectives, and magnitude mask or L2-radius
+magnitude/power or L2-energy objectives, and magnitude mask, power-error or L2-radius
 constraints are supported. L2 uses physical energy from lag-zero autocorrelation.
 Compound or nested objectives, tap symmetry, coefficient
 L1 norms, hardware costs, and mixed full-response specifications are rejected.

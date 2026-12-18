@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import numpy as np
 import pyomo.environ as pyo
 import pytest
+from matplotlib.figure import Figure
 from pyomo.opt import SolverResults
 
 from fird import MagnitudeFormulation, Phase
@@ -12,12 +13,15 @@ from fird.bound import Bound, BoundSolver
 from fird.constraint import (
     MagnitudeBoundsConstraint,
     PiecewiseLinearMagnitudeBoundsConstraint,
+    PiecewiseLinearPowerLeastSquaresConstraint,
+    PowerLeastSquaresConstraint,
     ResponseErrorConstraint,
 )
 from fird.designer import FIRDesigner
 from fird.magnitude import _MagnitudeFormulation, _Phase
 from fird.objective import (
     L1CoefficientsObjective,
+    L2CoefficientsObjective,
     MagnitudeMinimaxObjective,
     PiecewiseLinearMagnitudeMinimaxObjective,
     PiecewiseLinearPowerLeastSquaresObjective,
@@ -97,6 +101,111 @@ def test_power_least_squares_normal_equations_and_weights() -> None:
     assert designer.objective_value == pytest.approx(
         np.sum(weights * error**2), abs=1e-10
     )
+
+
+@pytest.mark.parametrize("minimax", [False, True])
+def test_power_error_budget_and_recovery(minimax: bool) -> None:
+    limit = PowerLeastSquaresConstraint([0, 1000], 1, 0.25, weights=[1, 3], fs=2000)
+    cost = MagnitudeMinimaxObjective([0], 0) if minimax else L2CoefficientsObjective()
+    designer = FIRDesigner(
+        0, cost, total_constraints=limit, symmetry="none", phase="minimum", gain=2
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    power = abs(designer.get_impulse_response()[0] / 2) ** 2
+    assert power == pytest.approx(0.75, abs=1e-6)
+    assert 4 * (power - 1) ** 2 == pytest.approx(limit.bound, abs=1e-6)
+    np.testing.assert_allclose(designer.response_error(spec=limit), power - 1)
+    objective = limit.to_objective()
+    assert type(objective) is PowerLeastSquaresObjective
+    assert objective.fs == 2000
+    restored = objective.to_constraint(0.5)
+    assert type(restored) is PowerLeastSquaresConstraint
+    assert restored.bound == 0.5
+    objective.desired_values[:] = 0
+    np.testing.assert_array_equal(restored.target_response([0, 1]), [1, 1])
+
+
+def test_power_budget_preserves_callables_without_resampling() -> None:
+    target = Mock(return_value=1)
+    weights = Mock(return_value=2)
+    for function in (target, weights):
+        function.__deepcopy__ = Mock(side_effect=AssertionError)
+    cost = PowerLeastSquaresObjective([0, 100], target, weights, fs=1000)
+    restored = cost.to_constraint(0.1).to_objective()
+    assert target.call_count == weights.call_count == 1
+    np.testing.assert_allclose(restored.target_response([0.5]), [1])
+    np.testing.assert_allclose(target.call_args.args[0], [250])
+    np.testing.assert_allclose(restored._error_weights(np.array([0.5]), None), [2])
+    np.testing.assert_allclose(weights.call_args.args[0], [250])
+
+
+def test_complex_power_budget_at_signed_frequencies() -> None:
+    limit = PowerLeastSquaresConstraint([-0.5, 0.5], [0.25, 1], 0.03, weights=[1, 2])
+    designer = FIRDesigner(
+        1,
+        L2CoefficientsObjective(),
+        limit,
+        coefficient_domain="complex",
+        symmetry="none",
+        phase="minimum",
+        gain=2,
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    h0, h1 = designer.get_impulse_response() / 2
+    powers = np.abs(h0 + np.array([1j, -1j]) * h1) ** 2
+    errors = powers - [0.25, 1]
+    np.testing.assert_allclose(errors @ (errors * [1, 2]), limit.bound, atol=1e-6)
+
+
+def test_piecewise_power_budget_bands_and_weights() -> None:
+    limit = PiecewiseLinearPowerLeastSquaresConstraint(
+        [-500, -250, -250, 0, 250, 500],
+        [1, 3, 0, 0, 1, 1],
+        5,
+        weights=[2, 1, 3],
+        points=[3, 2, 2],
+        fs=1000,
+    )
+    objective = limit.to_objective()
+    assert type(objective) is PiecewiseLinearPowerLeastSquaresObjective
+    restored = objective.to_constraint(7)
+    assert type(restored) is PiecewiseLinearPowerLeastSquaresConstraint
+    assert restored.fs == 1000
+    np.testing.assert_allclose(restored.target_response([-0.75, 0.25]), [2, np.nan])
+    ax = Figure().subplots()
+    restored.plot(ax)
+    for line, grid in zip(
+        ax.lines, [[-500, -375, -250], [-250, 0], [250, 500]], strict=True
+    ):
+        np.testing.assert_allclose(line.get_xdata(), grid)
+    designer = _designer(0, L2CoefficientsObjective(), restored)
+    designer.problem.Autocorrelation[0].set_value(1)
+    (row,) = designer.problem.constraints.values()
+    assert pyo.value(row.body) == pytest.approx(12)
+    assert pyo.value(row.upper) == 7
+
+
+def test_power_budget_linked_taps_and_validation() -> None:
+    objective = PowerLeastSquaresObjective([0], 1)
+    limit = objective.to_constraint(0.2)
+    designer = FIRDesigner(
+        0,
+        L2CoefficientsObjective(),
+        limit,
+        symmetry="none",
+        phase="unrestricted",
+        fractional_bits=2,
+        bounds=Bound(lower=0, upper=1),
+    )
+    pyo.assert_optimal_termination(designer.solve())
+    np.testing.assert_allclose(designer.get_impulse_response(), [0.75])
+    with pytest.raises(ValueError, match="phase mode"):
+        FIRDesigner(0, L2CoefficientsObjective(), limit)
+    for invalid in (-1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="bound"):
+            objective.to_constraint(invalid)
+        with pytest.raises(ValueError, match="bound"):
+            PiecewiseLinearPowerLeastSquaresConstraint([0, 1], 1, invalid)
 
 
 def test_weighted_magnitude_minimax_in_amplitude_units() -> None:

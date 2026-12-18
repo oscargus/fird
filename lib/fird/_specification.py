@@ -73,6 +73,36 @@ def _linear_band_pairs(bounds: Sequence[float], fs: float | None = None) -> np.n
 
 class _SampledAmplitudeTarget:
     _response_multiplier = 1.0
+    _points: tuple[int, ...] | None = None
+
+    def _sample_functions(
+        self,
+        bounds: Sequence[float],
+        functions: ResponseFunction | Sequence[ResponseFunction],
+        sample_number: Sequence[int] | int,
+        fs: float | None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        bands = _sample_bands(bounds, functions, sample_number, fs=fs)
+        self._points = tuple(len(f) for f, _ in bands)
+        self._bound_pairs = np.array([f[[0, -1]] for f, _ in bands])
+        frequencies = np.concatenate([f for f, _ in bands])
+        values = np.concatenate([v for _, v in bands])
+        return frequencies, values[:, 0], values[:, 1]
+
+    def _band_slices(self) -> Iterator[slice]:
+        # A shared edge can have two targets, so split by count, not frequency.
+        start = 0
+        for count in self._points or (len(self._frequencies),):
+            yield slice(start, start + count)
+            start += count
+
+    def _copy_response_to(self, converted: "_SampledAmplitudeTarget") -> None:
+        # Conversions use the already normalized grid, even for physical rates.
+        converted._fs = self.fs
+        converted._response_multiplier = self._response_multiplier
+        if hasattr(self, "_cic_response"):
+            converted._cic_response = self._cic_response
+            converted._cascade_stopband = self._cascade_stopband
 
     def _response_rows(
         self,

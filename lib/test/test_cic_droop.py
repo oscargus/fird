@@ -115,6 +115,11 @@ def test_touching_bands_keep_their_own_cic_response() -> None:
         designer.response_error([0.25, 0.5], weighted=True),
         [tap * cic(0.25) - 1, 2 * tap],
     )
+    restored = objective.to_constraint(1).to_objective()
+    np.testing.assert_allclose(
+        designer.response_error([0.25, 0.5], spec=restored, weighted=True),
+        [tap * cic(0.25) - 1, 2 * tap],
+    )
 
 
 @pytest.mark.parametrize("response", ["cascade", "compensator"])

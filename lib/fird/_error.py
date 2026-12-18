@@ -147,11 +147,14 @@ def _evaluate(
             raise ValueError("Supply delays: there is no design delay grid")
         mu = np.asarray(mu)
     pieces = np.zeros(len(f), dtype=int)
-    if len(bands) and (target is None or weighted or hasattr(spec, "_cic_response")):
+    if len(bands):
         pieces.fill(-1)
         for i, (lo, hi) in enumerate(bands):
             pieces[(lo <= f) & (f <= hi)] = i
-        if np.any(pieces < 0):
+        # An explicit target can extend the domain, but does not erase band breaks.
+        if np.any(pieces < 0) and (
+            target is None or weighted or hasattr(spec, "_cic_response")
+        ):
             raise ValueError(
                 "Requested frequencies fall outside the specification bands"
             )
