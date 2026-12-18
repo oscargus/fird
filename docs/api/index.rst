@@ -20,4 +20,5 @@ multiple sample rates, see :doc:`joint` and :doc:`multirate`.
     structures.rst
     multirate.rst
     sharing.rst
+    export.rst
     util.rst

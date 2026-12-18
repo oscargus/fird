@@ -9,6 +9,8 @@ and fird follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added `fird.export` writers for FIR coefficient files (COE and TXT) and FPGA
+  memory images (MIF and MEM), also available as `FIRDesigner` methods.
 - Added the `Norm` enum, available as `from fird import Norm`. Farrow coefficient
   objectives and constraints accept `Norm.L1` (default), `Norm.L2`, and
   `Norm.NONZERO` or their lowercase strings. `Norm.L0` is an alias for
