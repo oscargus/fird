@@ -9,6 +9,10 @@ on:
       commit:
         description: Checked-out tag commit for a manual build
         type: string
+      stable:
+        description: Publish the release as stable instead of under its tag
+        type: boolean
+        default: false
     secrets:
       READTHEDOCS_TOKEN:
         required: false
@@ -20,13 +24,40 @@ jobs:
   upload:
     runs-on: ubuntu-latest
     concurrency:
-      group: readthedocs-${{ inputs.tag || 'latest' }}
+      group: readthedocs-${{ inputs.stable && 'stable' || inputs.tag || 'latest' }}
       cancel-in-progress: false
     env:
       RTD_ENABLED: ${{ secrets.READTHEDOCS_TOKEN != '' }}
     steps:
       - if: env.RTD_ENABLED != 'true'
         run: echo "::notice::Skipping Read the Docs upload because READTHEDOCS_TOKEN is not configured."
+      - name: Check the current PyPI release before updating stable
+        if: env.RTD_ENABLED == 'true' && inputs.stable
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          version=${TAG#v}
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Skipping stable for a non-final release tag."
+            echo "RTD_ENABLED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # PyPI may still serve cached metadata immediately after publication.
+          for delay in 0 10 30 60; do
+            sleep "$delay"
+            current=$(curl -fsS --retry 3 https://pypi.org/pypi/fird/json | jq -er '.info.version')
+            if [[ "$version" == "$current" ]]; then
+              exit 0
+            fi
+            if printf '%s\n' "$version" "$current" | sort -VC; then
+              echo "::notice::Skipping stable for $version; PyPI reports $current."
+              echo "RTD_ENABLED=false" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::error::PyPI still reports $current instead of $version. Retry after publication."
+          exit 1
       - if: env.RTD_ENABLED == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -44,6 +75,6 @@ jobs:
           token: ${{ secrets.READTHEDOCS_TOKEN }}
           project-slug: fird
           html: public
-          version-name: ${{ inputs.tag || 'latest' }}
+          version-name: ${{ inputs.stable && 'stable' || inputs.tag || 'latest' }}
           version-type: ${{ inputs.tag && 'tag' || 'branch' }}
           commit: ${{ inputs.commit || github.sha }}

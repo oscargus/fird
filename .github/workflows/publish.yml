@@ -44,9 +44,19 @@ jobs:
         run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
 
   readthedocs:
+    if: github.ref_name != 'latest' && github.ref_name != 'stable'
     needs: checks
     uses: ./.github/workflows/readthedocs.yml
     with:
       tag: ${{ github.ref_name }}
+    secrets:
+      READTHEDOCS_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
+
+  stable:
+    needs: [publish-pypi, readthedocs]
+    uses: ./.github/workflows/readthedocs.yml
+    with:
+      tag: ${{ github.ref_name }}
+      stable: true
     secrets:
       READTHEDOCS_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}

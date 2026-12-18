@@ -8,6 +8,10 @@ on:
         description: Existing release tag to publish to Read the Docs (e.g. v0.1.0)
         required: true
         type: string
+      stable:
+        description: Also update stable if this is the current PyPI release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,5 +60,16 @@ jobs:
     with:
       tag: ${{ inputs.tag }}
       commit: ${{ needs.build.outputs.commit }}
+    secrets:
+      READTHEDOCS_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
+
+  stable:
+    if: github.event_name == 'workflow_dispatch' && inputs.stable
+    needs: [build, readthedocs]
+    uses: ./.github/workflows/readthedocs.yml
+    with:
+      tag: ${{ inputs.tag }}
+      commit: ${{ needs.build.outputs.commit }}
+      stable: true
     secrets:
       READTHEDOCS_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
